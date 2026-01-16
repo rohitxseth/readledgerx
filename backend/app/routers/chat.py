@@ -1,16 +1,20 @@
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 from typing import Optional
-from datetime import datetime
-import asyncio
+import httpx
+import os
 
 router = APIRouter(
     prefix="/chat",
     tags=["chat"],
 )
 
+# Azure OpenAI Credentials
+API_KEY = "***REMOVED***"
+GPT_URL = "***REMOVED***/openai/deployments/gpt-4.1/chat/completions?api-version=2025-01-01-preview"
+
 class ChatMessage(BaseModel):
-    message: string 
+    message: str
 
 class ChatResponse(BaseModel):
     response: str
@@ -19,26 +23,40 @@ class ChatResponse(BaseModel):
 
 @router.post("/message")
 async def process_message(chat_msg: ChatMessage):
-    # Simulate processing delay
-    await asyncio.sleep(1)
-    
-    # Mock simple intent parsing for MVP
-    msg_lower = chat_msg.message.lower()
-    
-    if "read" in msg_lower and "pages" in msg_lower:
-        return {
-            "response": "I've logged that reading session!",
-            "intent": "ADD_READING",
-            "data": {"book": "Detected Book", "pages": 25} # Mock data
-        }
-    
-    if "hello" in msg_lower or "hi" in msg_lower:
-        return {
-             "response": "Hello! What did you read today?",
-             "intent": "GREETING"
-        }
-
-    return {
-        "response": "I am listening. Tell me about your reading.",
-        "intent": "UNKNOWN"
+    headers = {
+        "Content-Type": "application/json",
+        "api-key": API_KEY
     }
+    
+    payload = {
+        "messages": [
+            {
+                "role": "system", 
+                "content": "You are Ria, a helpful personal reading assistant for the ReadLedger app. You help users track their reading, suggest books based on their history, and answer questions about literature. Keep your responses concise and friendly."
+            },
+            {"role": "user", "content": chat_msg.message}
+        ],
+        "temperature": 0.7,
+        "max_tokens": 800
+    }
+
+    try:
+        async with httpx.AsyncClient() as client:
+            response = await client.post(GPT_URL, headers=headers, json=payload, timeout=30.0)
+            
+            if response.status_code != 200:
+                print(f"Error from OpenAI: {response.text}")
+                raise HTTPException(status_code=500, detail="Failed to communicate with AI service")
+            
+            data = response.json()
+            ai_message = data["choices"][0]["message"]["content"]
+            
+            return {
+                "response": ai_message,
+                "intent": "CHAT", # Placeholder as we aren't doing strict intent classification yet
+                "data": None
+            }
+            
+    except Exception as e:
+        print(f"Exception calling OpenAI: {str(e)}")
+        raise HTTPException(status_code=500, detail="Internal server error processed chat message")
