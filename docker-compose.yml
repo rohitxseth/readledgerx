@@ -1,0 +1,45 @@
+services:
+  postgres-db:
+    image: postgres:15-alpine
+    container_name: readledger-postgres
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: readledger
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - readledger-network
+
+  readledger-backend:
+    build: ./backend
+    container_name: readledger-backend
+    ports:
+      - "8000:8000"
+    environment:
+      DATABASE_URL: postgresql://user:password@postgres-db:5432/readledger
+    depends_on:
+      - postgres-db
+    networks:
+      - readledger-network
+    volumes:
+      - ./backend:/app
+
+  readledger-frontend:
+    build: ./BookStore_Frontend
+    container_name: readledger-frontend
+    ports:
+      - "5173:5173"
+    networks:
+      - readledger-network
+    depends_on:
+      - readledger-backend
+
+networks:
+  readledger-network:
+    driver: bridge
+
+volumes:
+  postgres_data:
