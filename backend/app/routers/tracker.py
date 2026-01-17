@@ -3,8 +3,8 @@ from pydantic import BaseModel
 from typing import List
 
 router = APIRouter(
-    prefix="/shelf",
-    tags=["shelf"],
+    prefix="/tracker",
+    tags=["tracker"],
 )
 
 class ReadingStatus(BaseModel):
