@@ -1,6 +1,6 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from app.routers import chat
+from app.routers import chat, books
 
 app = FastAPI(title="ReadLedger API")
 
@@ -8,6 +8,8 @@ app = FastAPI(title="ReadLedger API")
 origins = [
     "http://localhost:5173",
     "http://127.0.0.1:5173",
+    "http://localhost:5174",
+    "http://127.0.0.1:5174",
 ]
 
 app.add_middleware(
@@ -19,6 +21,7 @@ app.add_middleware(
 )
 
 app.include_router(chat.router)
+app.include_router(books.router)
 
 @app.get("/health")
 def read_health():
