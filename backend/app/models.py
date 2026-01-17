@@ -1,0 +1,69 @@
+from __future__ import annotations
+import uuid
+from datetime import datetime, date
+from typing import List, Optional, TYPE_CHECKING
+from sqlalchemy import String, Integer, DateTime, Date, ForeignKey, Text, ARRAY
+from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+from app.database import Base
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=datetime.utcnow
+    )
+
+    reading_sessions: Mapped[List[ReadingSession]] = relationship(
+        back_populates="user"
+    )
+
+
+class Book(Base):
+    __tablename__ = "books"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    google_volume_id: Mapped[Optional[str]] = mapped_column(
+        Text, unique=True, nullable=True
+    )
+    title: Mapped[str] = mapped_column(Text, nullable=False)
+    authors: Mapped[Optional[List[str]]] = mapped_column(
+        ARRAY(Text), nullable=True
+    )
+    page_count: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    thumbnail_url: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=datetime.utcnow
+    )
+
+    reading_sessions: Mapped[List[ReadingSession]] = relationship(
+        back_populates="book"
+    )
+
+
+class ReadingSession(Base):
+    __tablename__ = "reading_sessions"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id"), nullable=False
+    )
+    book_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("books.id"), nullable=False
+    )
+    pages: Mapped[int] = mapped_column(Integer, nullable=False)
+    read_on: Mapped[date] = mapped_column(Date, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=datetime.utcnow
+    )
+
+    user: Mapped[User] = relationship(back_populates="reading_sessions")
+    book: Mapped[Book] = relationship(back_populates="reading_sessions")
