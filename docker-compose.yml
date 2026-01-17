@@ -18,17 +18,13 @@ services:
     container_name: readledger-backend
     ports:
       - "8000:8000"
-    environment:
-      DATABASE_URL: postgresql://user:password@postgres-db:5432/readledger
-    depends_on:
-      - postgres-db
     networks:
       - readledger-network
     volumes:
       - ./backend:/app
 
   readledger-frontend:
-    build: ./BookStore_Frontend
+    build: ./frontend
     container_name: readledger-frontend
     ports:
       - "5173:5173"
@@ -40,6 +36,3 @@ services:
 networks:
   readledger-network:
     driver: bridge
-
-volumes:
-  postgres_data:

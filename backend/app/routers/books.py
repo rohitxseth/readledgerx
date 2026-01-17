@@ -1,6 +1,5 @@
 from fastapi import APIRouter, HTTPException, Query
 import httpx
-from typing import Optional
 
 router = APIRouter(
     prefix="/books",
