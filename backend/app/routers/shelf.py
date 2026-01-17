@@ -8,64 +8,82 @@ router = APIRouter(
     tags=["shelf"],
 )
 
-class Book(BaseModel):
+class ReadingStatus(BaseModel):
     id: int
-    title: str
-    author: str
-    description: Optional[str] = None
-    copies: int
-    copiesAvailable: int
-    category: str
-    img: Optional[str] = None
+    bookDTO: dict
+    startDate: str
+    progress: int  # 0 to 100 percentage
 
-class HistoryRecord(BaseModel):
+class CompletedBook(BaseModel):
     id: int
-    userEmail: str
-    checkoutDate: str
-    returnedDate: str
-    title: str
-    author: str
-    description: str
-    img: str
+    bookDTO: dict
+    startDate: str
+    completedDate: str
 
-class CheckoutRequest(BaseModel):
+class TrackRequest(BaseModel):
     bookId: int
 
-class ReturnRequest(BaseModel):
+class FinishRequest(BaseModel):
     bookId: int
 
 # Mock Data
-MOCK_HISTORY = [
+MOCK_COMPLETED = [
     {
         "id": 1,
-        "userEmail": "test@test.com",
-        "checkoutDate": "2023-01-01",
-        "returnedDate": "2023-01-15",
-        "title": "The Great Gatsby",
-        "author": "F. Scott Fitzgerald",
-        "description": "A story of decadence and excess.",
-        "img": "https://books.google.com/books/content?id=iO5pApw2JycC&printsec=frontcover&img=1&zoom=1&imgtk=AFLRE70RwN8xV72v5Vq0a9v8f7u3p9a8b1c2d3e4f5g6h7i8j9k0l1m2n3o4p5q6r7s8t9u0v1w2x3y4z5&source=gbs_api"
+        "bookDTO": {
+            "title": "The Great Gatsby",
+            "author": "F. Scott Fitzgerald",
+            "description": "A story of decadence and excess.",
+            "img": "https://books.google.com/books/content?id=iO5pApw2JycC&printsec=frontcover&img=1&zoom=1&imgtk=AFLRE70RwN8xV72v5Vq0a9v8f7u3p9a8b1c2d3e4f5g6h7i8j9k0l1m2n3o4p5q6r7s8t9u0v1w2x3y4z5&source=gbs_api"
+        },
+        "startDate": "2023-01-01",
+        "completedDate": "2023-01-15"
     }
 ]
 
-MOCK_CHECKOUTS = []
+MOCK_TRACKING = [
+    {
+        "id": 1,
+        "bookDTO": {
+            "id": 111,
+            "title": "The Hobbit",
+            "author": "J.R.R. Tolkien",
+            "description": "A great adventure.",
+            "img": "https://books.google.com/books/content?id=hFf_tQEACAAJ&printsec=frontcover&img=1&zoom=1&source=gbs_api"
+        },
+        "startDate": "2023-10-01",
+        "progress": 45
+    },
+    {
+        "id": 2,
+        "bookDTO": {
+            "id": 222,
+            "title": "Atomic Habits",
+            "author": "James Clear",
+            "description": "Tiny Changes, Remarkable Results.",
+            "img": "https://books.google.com/books/content?id=f_S_DwAAQBAJ&printsec=frontcover&img=1&zoom=1&source=gbs_api"
+        },
+        "startDate": "2023-10-05",
+        "progress": 12
+    }
+]
 
-@router.get("/history", response_model=List[HistoryRecord])
-async def get_history(user_email: str = "test@test.com"):
-    return MOCK_HISTORY
+@router.get("/completed", response_model=List[CompletedBook])
+async def get_completed_books(user_email: str = "test@test.com"):
+    return MOCK_COMPLETED
 
-@router.get("/checkouts")
-async def get_checkouts(user_email: str = "test@test.com"):
-    return MOCK_CHECKOUTS
+@router.get("/tracking", response_model=List[ReadingStatus])
+async def get_tracking_books(user_email: str = "test@test.com"):
+    return MOCK_TRACKING
 
-@router.post("/checkout")
-async def checkout_book(request: CheckoutRequest):
-    return {"message": "Book checked out successfully"}
+@router.post("/track")
+async def track_book(request: TrackRequest):
+    return {"message": "Book added to tracking successfully"}
 
-@router.post("/return")
-async def return_book(request: ReturnRequest):
-    return {"message": "Book returned successfully"}
+@router.post("/finish")
+async def finish_book(request: FinishRequest):
+    return {"message": "Book marked as finished successfully"}
 
-@router.post("/renew")
-async def renew_book(request: CheckoutRequest):
-    return {"message": "Book renewed successfully"}
+@router.post("/update-progress")
+async def update_progress(book_id: int, progress: int):
+    return {"message": f"Progress updated to {progress}%"}
