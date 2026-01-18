@@ -62,11 +62,15 @@ async def process_message(
         elif intent.intent == "LIST_RECENT_READS":
             logger.info(f"Handling LIST_RECENT_READS intent for user {user_uuid}")
             return await handle_list_recent_reads(db, user_uuid, intent)
+
+        elif intent.intent == "GENERAL_CHAT":
+            logger.info(f"Handling GENERAL_CHAT intent for user {user_uuid}")
+            return await handle_general_chat(db, user_uuid, intent)
         
         else:
             logger.warning(f"Unknown intent type: {intent.intent} for user {user_uuid}")
             return ChatResponse(
-                reply="I'm not sure how to help with that. Try telling me what you read or asking about your progress.",
+                reply="I'm not enabled to handle this query yet. Try telling me what you read or asking about your progress.",
                 action_taken=None,
                 ui=None
             )
@@ -212,4 +216,15 @@ async def handle_list_recent_reads(db, user_uuid, intent):
         reply=reply,
         action_taken="LIST_RECENT_READS",
         ui=UIInstruction(**ui_data)
+    )
+
+
+async def handle_general_chat(db, user_uuid, intent):
+    """Handle GENERAL_CHAT intent."""
+    logger.info(f"Handling GENERAL_CHAT intent for user {user_uuid}: {intent.message}")
+    reply = f"Hello there! how can I help you today?"
+    return ChatResponse(
+        reply=reply,
+        action_taken="GENERAL_CHAT",
+        ui=None
     )

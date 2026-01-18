@@ -32,6 +32,9 @@ You MUST output ONLY valid JSON matching one of these intents:
 4. LIST_RECENT_READS - User wants to see recent reading activity
    {"intent": "LIST_RECENT_READS", "limit": number or null}
 
+5. GENERAL_CHAT - User wants to chat about something else
+   {"intent": "GENERAL_CHAT", "message": "string"}
+
 RULES:
 - Output ONLY the JSON object, no other text
 - If date is not specified for ADD_READING, use null (backend will use today)
@@ -54,7 +57,7 @@ User: "Show my recent reading"
 Output: {"intent": "LIST_RECENT_READS", "limit": null}
 
 User: "Hello"
-Output: {"error": "unclear"}
+Output: {"intent": "GENERAL_CHAT", "message": "Hello"}
 """
 
 
@@ -102,7 +105,7 @@ async def parse_intent(
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": user_content}
         ],
-        "temperature": 0.7,
+        "temperature": 0.3,
         "max_tokens": 200
     }
     
@@ -141,7 +144,7 @@ async def parse_intent(
             
             # Validate intent type
             intent_type = parsed.get("intent")
-            if intent_type not in ["ADD_READING", "SHOW_BOOK_PROGRESS", "SHOW_MONTHLY_SUMMARY", "LIST_RECENT_READS"]:
+            if intent_type not in ["ADD_READING", "SHOW_BOOK_PROGRESS", "SHOW_MONTHLY_SUMMARY", "LIST_RECENT_READS", "GENERAL_CHAT"]:
                 logger.error(f"Unknown intent type returned by LLM: {intent_type}")
                 raise IntentParseError(f"Unknown intent: {intent_type}")
             
@@ -153,7 +156,8 @@ async def parse_intent(
                 date=parsed.get("date") if parsed.get("date") else today if intent_type == "ADD_READING" else None,
                 month=parsed.get("month"),
                 year=parsed.get("year"),
-                limit=parsed.get("limit", 10) if intent_type == "LIST_RECENT_READS" else None
+                limit=parsed.get("limit", 10) if intent_type == "LIST_RECENT_READS" else None,
+                message=parsed.get("message") if intent_type == "GENERAL_CHAT" else None
             )
             
             logger.info(f"Successfully parsed intent: {intent_type}")
