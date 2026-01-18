@@ -5,16 +5,27 @@ LLM MUST NOT decide UI, call APIs, write SQL, or execute logic.
 """
 import json
 import logging
+import os
 import httpx
 from datetime import date
-from typing import Optional
+from typing import Optional, get_args
+from dotenv import load_dotenv
 from app.schemas.intents import ParsedIntent, INTENT_TYPES
+
+load_dotenv()
 
 logger = logging.getLogger(__name__)
 
-# Azure OpenAI Credentials (reused from existing chat.py)
-API_KEY = "***REMOVED***"
-GPT_URL = "***REMOVED***/openai/deployments/gpt-4.1/chat/completions?api-version=2025-01-01-preview"
+API_KEY = os.getenv("AZURE_OPENAI_API_KEY")
+if not API_KEY:
+    raise ValueError("AZURE_OPENAI_API_KEY environment variable not set")
+
+GPT_URL = os.getenv(
+    "AZURE_OPENAI_GPT_URL",
+    "***REMOVED***/openai/deployments/gpt-4.1/chat/completions?api-version=2025-01-01-preview"
+)
+
+VALID_INTENT_TYPES = list(get_args(INTENT_TYPES))
 
 SYSTEM_PROMPT = """You are an intent parser for a reading tracker app. Your ONLY job is to convert user messages into structured JSON.
 
@@ -145,9 +156,9 @@ async def parse_intent(
                 else:
                     raise IntentParseError(f"Could not understand: {parsed.get('error')}")
             
-            # Validate intent type
+            # Validate intent type against schema
             intent_type = parsed.get("intent")
-            if intent_type not in ["ADD_READING", "SHOW_BOOK_PROGRESS", "SHOW_MONTHLY_SUMMARY", "LIST_RECENT_READS", "CONVERSATION", "UNKNOWN"]:
+            if intent_type not in VALID_INTENT_TYPES:
                 logger.error(f"Unknown intent type returned by LLM: {intent_type}")
                 raise IntentParseError(f"Unknown intent: {intent_type}")
             
