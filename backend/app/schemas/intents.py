@@ -37,7 +37,7 @@ class ListRecentReadsIntent(BaseModel):
 
 
 # Union type for all valid intents
-INTENT_TYPES = Literal["ADD_READING", "SHOW_BOOK_PROGRESS", "SHOW_MONTHLY_SUMMARY", "LIST_RECENT_READS", "GENERAL_CHAT"]
+INTENT_TYPES = Literal["ADD_READING", "SHOW_BOOK_PROGRESS", "SHOW_MONTHLY_SUMMARY", "LIST_RECENT_READS", "CONVERSATION"]
 
 
 class ParsedIntent(BaseModel):
@@ -49,7 +49,6 @@ class ParsedIntent(BaseModel):
     month: Optional[int] = None
     year: Optional[int] = None
     limit: Optional[int] = None
-    message: Optional[str] = None
 
 
 # Request/Response schemas for chat endpoint

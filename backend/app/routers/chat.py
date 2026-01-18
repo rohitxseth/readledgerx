@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.database import get_db
 from app.schemas.intents import ChatRequest, ChatResponse, UIInstruction
 from app.services.intent_parser import parse_intent, IntentParseError
-from app.services import book_service, reading_service, ui_builder, general_chat_service
+from app.services import book_service, reading_service, ui_builder, conversation_service
 
 logger = logging.getLogger(__name__)
 
@@ -63,9 +63,9 @@ async def process_message(
             logger.info(f"Handling LIST_RECENT_READS intent for user {user_uuid}")
             return await handle_list_recent_reads(db, user_uuid, intent)
 
-        elif intent.intent == "GENERAL_CHAT":
-            logger.info(f"Handling GENERAL_CHAT intent for user {user_uuid}")
-            return await handle_general_chat(db, user_uuid, intent)
+        elif intent.intent == "CONVERSATION":
+            logger.info(f"Handling CONVERSATION intent for user {user_uuid}")
+            return await handle_conversation(db, user_uuid, request.message)
         
         else:
             logger.warning(f"Unknown intent type: {intent.intent} for user {user_uuid}")
@@ -219,21 +219,21 @@ async def handle_list_recent_reads(db, user_uuid, intent):
     )
 
 
-async def handle_general_chat(db, user_uuid, intent):
-    """Handle GENERAL_CHAT intent."""
-    logger.info(f"Handling GENERAL_CHAT intent for user {user_uuid}: {intent.message}")
+async def handle_conversation(db, user_uuid, message):
+    """Handle CONVERSATION intent."""
+    logger.info(f"Handling CONVERSATION intent for user {user_uuid}: {message}")
     
-    user_message = intent.message or "Hello"
+    user_message = message or "Hello"
     
     try:
-        reply = await general_chat_service.handle_general_chat(user_message, user_uuid)
+        reply = await conversation_service.handle_conversation(user_message, user_uuid)
     except Exception as e:
         logger.error(f"Error in general chat service for user {user_uuid}: {str(e)}", exc_info=True)
-        
+
         reply = "Hi there! I'm Ria, your reading companion. I'd love to help you track your reading progress. You can tell me what you've read, ask about your progress on any book, or see your reading summaries!"
     
     return ChatResponse(
         reply=reply,
-        action_taken="GENERAL_CHAT",
+        action_taken="CONVERSATION",
         ui=None
     )
