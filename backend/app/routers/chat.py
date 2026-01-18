@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.database import get_db
 from app.schemas.intents import ChatRequest, ChatResponse, UIInstruction
 from app.services.intent_parser import parse_intent, IntentParseError
-from app.services import book_service, reading_service, ui_builder
+from app.services import book_service, reading_service, ui_builder, general_chat_service
 
 logger = logging.getLogger(__name__)
 
@@ -222,7 +222,16 @@ async def handle_list_recent_reads(db, user_uuid, intent):
 async def handle_general_chat(db, user_uuid, intent):
     """Handle GENERAL_CHAT intent."""
     logger.info(f"Handling GENERAL_CHAT intent for user {user_uuid}: {intent.message}")
-    reply = f"Hello there! how can I help you today?"
+    
+    user_message = intent.message or "Hello"
+    
+    try:
+        reply = await general_chat_service.handle_general_chat(user_message, user_uuid)
+    except Exception as e:
+        logger.error(f"Error in general chat service for user {user_uuid}: {str(e)}", exc_info=True)
+        
+        reply = "Hi there! I'm Ria, your reading companion. I'd love to help you track your reading progress. You can tell me what you've read, ask about your progress on any book, or see your reading summaries!"
+    
     return ChatResponse(
         reply=reply,
         action_taken="GENERAL_CHAT",
