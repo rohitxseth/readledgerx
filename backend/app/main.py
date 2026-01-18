@@ -2,13 +2,11 @@ import logging
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.routers import chat, books, auth, tracker
+from app.config.logging_config import setup_logging
 
-# Configure logging
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
-    datefmt='%Y-%m-%d %H:%M:%S'
-)
+# Configure colorful logging
+setup_logging(level=logging.INFO)
+
 logger = logging.getLogger(__name__)
 
 app = FastAPI(title="ReadLedger API")
