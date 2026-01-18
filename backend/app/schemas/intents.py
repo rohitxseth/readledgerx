@@ -37,7 +37,7 @@ class ListRecentReadsIntent(BaseModel):
 
 
 # Union type for all valid intents
-INTENT_TYPES = Literal["ADD_READING", "SHOW_BOOK_PROGRESS", "SHOW_MONTHLY_SUMMARY", "LIST_RECENT_READS", "CONVERSATION"]
+INTENT_TYPES = Literal["ADD_READING", "SHOW_BOOK_PROGRESS", "SHOW_MONTHLY_SUMMARY", "LIST_RECENT_READS", "CONVERSATION", "UNKNOWN"]
 
 
 class ParsedIntent(BaseModel):

@@ -70,7 +70,7 @@ async def process_message(
         else:
             logger.warning(f"Unknown intent type: {intent.intent} for user {user_uuid}")
             return ChatResponse(
-                reply="I'm not enabled to handle this query yet. Try telling me what you read or asking about your progress.",
+                reply="Sorry, I couldn't understand your request. Try telling me what you read or ask about your book progress, or let me know if you need help with your reading activity!",
                 action_taken=None,
                 ui=None
             )

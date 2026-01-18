@@ -147,7 +147,7 @@ async def parse_intent(
             
             # Validate intent type
             intent_type = parsed.get("intent")
-            if intent_type not in ["ADD_READING", "SHOW_BOOK_PROGRESS", "SHOW_MONTHLY_SUMMARY", "LIST_RECENT_READS", "CONVERSATION"]:
+            if intent_type not in ["ADD_READING", "SHOW_BOOK_PROGRESS", "SHOW_MONTHLY_SUMMARY", "LIST_RECENT_READS", "CONVERSATION", "UNKNOWN"]:
                 logger.error(f"Unknown intent type returned by LLM: {intent_type}")
                 raise IntentParseError(f"Unknown intent: {intent_type}")
             
