@@ -4,10 +4,13 @@ LLM is used ONLY to parse natural language into structured intents.
 LLM MUST NOT decide UI, call APIs, write SQL, or execute logic.
 """
 import json
+import logging
 import httpx
 from datetime import date
 from typing import Optional
 from app.schemas.intents import ParsedIntent, INTENT_TYPES
+
+logger = logging.getLogger(__name__)
 
 # Azure OpenAI Credentials (reused from existing chat.py)
 API_KEY = "***REMOVED***"
@@ -81,9 +84,12 @@ async def parse_intent(
     if today is None:
         today = date.today()
     
+    logger.info(f"Parsing intent from message: {message[:100]}")
+    
     # Build context-aware prompt
     user_content = message
     if context:
+        logger.info(f"Using context for intent parsing: {context}")
         user_content = f"Context: {json.dumps(context)}\nMessage: {message}"
     
     headers = {
@@ -101,28 +107,34 @@ async def parse_intent(
     }
     
     try:
+        logger.info("Calling LLM API for intent parsing")
         async with httpx.AsyncClient() as client:
             response = await client.post(
                 GPT_URL, headers=headers, json=payload, timeout=30.0
             )
             
             if response.status_code != 200:
+                logger.error(f"LLM API returned error status: {response.status_code} - {response.text[:200]}")
                 raise IntentParseError(f"LLM API error: {response.status_code}")
             
             data = response.json()
             llm_output = data["choices"][0]["message"]["content"].strip()
+            logger.info(f"LLM response received: {llm_output[:200]}")
             
             # Parse JSON from LLM
             try:
                 parsed = json.loads(llm_output)
-            except json.JSONDecodeError:
+            except json.JSONDecodeError as e:
+                logger.error(f"LLM returned invalid JSON: {llm_output[:200]} - Error: {str(e)}")
                 raise IntentParseError("LLM returned invalid JSON. Please rephrase your message.")
             
             # Check for error response
             if "error" in parsed:
-                if parsed["error"] == "ambiguous":
+                error_type = parsed["error"]
+                logger.warning(f"LLM returned error response: {error_type}")
+                if error_type == "ambiguous":
                     raise IntentParseError("I'm not sure what you mean. Could you rephrase?")
-                elif parsed["error"] == "unclear":
+                elif error_type == "unclear":
                     raise IntentParseError("I didn't understand that. Try telling me what you read or asking about your progress.")
                 else:
                     raise IntentParseError(f"Could not understand: {parsed.get('error')}")
@@ -130,6 +142,7 @@ async def parse_intent(
             # Validate intent type
             intent_type = parsed.get("intent")
             if intent_type not in ["ADD_READING", "SHOW_BOOK_PROGRESS", "SHOW_MONTHLY_SUMMARY", "LIST_RECENT_READS"]:
+                logger.error(f"Unknown intent type returned by LLM: {intent_type}")
                 raise IntentParseError(f"Unknown intent: {intent_type}")
             
             # Build ParsedIntent with defaults
@@ -143,7 +156,9 @@ async def parse_intent(
                 limit=parsed.get("limit", 10) if intent_type == "LIST_RECENT_READS" else None
             )
             
+            logger.info(f"Successfully parsed intent: {intent_type}")
             return result
             
     except httpx.RequestError as e:
+        logger.error(f"Request error calling LLM API: {str(e)}", exc_info=True)
         raise IntentParseError(f"Failed to reach AI service: {str(e)}")

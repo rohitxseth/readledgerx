@@ -8,11 +8,14 @@ Implements strict resolution rules:
 4. Never call Google Books twice for same title
 """
 import uuid
+import logging
 import httpx
 from typing import Optional
 from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.models import Book
+
+logger = logging.getLogger(__name__)
 
 GOOGLE_BOOKS_API_URL = "https://www.googleapis.com/books/v1/volumes"
 
@@ -33,14 +36,17 @@ async def resolve_book(
     Raises:
         ValueError: If book cannot be found or created
     """
+    logger.info(f"Resolving book: {book_title}")
     # Step 1: Search database (case-insensitive)
     stmt = select(Book).where(func.lower(Book.title) == book_title.lower())
     result = await db.execute(stmt)
     book = result.scalar_one_or_none()
     
     if book:
+        logger.info(f"Book found in database: {book.title} (ID: {book.id})")
         return book
     
+    logger.info(f"Book not found in database, fetching from Google Books API")
     # Step 2: Call Google Books API
     book_data = await fetch_from_google_books(book_title)
     
@@ -57,10 +63,12 @@ async def resolve_book(
         db.add(book)
         await db.commit()
         await db.refresh(book)
+        logger.info(f"Book created from Google Books API: {book.title} (ID: {book.id})")
         return book
     
     # Step 3: Create book with just the title (Google Books failed)
     # This allows logging reading even if Google Books is unavailable
+    logger.warning(f"Google Books API failed for '{book_title}', creating book with title only")
     book = Book(
         id=uuid.uuid4(),
         title=book_title
@@ -68,6 +76,7 @@ async def resolve_book(
     db.add(book)
     await db.commit()
     await db.refresh(book)
+    logger.info(f"Book created with title only: {book.title} (ID: {book.id})")
     return book
 
 
@@ -86,32 +95,38 @@ async def fetch_from_google_books(title: str) -> Optional[dict]:
     }
     
     try:
+        logger.info(f"Fetching book from Google Books API: {title}")
         async with httpx.AsyncClient() as client:
             response = await client.get(
                 GOOGLE_BOOKS_API_URL, params=params, timeout=10.0
             )
             
             if response.status_code != 200:
+                logger.warning(f"Google Books API returned status {response.status_code} for '{title}'")
                 return None
             
             data = response.json()
             items = data.get("items", [])
             
             if not items:
+                logger.warning(f"No results found in Google Books API for '{title}'")
                 return None
             
             volume = items[0]
             volume_info = volume.get("volumeInfo", {})
             
-            return {
+            book_data = {
                 "google_volume_id": volume.get("id"),
                 "title": volume_info.get("title"),
                 "authors": volume_info.get("authors"),
                 "page_count": volume_info.get("pageCount"),
                 "thumbnail_url": volume_info.get("imageLinks", {}).get("thumbnail")
             }
+            logger.info(f"Successfully fetched book data from Google Books: {book_data.get('title')}")
+            return book_data
             
-    except httpx.RequestError:
+    except httpx.RequestError as e:
+        logger.error(f"Request error fetching from Google Books API for '{title}': {str(e)}", exc_info=True)
         return None
 
 

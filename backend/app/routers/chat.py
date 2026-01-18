@@ -1,15 +1,5 @@
-"""Chat Router - Main endpoint for RIA chatbot.
-
-Implements the strict request flow:
-1. Receive user message
-2. Send message (+ context) to LLM for intent parsing
-3. Validate JSON intent using Pydantic
-4. Route intent via explicit match/case
-5. Execute deterministic domain service
-6. Build optional UI instruction
-7. Return response
-"""
 import uuid
+import logging
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,6 +7,8 @@ from app.database import get_db
 from app.schemas.intents import ChatRequest, ChatResponse, UIInstruction
 from app.services.intent_parser import parse_intent, IntentParseError
 from app.services import book_service, reading_service, ui_builder
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(
     prefix="/chat",
@@ -29,29 +21,25 @@ async def process_message(
     request: ChatRequest,
     db: AsyncSession = Depends(get_db)
 ):
-    """Process a chat message and return response with optional UI.
-    
-    Args:
-        request: ChatRequest with user_id, message, and optional context
-        db: Database session
-    
-    Returns:
-        ChatResponse with reply, action_taken, and optional ui
-    """
+    logger.info(f"Processing chat message from user {request.user_id}: {request.message[:100]}")
     try:
         # Parse user ID
         try:
             user_uuid = uuid.UUID(request.user_id)
         except ValueError:
+            logger.warning(f"Invalid user_id format received: {request.user_id}")
             raise HTTPException(status_code=400, detail="Invalid user_id format")
         
         # Ensure user exists (for demo purposes)
         await reading_service.ensure_user_exists(db, user_uuid)
+        logger.info(f"User {user_uuid} verified/exists")
         
         # Step 1-3: Parse intent using LLM
         try:
             intent = await parse_intent(request.message, request.context)
+            logger.info(f"Parsed intent: {intent.intent} for user {user_uuid}")
         except IntentParseError as e:
+            logger.warning(f"Intent parse error for user {user_uuid}: {str(e)}")
             return ChatResponse(
                 reply=str(e),
                 action_taken=None,
@@ -60,33 +48,42 @@ async def process_message(
         
         # Step 4-6: Route and execute based on intent type
         if intent.intent == "ADD_READING":
+            logger.info(f"Handling ADD_READING intent for user {user_uuid}")
             return await handle_add_reading(db, user_uuid, intent)
         
         elif intent.intent == "SHOW_BOOK_PROGRESS":
+            logger.info(f"Handling SHOW_BOOK_PROGRESS intent for user {user_uuid}")
             return await handle_show_book_progress(db, user_uuid, intent)
         
         elif intent.intent == "SHOW_MONTHLY_SUMMARY":
+            logger.info(f"Handling SHOW_MONTHLY_SUMMARY intent for user {user_uuid}")
             return await handle_show_monthly_summary(db, user_uuid, intent)
         
         elif intent.intent == "LIST_RECENT_READS":
+            logger.info(f"Handling LIST_RECENT_READS intent for user {user_uuid}")
             return await handle_list_recent_reads(db, user_uuid, intent)
         
         else:
+            logger.warning(f"Unknown intent type: {intent.intent} for user {user_uuid}")
             return ChatResponse(
                 reply="I'm not sure how to help with that. Try telling me what you read or asking about your progress.",
                 action_taken=None,
                 ui=None
             )
     
+    except HTTPException:
+        raise
     except Exception as e:
-        print(f"Error processing message: {str(e)}")
+        logger.error(f"Error processing message for user {request.user_id}: {str(e)}", exc_info=True)
         raise HTTPException(status_code=500, detail="Internal server error")
 
 
 async def handle_add_reading(db, user_uuid, intent):
     """Handle ADD_READING intent."""
+    logger.info(f"Resolving book: {intent.book_title} for user {user_uuid}")
     # Resolve book
     book = await book_service.resolve_book(db, intent.book_title)
+    logger.info(f"Book resolved: {book.title} (ID: {book.id})")
     
     # Add reading session
     session = await reading_service.add_reading(
@@ -96,6 +93,7 @@ async def handle_add_reading(db, user_uuid, intent):
         pages=intent.pages,
         read_on=intent.date
     )
+    logger.info(f"Reading session added: {session.id} - {intent.pages} pages of {book.title} on {intent.date}")
     
     return ChatResponse(
         reply=f"Added {intent.pages} pages to {book.title}. Keep it up! 📚",
@@ -106,6 +104,7 @@ async def handle_add_reading(db, user_uuid, intent):
 
 async def handle_show_book_progress(db, user_uuid, intent):
     """Handle SHOW_BOOK_PROGRESS intent."""
+    logger.info(f"Fetching book progress for: {intent.book_title} (user: {user_uuid})")
     # Resolve book
     book = await book_service.resolve_book(db, intent.book_title)
     
@@ -116,12 +115,15 @@ async def handle_show_book_progress(db, user_uuid, intent):
         book_id=book.id
     )
     
+    logger.info(f"Book progress retrieved: {progress['pages_read']} pages read, {progress['progress_percent']}% complete")
+    
     # Build reply text
     if progress["progress_percent"] is not None:
         reply = f"You're {progress['progress_percent']}% through {book.title} ({progress['pages_read']} of {progress['total_pages']} pages)."
     elif progress["pages_read"] > 0:
         reply = f"You've read {progress['pages_read']} pages of {book.title}."
     else:
+        logger.warning(f"No reading logged for book {book.title} (user: {user_uuid})")
         reply = f"You haven't logged any reading for {book.title} yet."
     
     # Build UI
@@ -141,6 +143,7 @@ async def handle_show_book_progress(db, user_uuid, intent):
 
 async def handle_show_monthly_summary(db, user_uuid, intent):
     """Handle SHOW_MONTHLY_SUMMARY intent."""
+    logger.info(f"Fetching monthly summary for user {user_uuid} - Month: {intent.month}, Year: {intent.year}")
     summary = await reading_service.get_monthly_summary(
         db=db,
         user_id=user_uuid,
@@ -154,6 +157,7 @@ async def handle_show_monthly_summary(db, user_uuid, intent):
     month_name = month_names[summary["month"]]
     
     if summary["books_read"] == 0:
+        logger.warning(f"No reading found for {month_name} {summary['year']} (user: {user_uuid})")
         reply = f"You haven't logged any reading in {month_name} {summary['year']} yet."
         return ChatResponse(
             reply=reply,
@@ -161,6 +165,7 @@ async def handle_show_monthly_summary(db, user_uuid, intent):
             ui=None
         )
     
+    logger.info(f"Monthly summary: {summary['books_read']} books, {summary['total_pages']} pages in {month_name} {summary['year']}")
     reply = f"In {month_name} {summary['year']}, you read {summary['total_pages']} pages across {summary['books_read']} book(s). 🎉"
     
     # Build UI
@@ -181,19 +186,23 @@ async def handle_show_monthly_summary(db, user_uuid, intent):
 
 async def handle_list_recent_reads(db, user_uuid, intent):
     """Handle LIST_RECENT_READS intent."""
+    limit = intent.limit or 10
+    logger.info(f"Fetching recent reads for user {user_uuid} (limit: {limit})")
     sessions = await reading_service.get_recent_reads(
         db=db,
         user_id=user_uuid,
-        limit=intent.limit or 10
+        limit=limit
     )
     
     if not sessions:
+        logger.warning(f"No reading sessions found for user {user_uuid}")
         return ChatResponse(
             reply="You haven't logged any reading sessions yet. Try saying 'I read 30 pages of [book name]'.",
             action_taken="LIST_RECENT_READS",
             ui=None
         )
     
+    logger.info(f"Retrieved {len(sessions)} recent reading sessions for user {user_uuid}")
     reply = f"Here are your {len(sessions)} most recent reading sessions:"
     
     # Build UI

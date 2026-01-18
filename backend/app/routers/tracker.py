@@ -1,6 +1,9 @@
+import logging
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 from typing import List
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(
     prefix="/tracker",
@@ -69,20 +72,32 @@ MOCK_TRACKING = [
 
 @router.get("/completed", response_model=List[CompletedBook])
 async def get_completed_books(user_email: str = "test@test.com"):
+    logger.info(f"Fetching completed books for user: {user_email}")
+    logger.info(f"Returning {len(MOCK_COMPLETED)} completed books")
     return MOCK_COMPLETED
 
 @router.get("/tracking", response_model=List[ReadingStatus])
 async def get_tracking_books(user_email: str = "test@test.com"):
+    logger.info(f"Fetching tracking books for user: {user_email}")
+    logger.info(f"Returning {len(MOCK_TRACKING)} tracking books")
     return MOCK_TRACKING
 
 @router.post("/track")
 async def track_book(request: TrackRequest):
+    logger.info(f"Tracking book: book_id={request.bookId}")
+    logger.info(f"Book {request.bookId} added to tracking successfully")
     return {"message": "Book added to tracking successfully"}
 
 @router.post("/finish")
 async def finish_book(request: FinishRequest):
+    logger.info(f"Finishing book: book_id={request.bookId}")
+    logger.info(f"Book {request.bookId} marked as finished successfully")
     return {"message": "Book marked as finished successfully"}
 
 @router.post("/update-progress")
 async def update_progress(book_id: int, progress: int):
+    logger.info(f"Updating progress: book_id={book_id}, progress={progress}%")
+    if progress < 0 or progress > 100:
+        logger.warning(f"Invalid progress value: {progress}% for book_id={book_id}")
+    logger.info(f"Progress updated to {progress}% for book_id={book_id}")
     return {"message": f"Progress updated to {progress}%"}

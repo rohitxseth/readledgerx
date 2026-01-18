@@ -1,6 +1,15 @@
+import logging
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.routers import chat, books, auth, tracker
+
+# Configure logging
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
+    datefmt='%Y-%m-%d %H:%M:%S'
+)
+logger = logging.getLogger(__name__)
 
 app = FastAPI(title="ReadLedger API")
 
@@ -25,6 +34,9 @@ app.include_router(books.router)
 app.include_router(auth.router)
 app.include_router(tracker.router)
 
+logger.info("ReadLedger API application started")
+
 @app.get("/health")
 def read_health():
+    logger.info("Health check endpoint called")
     return {"status": "ok"}
