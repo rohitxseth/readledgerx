@@ -62,21 +62,3 @@ CREATE INDEX IF NOT EXISTS idx_reading_sessions_read_on ON reading_sessions(read
 
 -- Reading Sessions: Composite index for user+book queries
 CREATE INDEX IF NOT EXISTS idx_rs_user_book ON reading_sessions(user_id, book_id);
-
--- ==============================================================================
--- DEFAULT TEST DATA
--- ==============================================================================
-
--- Insert a default test user
--- Password: "test123" (hashed)
-INSERT INTO users (id, email, password_hash, auth_provider) 
-VALUES (
-    '00000000-0000-0000-0000-000000000001',
-    'test@readledger.com',
-    '$2b$12$LQv3c1yqBWVHxkd0LHAkCOYz6TtxMQJqhN8/LewY5NU7vjRJZNGZC',
-    'local'
-)
-ON CONFLICT (id) DO UPDATE SET 
-    email = EXCLUDED.email,
-    password_hash = EXCLUDED.password_hash,
-    auth_provider = EXCLUDED.auth_provider;
