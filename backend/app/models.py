@@ -21,7 +21,8 @@ from sqlalchemy import (
     Index,
     text,
 )
-from sqlalchemy.dialects.postgresql import UUID, TIMESTAMPTZ
+from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy import TIMESTAMP
 
 metadata = MetaData()
 
@@ -41,8 +42,13 @@ users = Table(
     Column("password_hash", Text, nullable=True),
     Column("auth_provider", Text, nullable=False, server_default="local"),
     Column("is_active", Boolean, nullable=False, server_default="true"),
-    Column("last_login_at", TIMESTAMPTZ, nullable=True),
-    Column("created_at", TIMESTAMPTZ, nullable=False, server_default=text("NOW()")),
+    Column("last_login_at", TIMESTAMP(timezone=True), nullable=True),
+    Column(
+        "created_at",
+        TIMESTAMP(timezone=True),
+        nullable=False,
+        server_default=text("NOW()"),
+    ),
     CheckConstraint("auth_provider IN ('local', 'google')", name="chk_auth_provider"),
 )
 
@@ -68,7 +74,12 @@ books = Table(
     Column("categories", ARRAY(Text), nullable=True),
     Column("thumbnail_url", Text, nullable=True),
     Column("language", Text, nullable=True),
-    Column("created_at", TIMESTAMPTZ, nullable=False, server_default=text("NOW()")),
+    Column(
+        "created_at",
+        TIMESTAMP(timezone=True),
+        nullable=False,
+        server_default=text("NOW()"),
+    ),
     CheckConstraint("page_count IS NULL OR page_count > 0", name="chk_page_count"),
     CheckConstraint(
         "published_year IS NULL OR (published_year >= 1000 AND published_year <= 2100)",
@@ -105,7 +116,12 @@ reading_sessions = Table(
     ),
     Column("pages", Integer, nullable=False),
     Column("read_on", Date, nullable=False),
-    Column("created_at", TIMESTAMPTZ, nullable=False, server_default=text("NOW()")),
+    Column(
+        "created_at",
+        TIMESTAMP(timezone=True),
+        nullable=False,
+        server_default=text("NOW()"),
+    ),
     CheckConstraint("pages > 0", name="chk_pages_positive"),
 )
 
