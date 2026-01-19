@@ -1,0 +1,136 @@
+import uuid
+from sqlalchemy.ext.asyncio import AsyncSession
+from app.schemas.intents import ChatResponse, UIInstruction, ParsedIntent
+from app.services import book_service, reading_service, ui_builder, conversation_service
+
+
+async def handle_add_reading(
+    db: AsyncSession, user_uuid: uuid.UUID, intent: ParsedIntent
+) -> ChatResponse:
+    book = await book_service.resolve_book(db, intent.book_title)
+    await reading_service.add_reading(
+        db=db,
+        user_id=user_uuid,
+        book_id=book.id,
+        pages=intent.pages,
+        read_on=intent.date,
+    )
+    return ChatResponse(
+        reply=f"Added {intent.pages} pages to {book.title}. Keep it up! 📚",
+        action_taken="ADD_READING",
+        ui=None,
+    )
+
+
+async def handle_show_book_progress(
+    db: AsyncSession, user_uuid: uuid.UUID, intent: ParsedIntent
+) -> ChatResponse:
+    book = await book_service.resolve_book(db, intent.book_title)
+    progress = await reading_service.get_book_progress(
+        db=db, user_id=user_uuid, book_id=book.id
+    )
+
+    if progress["progress_percent"] is not None:
+        reply = f"You're {progress['progress_percent']}% through {book.title} ({progress['pages_read']} of {progress['total_pages']} pages)."
+    elif progress["pages_read"] > 0:
+        reply = f"You've read {progress['pages_read']} pages of {book.title}."
+    else:
+        reply = f"You haven't logged any reading for {book.title} yet."
+
+    ui_data = ui_builder.build_book_progress_card(
+        book=book,
+        pages_read=progress["pages_read"],
+        total_pages=progress["total_pages"],
+        progress_percent=progress["progress_percent"],
+    )
+
+    return ChatResponse(
+        reply=reply, action_taken="SHOW_BOOK_PROGRESS", ui=UIInstruction(**ui_data)
+    )
+
+
+async def handle_show_monthly_summary(
+    db: AsyncSession, user_uuid: uuid.UUID, intent: ParsedIntent
+) -> ChatResponse:
+    summary = await reading_service.get_monthly_summary(
+        db=db, user_id=user_uuid, month=intent.month, year=intent.year
+    )
+
+    month_names = [
+        "",
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December",
+    ]
+    month_name = month_names[summary["month"]]
+
+    if summary["books_read"] == 0:
+        reply = f"You haven't logged any reading in {month_name} {summary['year']} yet."
+        return ChatResponse(reply=reply, action_taken="SHOW_MONTHLY_SUMMARY", ui=None)
+
+    reply = f"In {month_name} {summary['year']}, you read {summary['total_pages']} pages across {summary['books_read']} book(s). 🎉"
+
+    ui_data = ui_builder.build_reading_summary_card(
+        month=summary["month"],
+        year=summary["year"],
+        books_read=summary["books_read"],
+        total_pages=summary["total_pages"],
+        books=summary["books"],
+    )
+
+    return ChatResponse(
+        reply=reply, action_taken="SHOW_MONTHLY_SUMMARY", ui=UIInstruction(**ui_data)
+    )
+
+
+async def handle_list_recent_reads(
+    db: AsyncSession, user_uuid: uuid.UUID, intent: ParsedIntent
+) -> ChatResponse:
+    limit = intent.limit or 10
+    sessions = await reading_service.get_recent_reads(
+        db=db, user_id=user_uuid, limit=limit
+    )
+
+    if not sessions:
+        return ChatResponse(
+            reply="You haven't logged any reading sessions yet. Try saying 'I read 30 pages of [book name]'.",
+            action_taken="LIST_RECENT_READS",
+            ui=None,
+        )
+
+    reply = f"Here are your {len(sessions)} most recent reading sessions:"
+    ui_data = ui_builder.build_reading_list_card(sessions)
+
+    return ChatResponse(
+        reply=reply, action_taken="LIST_RECENT_READS", ui=UIInstruction(**ui_data)
+    )
+
+
+async def handle_conversation_intent(
+    db: AsyncSession, user_uuid: uuid.UUID, message: str
+) -> ChatResponse:
+    user_message = message or "Hello"
+
+    try:
+        reply = await conversation_service.handle_conversation(user_message, user_uuid)
+    except Exception:
+        reply = "Hi there! I'm Ria, your reading companion. I'd love to help you track your reading progress. You can tell me what you've read, ask about your progress on any book, or see your reading summaries!"
+
+    return ChatResponse(reply=reply, action_taken="CONVERSATION", ui=None)
+
+
+INTENT_HANDLERS = {
+    "ADD_READING": handle_add_reading,
+    "SHOW_BOOK_PROGRESS": handle_show_book_progress,
+    "SHOW_MONTHLY_SUMMARY": handle_show_monthly_summary,
+    "LIST_RECENT_READS": handle_list_recent_reads,
+}

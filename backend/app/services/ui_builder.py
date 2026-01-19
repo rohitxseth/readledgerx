@@ -1,8 +1,3 @@
-"""UI Builder Service - Construct UI instructions for frontend.
-
-Backend explicitly decides WHEN and WHAT UI to render.
-Frontend renders UI ONLY if provided.
-"""
 from typing import Optional
 from app.models import Book
 
@@ -13,17 +8,6 @@ def build_book_progress_card(
     total_pages: Optional[int],
     progress_percent: Optional[int]
 ) -> dict:
-    """Build BOOK_PROGRESS_CARD UI instruction.
-    
-    Args:
-        book: Book model
-        pages_read: Total pages read by user
-        total_pages: Book's total page count (may be None)
-        progress_percent: Calculated percentage (may be None)
-    
-    Returns:
-        UI instruction dict
-    """
     return {
         "type": "BOOK_PROGRESS_CARD",
         "data": {
@@ -55,18 +39,6 @@ def build_reading_summary_card(
     total_pages: int,
     books: list[dict]
 ) -> dict:
-    """Build READING_SUMMARY_CARD UI instruction.
-    
-    Args:
-        month: Month number (1-12)
-        year: Year
-        books_read: Number of distinct books
-        total_pages: Total pages read
-        books: List of book summaries with pages
-    
-    Returns:
-        UI instruction dict
-    """
     book_summaries = [
         {
             "book_id": str(b["book"].id),
@@ -91,14 +63,6 @@ def build_reading_summary_card(
 
 
 def build_reading_list_card(sessions: list[dict]) -> dict:
-    """Build READING_LIST_CARD UI instruction.
-    
-    Args:
-        sessions: List of recent reading sessions with book info
-    
-    Returns:
-        UI instruction dict
-    """
     session_items = [
         {
             "session_id": s["session_id"],
@@ -113,8 +77,6 @@ def build_reading_list_card(sessions: list[dict]) -> dict:
     
     return {
         "type": "READING_LIST_CARD",
-        "data": {
-            "sessions": session_items
-        },
+        "data": {"sessions": session_items},
         "actions": []
     }
