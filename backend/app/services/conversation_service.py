@@ -24,14 +24,12 @@ def _normalize_message(message: str) -> str:
     return message.lower().strip()
 
 
-def _contains_any(message: str, keywords: list[str]) -> bool:
-    normalized = _normalize_message(message)
-    return any(keyword.lower() in normalized for keyword in keywords)
+def _contains_any(normalized_message: str, keywords: list[str]) -> bool:
+    return any(keyword in normalized_message for keyword in keywords)
 
 
-def _matches_pattern(message: str, patterns: list[str]) -> bool:
-    normalized = _normalize_message(message)
-    return any(re.search(pattern, normalized, re.IGNORECASE) for pattern in patterns)
+def _matches_pattern(normalized_message: str, patterns: list[str]) -> bool:
+    return any(re.search(pattern, normalized_message) for pattern in patterns)
 
 
 def _detect_sentiment(message: str) -> str:
@@ -53,7 +51,7 @@ def _detect_sentiment(message: str) -> str:
         "enjoy",
         "enjoying",
     ]
-    if _contains_any(message, positive_keywords):
+    if _contains_any(normalized, positive_keywords):
         return "positive"
 
     # Frustrated sentiment
@@ -69,7 +67,7 @@ def _detect_sentiment(message: str) -> str:
         "help",
         "stuck",
     ]
-    if _contains_any(message, frustrated_keywords):
+    if _contains_any(normalized, frustrated_keywords):
         return "frustrated"
 
     # Motivational need
@@ -83,7 +81,7 @@ def _detect_sentiment(message: str) -> str:
         "procrastinating",
         "not reading",
     ]
-    if _contains_any(message, motivational_keywords):
+    if _contains_any(normalized, motivational_keywords):
         return "needs_motivation"
 
     return "neutral"
@@ -113,8 +111,8 @@ def _get_response_category(user_message: str) -> str:
         r"^what\s+is\s+up",
         r"^how\s+do\s+you\s+do",
     ]
-    if _contains_any(user_message, greeting_keywords) or _matches_pattern(
-        user_message, greeting_patterns
+    if _contains_any(normalized, greeting_keywords) or _matches_pattern(
+        normalized, greeting_patterns
     ):
         return "greeting"
 
@@ -141,14 +139,14 @@ def _get_response_category(user_message: str) -> str:
         r"what's\s+your\s+purpose",
         r"who\s+are\s+you",
     ]
-    if _contains_any(user_message, capability_keywords) or _matches_pattern(
-        user_message, capability_patterns
+    if _contains_any(normalized, capability_keywords) or _matches_pattern(
+        normalized, capability_patterns
     ):
         return "capability"
 
     # Thanks
     thanks_keywords = ["thank", "thanks", "appreciate", "grateful"]
-    if _contains_any(user_message, thanks_keywords):
+    if _contains_any(normalized, thanks_keywords):
         return "thanks"
 
     # Goodbye
@@ -162,8 +160,8 @@ def _get_response_category(user_message: str) -> str:
         "have to go",
     ]
     goodbye_patterns = [r"^(bye|goodbye|see\s+ya)[\s!]*$"]
-    if _contains_any(user_message, goodbye_keywords) or _matches_pattern(
-        user_message, goodbye_patterns
+    if _contains_any(normalized, goodbye_keywords) or _matches_pattern(
+        normalized, goodbye_patterns
     ):
         return "goodbye"
 
@@ -186,8 +184,8 @@ def _get_response_category(user_message: str) -> str:
         r"suggest\s+(a\s+)?book",
         r"looking\s+for\s+(a\s+)?book",
     ]
-    if _contains_any(user_message, recommendation_keywords) or _matches_pattern(
-        user_message, recommendation_patterns
+    if _contains_any(normalized, recommendation_keywords) or _matches_pattern(
+        normalized, recommendation_patterns
     ):
         return "book_recommendation"
 
@@ -208,8 +206,8 @@ def _get_response_category(user_message: str) -> str:
         r"tips\s+for\s+reading",
         r"build.*reading.*habit",
     ]
-    if _contains_any(user_message, tips_keywords) or _matches_pattern(
-        user_message, tips_patterns
+    if _contains_any(normalized, tips_keywords) or _matches_pattern(
+        normalized, tips_patterns
     ):
         return "reading_tips"
 
@@ -223,7 +221,7 @@ def _get_response_category(user_message: str) -> str:
         "can't focus",
         "losing interest",
     ]
-    if _contains_any(user_message, motivation_keywords):
+    if _contains_any(normalized, motivation_keywords):
         return "motivation"
 
     # Off-topic queries (jokes, unrelated questions)
@@ -248,8 +246,8 @@ def _get_response_category(user_message: str) -> str:
         r"what's\s+the\s+weather",
         r"how's\s+the\s+weather",
     ]
-    if _contains_any(user_message, off_topic_keywords) or _matches_pattern(
-        user_message, off_topic_patterns
+    if _contains_any(normalized, off_topic_keywords) or _matches_pattern(
+        normalized, off_topic_patterns
     ):
         return "off_topic"
 
@@ -263,7 +261,7 @@ def _get_response_category(user_message: str) -> str:
         "summary",
         "habit",
     ]
-    if _contains_any(user_message, reading_keywords):
+    if _contains_any(normalized, reading_keywords):
         return "reading_related"
 
     # Default
