@@ -26,10 +26,14 @@ CREATE TABLE IF NOT EXISTS books (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     google_volume_id TEXT UNIQUE NOT NULL,  -- Canonical identity
     title TEXT NOT NULL,
+    subtitle TEXT,
     authors TEXT[],
-    page_count INT CHECK (page_count > 0),
-    thumbnail_url TEXT,
     published_year INT CHECK (published_year >= 1000 AND published_year <= 2100),
+    description TEXT,
+    page_count INT CHECK (page_count > 0),
+    categories TEXT[],
+    thumbnail_url TEXT,
+    language TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
