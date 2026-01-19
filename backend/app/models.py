@@ -14,13 +14,14 @@ class User(Base):
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
     )
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime, default=datetime.utcnow
-    )
+    email: Mapped[str] = mapped_column(Text, unique=True, nullable=False)
+    password_hash: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    auth_provider: Mapped[str] = mapped_column(Text, nullable=False, default="local")
+    is_active: Mapped[bool] = mapped_column(default=True)
+    last_login_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
-    reading_sessions: Mapped[List[ReadingSession]] = relationship(
-        back_populates="user"
-    )
+    reading_sessions: Mapped[List[ReadingSession]] = relationship(back_populates="user")
 
 
 class Book(Base):
@@ -33,18 +34,12 @@ class Book(Base):
         Text, unique=True, nullable=True
     )
     title: Mapped[str] = mapped_column(Text, nullable=False)
-    authors: Mapped[Optional[List[str]]] = mapped_column(
-        ARRAY(Text), nullable=True
-    )
+    authors: Mapped[Optional[List[str]]] = mapped_column(ARRAY(Text), nullable=True)
     page_count: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     thumbnail_url: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime, default=datetime.utcnow
-    )
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
-    reading_sessions: Mapped[List[ReadingSession]] = relationship(
-        back_populates="book"
-    )
+    reading_sessions: Mapped[List[ReadingSession]] = relationship(back_populates="book")
 
 
 class ReadingSession(Base):
@@ -61,9 +56,7 @@ class ReadingSession(Base):
     )
     pages: Mapped[int] = mapped_column(Integer, nullable=False)
     read_on: Mapped[date] = mapped_column(Date, nullable=False)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime, default=datetime.utcnow
-    )
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
     user: Mapped[User] = relationship(back_populates="reading_sessions")
     book: Mapped[Book] = relationship(back_populates="reading_sessions")

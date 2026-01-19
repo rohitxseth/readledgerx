@@ -5,6 +5,11 @@ CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 
 CREATE TABLE IF NOT EXISTS users (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    email TEXT UNIQUE NOT NULL,
+    password_hash TEXT,
+    auth_provider TEXT NOT NULL DEFAULT 'local',
+    is_active BOOLEAN DEFAULT TRUE,
+    last_login_at TIMESTAMP,
     created_at TIMESTAMP DEFAULT NOW()
 );
 
@@ -34,5 +39,15 @@ CREATE INDEX IF NOT EXISTS idx_reading_sessions_read_on ON reading_sessions(read
 CREATE INDEX IF NOT EXISTS idx_books_title ON books(LOWER(title));
 
 -- Insert a default test user
-INSERT INTO users (id) VALUES ('00000000-0000-0000-0000-000000000001')
-ON CONFLICT DO NOTHING;
+-- Password: "test123" (hashed)
+INSERT INTO users (id, email, password_hash, auth_provider) 
+VALUES (
+    '00000000-0000-0000-0000-000000000001',
+    'test@readledger.com',
+    '$2b$12$LQv3c1yqBWVHxkd0LHAkCOYz6TtxMQJqhN8/LewY5NU7vjRJZNGZC',
+    'local'
+)
+ON CONFLICT (id) DO UPDATE SET 
+    email = EXCLUDED.email,
+    password_hash = EXCLUDED.password_hash,
+    auth_provider = EXCLUDED.auth_provider;
