@@ -104,6 +104,9 @@ async def parse_intent(
                     if intent_type == "LIST_RECENT_READS"
                     else None
                 ),
+                genre=parsed.get("genre"),
+                based_on_history=parsed.get("based_on_history"),
+                goal_type=parsed.get("goal_type"),
             )
 
             return result

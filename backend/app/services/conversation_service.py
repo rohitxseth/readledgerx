@@ -10,6 +10,11 @@ from app.config.responses import (
     GOODBYE_RESPONSES,
     ENCOURAGEMENT_RESPONSES,
     DEFAULT_RESPONSES,
+    RECOMMENDATION_RESPONSES,
+    READING_TIPS_RESPONSES,
+    MOTIVATION_RESPONSES,
+    POSITIVE_ENCOURAGEMENT_RESPONSES,
+    SUPPORTIVE_RESPONSES,
 )
 
 logger = logging.getLogger(__name__)
@@ -29,6 +34,61 @@ def _matches_pattern(message: str, patterns: list[str]) -> bool:
     return any(re.search(pattern, normalized, re.IGNORECASE) for pattern in patterns)
 
 
+def _detect_sentiment(message: str) -> str:
+    """Detect the sentiment/emotion in the user's message."""
+    normalized = _normalize_message(message)
+
+    # Positive sentiment
+    positive_keywords = [
+        "love",
+        "great",
+        "amazing",
+        "awesome",
+        "fantastic",
+        "wonderful",
+        "excellent",
+        "brilliant",
+        "happy",
+        "excited",
+        "enjoy",
+        "enjoying",
+    ]
+    if _contains_any(message, positive_keywords):
+        return "positive"
+
+    # Frustrated sentiment
+    frustrated_keywords = [
+        "struggling",
+        "hard",
+        "difficult",
+        "can't",
+        "confused",
+        "lost",
+        "don't understand",
+        "frustrated",
+        "help",
+        "stuck",
+    ]
+    if _contains_any(message, frustrated_keywords):
+        return "frustrated"
+
+    # Motivational need
+    motivational_keywords = [
+        "should i",
+        "worth it",
+        "give up",
+        "lazy",
+        "tired",
+        "unmotivated",
+        "procrastinating",
+        "not reading",
+    ]
+    if _contains_any(message, motivational_keywords):
+        return "needs_motivation"
+
+    return "neutral"
+
+
 def _get_response_category(user_message: str) -> str:
     normalized = _normalize_message(user_message)
 
@@ -43,12 +103,15 @@ def _get_response_category(user_message: str) -> str:
         "good evening",
         "howdy",
         "namaste",
+        "sup",
+        "yo",
     ]
     greeting_patterns = [
-        r"^(hi|hey|hello|namaste)[\s!]*$",
+        r"^(hi|hey|hello|namaste|yo|sup)[\s!]*$",
         r"^how\s+are\s+you",
         r"^what's\s+up",
         r"^what\s+is\s+up",
+        r"^how\s+do\s+you\s+do",
     ]
     if _contains_any(user_message, greeting_keywords) or _matches_pattern(
         user_message, greeting_patterns
@@ -104,6 +167,65 @@ def _get_response_category(user_message: str) -> str:
     ):
         return "goodbye"
 
+    # Book recommendations
+    recommendation_keywords = [
+        "recommend",
+        "suggestion",
+        "should i read",
+        "what to read",
+        "book recommendation",
+        "suggest a book",
+        "looking for a book",
+        "any good books",
+        "what book",
+        "which book",
+    ]
+    recommendation_patterns = [
+        r"recommend\s+(a\s+)?book",
+        r"what\s+should\s+i\s+read",
+        r"suggest\s+(a\s+)?book",
+        r"looking\s+for\s+(a\s+)?book",
+    ]
+    if _contains_any(user_message, recommendation_keywords) or _matches_pattern(
+        user_message, recommendation_patterns
+    ):
+        return "book_recommendation"
+
+    # Reading tips and advice
+    tips_keywords = [
+        "how to read",
+        "reading tips",
+        "read faster",
+        "read better",
+        "improve reading",
+        "reading habit",
+        "build a habit",
+        "start reading",
+        "reading routine",
+    ]
+    tips_patterns = [
+        r"how\s+to\s+read\s+(more|faster|better)",
+        r"tips\s+for\s+reading",
+        r"build.*reading.*habit",
+    ]
+    if _contains_any(user_message, tips_keywords) or _matches_pattern(
+        user_message, tips_patterns
+    ):
+        return "reading_tips"
+
+    # Motivation and encouragement
+    motivation_keywords = [
+        "motivate",
+        "inspire",
+        "give up",
+        "not motivated",
+        "struggling to read",
+        "can't focus",
+        "losing interest",
+    ]
+    if _contains_any(user_message, motivation_keywords):
+        return "motivation"
+
     # Off-topic queries (jokes, unrelated questions)
     off_topic_keywords = [
         "joke",
@@ -148,7 +270,9 @@ def _get_response_category(user_message: str) -> str:
     return "default"
 
 
-def _select_response(category: str, user_message: str, user_uuid: uuid.UUID) -> str:
+def _select_response(
+    category: str, user_message: str, user_uuid: uuid.UUID, sentiment: str = "neutral"
+) -> str:
     random.seed(hash(f"{user_uuid}{user_message[:20]}") % (2**32))
 
     if category == "greeting":
@@ -161,17 +285,31 @@ def _select_response(category: str, user_message: str, user_uuid: uuid.UUID) -> 
         return random.choice(GOODBYE_RESPONSES)
     elif category == "off_topic":
         return random.choice(OFF_TOPIC_RESPONSES)
+    elif category == "book_recommendation":
+        return random.choice(RECOMMENDATION_RESPONSES)
+    elif category == "reading_tips":
+        return random.choice(READING_TIPS_RESPONSES)
+    elif category == "motivation":
+        return random.choice(MOTIVATION_RESPONSES)
     elif category == "reading_related":
-        return random.choice(ENCOURAGEMENT_RESPONSES)
+        if sentiment == "positive":
+            return random.choice(POSITIVE_ENCOURAGEMENT_RESPONSES)
+        elif sentiment == "frustrated":
+            return random.choice(SUPPORTIVE_RESPONSES)
+        else:
+            return random.choice(ENCOURAGEMENT_RESPONSES)
     else:
         return random.choice(DEFAULT_RESPONSES)
 
 
 async def handle_conversation(user_message: str, user_uuid: uuid.UUID) -> str:
+    """Handle conversational intents with sentiment awareness."""
     if not user_message or not user_message.strip():
         user_message = "Hello"
 
     category = _get_response_category(user_message)
-    response = _select_response(category, user_message, user_uuid)
+    sentiment = _detect_sentiment(user_message)
+    response = _select_response(category, user_message, user_uuid, sentiment)
 
+    logger.info(f"Conversation - Category: {category}, Sentiment: {sentiment}")
     return response

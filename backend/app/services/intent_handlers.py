@@ -128,9 +128,76 @@ async def handle_conversation_intent(
     return ChatResponse(reply=reply, action_taken="CONVERSATION", ui=None)
 
 
+async def handle_get_book_recommendation(
+    db: AsyncSession, user_uuid: uuid.UUID, intent: ParsedIntent
+) -> ChatResponse:
+    # This is a placeholder implementation
+    # In a real app, you might integrate with a book recommendation API
+    # or analyze user's reading history to provide personalized recommendations
+
+    genre_text = f" in the {intent.genre} genre" if intent.genre else ""
+
+    reply = (
+        f"I'd love to help with book recommendations{genre_text}! "
+        "While I don't have a recommendation engine yet, I can show you your reading history "
+        "to help you rediscover what you loved. Try asking 'What did I read this month?' "
+        "to see your recent favorites!"
+    )
+
+    return ChatResponse(
+        reply=reply,
+        action_taken="GET_BOOK_RECOMMENDATION",
+        ui=None,
+    )
+
+
+async def handle_set_reading_goal(
+    db: AsyncSession, user_uuid: uuid.UUID, intent: ParsedIntent
+) -> ChatResponse:
+    # This is a placeholder implementation
+    # In a real app, you would store this goal in the database
+
+    goal_type = intent.goal_type or "daily"
+    pages = intent.pages
+
+    reply = (
+        f"Great ambition! I've noted that you want to read {pages} pages {goal_type}. "
+        f"While goal tracking isn't fully implemented yet, I'll help you stay on track by "
+        f"celebrating every page you log. Keep reading! 📚"
+    )
+
+    return ChatResponse(
+        reply=reply,
+        action_taken="SET_READING_GOAL",
+        ui=None,
+    )
+
+
+async def handle_get_reading_goal(
+    db: AsyncSession, user_uuid: uuid.UUID, intent: ParsedIntent
+) -> ChatResponse:
+    # This is a placeholder implementation
+    # In a real app, you would retrieve the user's goal from the database
+
+    reply = (
+        "Reading goal tracking is coming soon! For now, I can help you see your progress "
+        "by showing your monthly summaries or recent reading sessions. "
+        "Try asking 'What did I read this month?' to see how you're doing!"
+    )
+
+    return ChatResponse(
+        reply=reply,
+        action_taken="GET_READING_GOAL",
+        ui=None,
+    )
+
+
 INTENT_HANDLERS = {
     "ADD_READING": handle_add_reading,
     "SHOW_BOOK_PROGRESS": handle_show_book_progress,
     "SHOW_MONTHLY_SUMMARY": handle_show_monthly_summary,
     "LIST_RECENT_READS": handle_list_recent_reads,
+    "GET_BOOK_RECOMMENDATION": handle_get_book_recommendation,
+    "SET_READING_GOAL": handle_set_reading_goal,
+    "GET_READING_GOAL": handle_get_reading_goal,
 }
