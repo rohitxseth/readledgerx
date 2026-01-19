@@ -1,44 +1,54 @@
 import uuid
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncConnection
 from app.schemas.intents import ChatResponse, UIInstruction, ParsedIntent
 from app.services import book_service, reading_service, ui_builder, conversation_service
 
 
 async def handle_add_reading(
-    db: AsyncSession, user_uuid: uuid.UUID, intent: ParsedIntent
+    conn: AsyncConnection, user_uuid: uuid.UUID, intent: ParsedIntent
 ) -> ChatResponse:
-    book = await book_service.resolve_book(db, intent.book_title)
+    """Log reading session. Book is resolved/created if needed."""
+    book = await book_service.resolve_book(conn, intent.book_title)
     await reading_service.add_reading(
-        db=db,
+        conn=conn,
         user_id=user_uuid,
-        book_id=book.id,
+        book_id=book["id"],
         pages=intent.pages,
         read_on=intent.date,
     )
     return ChatResponse(
-        reply=f"Added {intent.pages} pages to {book.title}. Keep it up! 📚",
+        reply=f"Added {intent.pages} pages to {book['title']}. Keep it up! 📚",
         action_taken="ADD_READING",
         ui=None,
     )
 
 
 async def handle_show_book_progress(
-    db: AsyncSession, user_uuid: uuid.UUID, intent: ParsedIntent
+    conn: AsyncConnection, user_uuid: uuid.UUID, intent: ParsedIntent
 ) -> ChatResponse:
-    book = await book_service.resolve_book(db, intent.book_title)
+    """Show progress on a specific book with ownership enforced."""
+    book = await book_service.resolve_book(conn, intent.book_title)
     progress = await reading_service.get_book_progress(
-        db=db, user_id=user_uuid, book_id=book.id
+        conn=conn, user_id=user_uuid, book_id=book["id"]
     )
 
+    book_data = progress["book"]
+    if not book_data:
+        return ChatResponse(
+            reply=f"Couldn't find the book {intent.book_title}.",
+            action_taken="SHOW_BOOK_PROGRESS",
+            ui=None,
+        )
+
     if progress["progress_percent"] is not None:
-        reply = f"You're {progress['progress_percent']}% through {book.title} ({progress['pages_read']} of {progress['total_pages']} pages)."
+        reply = f"You're {progress['progress_percent']}% through {book_data['title']} ({progress['pages_read']} of {progress['total_pages']} pages)."
     elif progress["pages_read"] > 0:
-        reply = f"You've read {progress['pages_read']} pages of {book.title}."
+        reply = f"You've read {progress['pages_read']} pages of {book_data['title']}."
     else:
-        reply = f"You haven't logged any reading for {book.title} yet."
+        reply = f"You haven't logged any reading for {book_data['title']} yet."
 
     ui_data = ui_builder.build_book_progress_card(
-        book=book,
+        book=book_data,
         pages_read=progress["pages_read"],
         total_pages=progress["total_pages"],
         progress_percent=progress["progress_percent"],
@@ -50,10 +60,11 @@ async def handle_show_book_progress(
 
 
 async def handle_show_monthly_summary(
-    db: AsyncSession, user_uuid: uuid.UUID, intent: ParsedIntent
+    conn: AsyncConnection, user_uuid: uuid.UUID, intent: ParsedIntent
 ) -> ChatResponse:
+    """Aggregate monthly reading stats with ownership enforced."""
     summary = await reading_service.get_monthly_summary(
-        db=db, user_id=user_uuid, month=intent.month, year=intent.year
+        conn=conn, user_id=user_uuid, month=intent.month, year=intent.year
     )
 
     month_names = [
@@ -93,11 +104,12 @@ async def handle_show_monthly_summary(
 
 
 async def handle_list_recent_reads(
-    db: AsyncSession, user_uuid: uuid.UUID, intent: ParsedIntent
+    conn: AsyncConnection, user_uuid: uuid.UUID, intent: ParsedIntent
 ) -> ChatResponse:
+    """List recent reading sessions with ownership enforced."""
     limit = intent.limit or 10
     sessions = await reading_service.get_recent_reads(
-        db=db, user_id=user_uuid, limit=limit
+        conn=conn, user_id=user_uuid, limit=limit
     )
 
     if not sessions:
@@ -116,8 +128,9 @@ async def handle_list_recent_reads(
 
 
 async def handle_conversation_intent(
-    db: AsyncSession, user_uuid: uuid.UUID, message: str
+    conn: AsyncConnection, user_uuid: uuid.UUID, message: str
 ) -> ChatResponse:
+    """Handle conversational queries (no database access needed)."""
     user_message = message or "Hello"
 
     try:
@@ -129,12 +142,9 @@ async def handle_conversation_intent(
 
 
 async def handle_get_book_recommendation(
-    db: AsyncSession, user_uuid: uuid.UUID, intent: ParsedIntent
+    conn: AsyncConnection, user_uuid: uuid.UUID, intent: ParsedIntent
 ) -> ChatResponse:
-    # This is a placeholder implementation
-    # In a real app, you might integrate with a book recommendation API
-    # or analyze user's reading history to provide personalized recommendations
-
+    """Placeholder for book recommendations (out of scope for Core migration)."""
     genre_text = f" in the {intent.genre} genre" if intent.genre else ""
 
     reply = (
@@ -152,11 +162,9 @@ async def handle_get_book_recommendation(
 
 
 async def handle_set_reading_goal(
-    db: AsyncSession, user_uuid: uuid.UUID, intent: ParsedIntent
+    conn: AsyncConnection, user_uuid: uuid.UUID, intent: ParsedIntent
 ) -> ChatResponse:
-    # This is a placeholder implementation
-    # In a real app, you would store this goal in the database
-
+    """Placeholder for setting reading goals (out of scope for Core migration)."""
     goal_type = intent.goal_type or "daily"
     pages = intent.pages
 
@@ -174,11 +182,9 @@ async def handle_set_reading_goal(
 
 
 async def handle_get_reading_goal(
-    db: AsyncSession, user_uuid: uuid.UUID, intent: ParsedIntent
+    conn: AsyncConnection, user_uuid: uuid.UUID, intent: ParsedIntent
 ) -> ChatResponse:
-    # This is a placeholder implementation
-    # In a real app, you would retrieve the user's goal from the database
-
+    """Placeholder for retrieving reading goals (out of scope for Core migration)."""
     reply = (
         "Reading goal tracking is coming soon! For now, I can help you see your progress "
         "by showing your monthly summaries or recent reading sessions. "

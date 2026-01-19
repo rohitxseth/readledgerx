@@ -2,128 +2,199 @@ import uuid
 import logging
 from datetime import date
 from typing import Optional, List, Dict
-from sqlalchemy import select, func, and_, extract
-from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
-from app.models import ReadingSession, Book
+from sqlalchemy import select, insert, func, and_, extract
+from sqlalchemy.ext.asyncio import AsyncConnection
+from app.models import reading_sessions, books
 
 logger = logging.getLogger(__name__)
 
 
 async def add_reading(
-    db: AsyncSession,
+    conn: AsyncConnection,
     user_id: uuid.UUID,
     book_id: uuid.UUID,
     pages: int,
-    read_on: date
-) -> ReadingSession:
-    session = ReadingSession(
-        id=uuid.uuid4(),
-        user_id=user_id,
-        book_id=book_id,
-        pages=pages,
-        read_on=read_on
+    read_on: date,
+) -> dict:
+    """
+    Insert a reading session event (append-only).
+    Returns the created session as dict.
+    """
+    stmt = (
+        insert(reading_sessions)
+        .values(user_id=user_id, book_id=book_id, pages=pages, read_on=read_on)
+        .returning(reading_sessions)
     )
-    db.add(session)
-    await db.commit()
-    await db.refresh(session)
-    return session
+    result = await conn.execute(stmt)
+    session_row = result.first()
+    return dict(session_row._mapping)
 
 
 async def get_book_progress(
-    db: AsyncSession,
-    user_id: uuid.UUID,
-    book_id: uuid.UUID
+    conn: AsyncConnection, user_id: uuid.UUID, book_id: uuid.UUID
 ) -> dict:
-    stmt = select(func.sum(ReadingSession.pages)).where(
+    """
+    Compute aggregate progress for a user on a specific book.
+    Returns: book metadata, pages_read (sum), total_pages, progress_percent.
+    Ownership enforced via user_id filter.
+    """
+    # Sum pages read by this user for this book
+    pages_stmt = select(func.sum(reading_sessions.c.pages)).where(
         and_(
-            ReadingSession.user_id == user_id,
-            ReadingSession.book_id == book_id
+            reading_sessions.c.user_id == user_id, reading_sessions.c.book_id == book_id
         )
     )
-    result = await db.execute(stmt)
-    pages_read = result.scalar() or 0
-    
-    book_stmt = select(Book).where(Book.id == book_id)
-    book_result = await db.execute(book_stmt)
-    book = book_result.scalar_one_or_none()
-    
-    total_pages = book.page_count if book and book.page_count else None
+    pages_result = await conn.execute(pages_stmt)
+    pages_read = pages_result.scalar() or 0
+
+    # Fetch book metadata
+    book_stmt = select(books).where(books.c.id == book_id)
+    book_result = await conn.execute(book_stmt)
+    book_row = book_result.first()
+
+    if not book_row:
+        return {
+            "book": None,
+            "pages_read": pages_read,
+            "total_pages": None,
+            "progress_percent": None,
+        }
+
+    book_dict = dict(book_row._mapping)
+    total_pages = book_dict.get("page_count")
     progress_percent = None
-    
+
     if total_pages and total_pages > 0:
         progress_percent = min(100, round((pages_read / total_pages) * 100))
-    
+
     return {
-        "book": book,
+        "book": book_dict,
         "pages_read": pages_read,
         "total_pages": total_pages,
-        "progress_percent": progress_percent
+        "progress_percent": progress_percent,
     }
 
 
 async def get_monthly_summary(
-    db: AsyncSession,
+    conn: AsyncConnection,
     user_id: uuid.UUID,
     month: Optional[int] = None,
-    year: Optional[int] = None
+    year: Optional[int] = None,
 ) -> dict:
+    """
+    Aggregate reading stats for a given month.
+    Returns: month, year, books_read (distinct count), total_pages, books list.
+    Ownership enforced via user_id filter.
+    """
     today = date.today()
     target_month = month or today.month
     target_year = year or today.year
-    
-    stmt = select(ReadingSession).where(
-        and_(
-            ReadingSession.user_id == user_id,
-            extract('month', ReadingSession.read_on) == target_month,
-            extract('year', ReadingSession.read_on) == target_year
+
+    # Join reading_sessions with books to fetch metadata + pages
+    stmt = (
+        select(
+            reading_sessions.c.book_id,
+            books.c.id,
+            books.c.title,
+            books.c.authors,
+            books.c.thumbnail_url,
+            books.c.page_count,
+            func.sum(reading_sessions.c.pages).label("pages_read"),
         )
-    ).options(selectinload(ReadingSession.book))
-    
-    result = await db.execute(stmt)
-    sessions = result.scalars().all()
-    
-    book_totals: dict = {}
-    for session in sessions:
-        book = session.book
-        if book.id not in book_totals:
-            book_totals[book.id] = {"book": book, "pages": 0}
-        book_totals[book.id]["pages"] += session.pages
-    
-    total_pages = sum(b["pages"] for b in book_totals.values())
-    
+        .select_from(
+            reading_sessions.join(books, reading_sessions.c.book_id == books.c.id)
+        )
+        .where(
+            and_(
+                reading_sessions.c.user_id == user_id,
+                extract("month", reading_sessions.c.read_on) == target_month,
+                extract("year", reading_sessions.c.read_on) == target_year,
+            )
+        )
+        .group_by(
+            reading_sessions.c.book_id,
+            books.c.id,
+            books.c.title,
+            books.c.authors,
+            books.c.thumbnail_url,
+            books.c.page_count,
+        )
+    )
+
+    result = await conn.execute(stmt)
+    rows = result.all()
+
+    books_list = []
+    total_pages = 0
+
+    for row in rows:
+        book_data = {
+            "id": str(row.id),
+            "title": row.title,
+            "authors": row.authors,
+            "thumbnail_url": row.thumbnail_url,
+            "page_count": row.page_count,
+        }
+        pages_read = row.pages_read or 0
+        books_list.append({"book": book_data, "pages": pages_read})
+        total_pages += pages_read
+
     return {
         "month": target_month,
         "year": target_year,
-        "books_read": len(book_totals),
+        "books_read": len(books_list),
         "total_pages": total_pages,
-        "books": list(book_totals.values())
+        "books": books_list,
     }
 
 
 async def get_recent_reads(
-    db: AsyncSession,
-    user_id: uuid.UUID,
-    limit: int = 10
+    conn: AsyncConnection, user_id: uuid.UUID, limit: int = 10
 ) -> List[Dict]:
-    stmt = select(ReadingSession).where(
-        ReadingSession.user_id == user_id
-    ).options(
-        selectinload(ReadingSession.book)
-    ).order_by(
-        ReadingSession.read_on.desc(),
-        ReadingSession.created_at.desc()
-    ).limit(limit)
-    
-    result = await db.execute(stmt)
-    sessions = result.scalars().all()
-    
-    return [
-        {
-            "session_id": str(session.id),
-            "book": session.book,
-            "pages": session.pages,
-            "read_on": session.read_on.isoformat()
+    """
+    Fetch recent reading sessions with book metadata.
+    Ownership enforced via user_id filter.
+    """
+    stmt = (
+        select(
+            reading_sessions.c.id,
+            reading_sessions.c.pages,
+            reading_sessions.c.read_on,
+            books.c.id.label("book_id"),
+            books.c.title,
+            books.c.authors,
+            books.c.thumbnail_url,
+            books.c.page_count,
+        )
+        .select_from(
+            reading_sessions.join(books, reading_sessions.c.book_id == books.c.id)
+        )
+        .where(reading_sessions.c.user_id == user_id)
+        .order_by(
+            reading_sessions.c.read_on.desc(), reading_sessions.c.created_at.desc()
+        )
+        .limit(limit)
+    )
+
+    result = await conn.execute(stmt)
+    rows = result.all()
+
+    sessions = []
+    for row in rows:
+        book_data = {
+            "id": str(row.book_id),
+            "title": row.title,
+            "authors": row.authors,
+            "thumbnail_url": row.thumbnail_url,
+            "page_count": row.page_count,
         }
-        for session in sessions
-    ]
+        sessions.append(
+            {
+                "session_id": str(row.id),
+                "book": book_data,
+                "pages": row.pages,
+                "read_on": row.read_on.isoformat(),
+            }
+        )
+
+    return sessions

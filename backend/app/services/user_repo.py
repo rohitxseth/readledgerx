@@ -1,50 +1,64 @@
 from datetime import datetime
 from typing import Optional
 import uuid
-from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
-from app.models import User
+from sqlalchemy.ext.asyncio import AsyncConnection
+from sqlalchemy import select, insert, update
+from app.models import users
 
 
-async def get_user_by_id(db: AsyncSession, user_id: uuid.UUID) -> Optional[User]:
-    result = await db.execute(select(User).where(User.id == user_id))
-    return result.scalar_one_or_none()
+async def get_user_by_id(conn: AsyncConnection, user_id: uuid.UUID) -> Optional[dict]:
+    """Get user by ID. Returns dict or None."""
+    stmt = select(users).where(users.c.id == user_id)
+    result = await conn.execute(stmt)
+    user_row = result.first()
+    return dict(user_row._mapping) if user_row else None
 
 
-async def get_user_by_email(db: AsyncSession, email: str) -> Optional[User]:
-    result = await db.execute(select(User).where(User.email == email))
-    return result.scalar_one_or_none()
+async def get_user_by_email(conn: AsyncConnection, email: str) -> Optional[dict]:
+    """Get user by email. Returns dict or None."""
+    stmt = select(users).where(users.c.email == email)
+    result = await conn.execute(stmt)
+    user_row = result.first()
+    return dict(user_row._mapping) if user_row else None
 
 
 async def create_user(
-    db: AsyncSession,
+    conn: AsyncConnection,
     email: str,
     password_hash: Optional[str] = None,
     auth_provider: str = "local",
-) -> User:
-    user = User(
-        email=email,
-        password_hash=password_hash,
-        auth_provider=auth_provider,
-        is_active=True,
+) -> dict:
+    """Create a new user. Returns user dict."""
+    stmt = (
+        insert(users)
+        .values(
+            email=email,
+            password_hash=password_hash,
+            auth_provider=auth_provider,
+            is_active=True,
+        )
+        .returning(users)
     )
-    db.add(user)
-    await db.commit()
-    await db.refresh(user)
-    return user
+    result = await conn.execute(stmt)
+    user_row = result.first()
+    return dict(user_row._mapping)
 
 
-async def update_last_login(db: AsyncSession, user_id: uuid.UUID) -> None:
-    user = await get_user_by_id(db, user_id)
+async def update_last_login(conn: AsyncConnection, user_id: uuid.UUID) -> None:
+    """Update user's last login timestamp."""
+    stmt = (
+        update(users)
+        .where(users.c.id == user_id)
+        .values(last_login_at=datetime.utcnow())
+    )
+    await conn.execute(stmt)
+
+
+async def deactivate_user(conn: AsyncConnection, user_id: uuid.UUID) -> bool:
+    """Deactivate user account. Returns True if user existed."""
+    user = await get_user_by_id(conn, user_id)
     if user:
-        user.last_login_at = datetime.utcnow()
-        await db.commit()
-
-
-async def deactivate_user(db: AsyncSession, user_id: uuid.UUID) -> bool:
-    user = await get_user_by_id(db, user_id)
-    if user:
-        user.is_active = False
-        await db.commit()
+        stmt = update(users).where(users.c.id == user_id).values(is_active=False)
+        await conn.execute(stmt)
         return True
     return False

@@ -4,11 +4,10 @@ from fastapi import APIRouter, HTTPException, Depends, status
 from fastapi.security import HTTPBearer
 from fastapi.security.http import HTTPAuthorizationCredentials
 from pydantic import BaseModel, EmailStr
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncConnection
 from sqlalchemy.exc import IntegrityError
 
 from app.database import get_db
-from app.models import User
 from app.services import auth_service, user_repo
 
 logger = logging.getLogger(__name__)
@@ -35,8 +34,9 @@ class AuthResponse(BaseModel):
 
 async def get_current_user(
     credentials: HTTPAuthorizationCredentials = Depends(security),
-    db: AsyncSession = Depends(get_db),
-) -> User:
+    conn: AsyncConnection = Depends(get_db),
+) -> dict:
+    """Dependency to extract and validate user from JWT. Returns user dict."""
     token = credentials.credentials
     payload = auth_service.decode_jwt_token(token)
 
@@ -58,13 +58,13 @@ async def get_current_user(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid user ID in token"
         )
 
-    user = await user_repo.get_user_by_id(db, user_id)
+    user = await user_repo.get_user_by_id(conn, user_id)
     if user is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found"
         )
 
-    if not user.is_active:
+    if not user["is_active"]:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="User account is deactivated",
@@ -76,8 +76,9 @@ async def get_current_user(
 @router.post(
     "/register", response_model=AuthResponse, status_code=status.HTTP_201_CREATED
 )
-async def register(request: RegisterRequest, db: AsyncSession = Depends(get_db)):
-    existing_user = await user_repo.get_user_by_email(db, request.email)
+async def register(request: RegisterRequest, conn: AsyncConnection = Depends(get_db)):
+    """Register a new user with email/password."""
+    existing_user = await user_repo.get_user_by_email(conn, request.email)
     if existing_user:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail="Email already registered"
@@ -87,7 +88,7 @@ async def register(request: RegisterRequest, db: AsyncSession = Depends(get_db))
 
     try:
         user = await user_repo.create_user(
-            db=db,
+            conn=conn,
             email=request.email,
             password_hash=password_hash,
             auth_provider="local",
@@ -98,36 +99,41 @@ async def register(request: RegisterRequest, db: AsyncSession = Depends(get_db))
         )
 
     token = auth_service.create_jwt_token(
-        user_id=str(user.id), email=user.email, auth_provider=user.auth_provider
+        user_id=str(user["id"]),
+        email=user["email"],
+        auth_provider=user["auth_provider"],
     )
 
-    return AuthResponse(token=token, user_id=str(user.id), user_email=user.email)
+    return AuthResponse(token=token, user_id=str(user["id"]), user_email=user["email"])
 
 
 @router.post("/login", response_model=AuthResponse)
-async def login(request: LoginRequest, db: AsyncSession = Depends(get_db)):
-    user = await user_repo.get_user_by_email(db, request.email)
+async def login(request: LoginRequest, conn: AsyncConnection = Depends(get_db)):
+    """Authenticate user and return JWT token."""
+    user = await user_repo.get_user_by_email(conn, request.email)
     if user is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password"
         )
 
-    if not user.is_active:
+    if not user["is_active"]:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="Account is deactivated"
         )
 
-    if not user.password_hash or not auth_service.verify_password(
-        request.password, user.password_hash
+    if not user["password_hash"] or not auth_service.verify_password(
+        request.password, user["password_hash"]
     ):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password"
         )
 
-    await user_repo.update_last_login(db, user.id)
+    await user_repo.update_last_login(conn, user["id"])
 
     token = auth_service.create_jwt_token(
-        user_id=str(user.id), email=user.email, auth_provider=user.auth_provider
+        user_id=str(user["id"]),
+        email=user["email"],
+        auth_provider=user["auth_provider"],
     )
 
-    return AuthResponse(token=token, user_id=str(user.id), user_email=user.email)
+    return AuthResponse(token=token, user_id=str(user["id"]), user_email=user["email"])

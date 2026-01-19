@@ -1,54 +1,48 @@
 from typing import Optional
-from app.models import Book
 
 
 def build_book_progress_card(
-    book: Book,
+    book: dict,
     pages_read: int,
     total_pages: Optional[int],
-    progress_percent: Optional[int]
+    progress_percent: Optional[int],
 ) -> dict:
+    """Build UI card for book progress. Book is dict from Core query."""
     return {
         "type": "BOOK_PROGRESS_CARD",
         "data": {
-            "book_id": str(book.id),
-            "title": book.title,
-            "authors": book.authors or [],
-            "thumbnail_url": book.thumbnail_url,
+            "book_id": str(book["id"]),
+            "title": book["title"],
+            "authors": book.get("authors") or [],
+            "thumbnail_url": book.get("thumbnail_url"),
             "pages_read": pages_read,
             "total_pages": total_pages,
-            "progress_percent": progress_percent
+            "progress_percent": progress_percent,
         },
         "actions": [
             {
                 "label": "Add Pages",
                 "action": "ADD_READING",
-                "payload": {
-                    "book_id": str(book.id),
-                    "book_title": book.title
-                }
+                "payload": {"book_id": str(book["id"]), "book_title": book["title"]},
             }
-        ]
+        ],
     }
 
 
 def build_reading_summary_card(
-    month: int,
-    year: int,
-    books_read: int,
-    total_pages: int,
-    books: list[dict]
+    month: int, year: int, books_read: int, total_pages: int, books: list[dict]
 ) -> dict:
+    """Build UI card for monthly summary. Books list contains dicts."""
     book_summaries = [
         {
-            "book_id": str(b["book"].id),
-            "title": b["book"].title,
-            "thumbnail_url": b["book"].thumbnail_url,
-            "pages": b["pages"]
+            "book_id": b["book"]["id"],
+            "title": b["book"]["title"],
+            "thumbnail_url": b["book"].get("thumbnail_url"),
+            "pages": b["pages"],
         }
         for b in books
     ]
-    
+
     return {
         "type": "READING_SUMMARY_CARD",
         "data": {
@@ -56,27 +50,28 @@ def build_reading_summary_card(
             "year": year,
             "books_read": books_read,
             "total_pages": total_pages,
-            "books": book_summaries
+            "books": book_summaries,
         },
-        "actions": []
+        "actions": [],
     }
 
 
 def build_reading_list_card(sessions: list[dict]) -> dict:
+    """Build UI card for recent reading sessions. Sessions contain book dicts."""
     session_items = [
         {
             "session_id": s["session_id"],
-            "book_id": str(s["book"].id),
-            "title": s["book"].title,
-            "thumbnail_url": s["book"].thumbnail_url,
+            "book_id": s["book"]["id"],
+            "title": s["book"]["title"],
+            "thumbnail_url": s["book"].get("thumbnail_url"),
             "pages": s["pages"],
-            "read_on": s["read_on"]
+            "read_on": s["read_on"],
         }
         for s in sessions
     ]
-    
+
     return {
         "type": "READING_LIST_CARD",
         "data": {"sessions": session_items},
-        "actions": []
+        "actions": [],
     }

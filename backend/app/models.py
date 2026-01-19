@@ -1,8 +1,14 @@
-from __future__ import annotations
+"""
+SQLAlchemy Core table definitions matching init_db.sql schema.
+No ORM models, no relationships, no session usage.
+"""
+
 import uuid
-from datetime import datetime, date
-from typing import List, Optional, TYPE_CHECKING
+from datetime import datetime
 from sqlalchemy import (
+    MetaData,
+    Table,
+    Column,
     String,
     Integer,
     DateTime,
@@ -11,85 +17,96 @@ from sqlalchemy import (
     Text,
     ARRAY,
     CheckConstraint,
+    Boolean,
+    Index,
+    text,
 )
-from sqlalchemy.dialects.postgresql import UUID
-from sqlalchemy.orm import Mapped, mapped_column, relationship
-from app.database import Base
+from sqlalchemy.dialects.postgresql import UUID, TIMESTAMPTZ
 
+metadata = MetaData()
 
-class User(Base):
-    __tablename__ = "users"
-    __table_args__ = (
-        CheckConstraint(
-            "auth_provider IN ('local', 'google')", name="chk_auth_provider"
-        ),
-    )
+# ==============================================================================
+# USERS TABLE
+# ==============================================================================
+users = Table(
+    "users",
+    metadata,
+    Column(
+        "id",
+        UUID(as_uuid=True),
+        primary_key=True,
+        server_default=text("uuid_generate_v4()"),
+    ),
+    Column("email", Text, unique=True, nullable=False),
+    Column("password_hash", Text, nullable=True),
+    Column("auth_provider", Text, nullable=False, server_default="local"),
+    Column("is_active", Boolean, nullable=False, server_default="true"),
+    Column("last_login_at", TIMESTAMPTZ, nullable=True),
+    Column("created_at", TIMESTAMPTZ, nullable=False, server_default=text("NOW()")),
+    CheckConstraint("auth_provider IN ('local', 'google')", name="chk_auth_provider"),
+)
 
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
-    email: Mapped[str] = mapped_column(Text, unique=True, nullable=False)
-    password_hash: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    auth_provider: Mapped[str] = mapped_column(Text, nullable=False, default="local")
-    is_active: Mapped[bool] = mapped_column(default=True)
-    last_login_at: Mapped[Optional[datetime]] = mapped_column(
-        DateTime(timezone=True), nullable=True
-    )
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), default=datetime.utcnow
-    )
+# ==============================================================================
+# BOOKS TABLE
+# ==============================================================================
+books = Table(
+    "books",
+    metadata,
+    Column(
+        "id",
+        UUID(as_uuid=True),
+        primary_key=True,
+        server_default=text("uuid_generate_v4()"),
+    ),
+    Column("google_volume_id", Text, unique=True, nullable=False),
+    Column("title", Text, nullable=False),
+    Column("authors", ARRAY(Text), nullable=True),
+    Column("page_count", Integer, nullable=True),
+    Column("thumbnail_url", Text, nullable=True),
+    Column("published_year", Integer, nullable=True),
+    Column("created_at", TIMESTAMPTZ, nullable=False, server_default=text("NOW()")),
+    CheckConstraint("page_count IS NULL OR page_count > 0", name="chk_page_count"),
+    CheckConstraint(
+        "published_year IS NULL OR (published_year >= 1000 AND published_year <= 2100)",
+        name="chk_published_year",
+    ),
+)
 
-    reading_sessions: Mapped[List[ReadingSession]] = relationship(back_populates="user")
+# Books: Case-insensitive title index
+Index("idx_books_title", text("LOWER(title)"))
 
+# ==============================================================================
+# READING_SESSIONS TABLE
+# ==============================================================================
+reading_sessions = Table(
+    "reading_sessions",
+    metadata,
+    Column(
+        "id",
+        UUID(as_uuid=True),
+        primary_key=True,
+        server_default=text("uuid_generate_v4()"),
+    ),
+    Column(
+        "user_id",
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+    ),
+    Column(
+        "book_id",
+        UUID(as_uuid=True),
+        ForeignKey("books.id", ondelete="CASCADE"),
+        nullable=False,
+    ),
+    Column("pages", Integer, nullable=False),
+    Column("read_on", Date, nullable=False),
+    Column("created_at", TIMESTAMPTZ, nullable=False, server_default=text("NOW()")),
+    CheckConstraint("pages > 0", name="chk_pages_positive"),
+)
 
-class Book(Base):
-    __tablename__ = "books"
-    __table_args__ = (
-        CheckConstraint(
-            "page_count IS NULL OR page_count > 0", name="chk_page_count_positive"
-        ),
-        CheckConstraint(
-            "published_year IS NULL OR (published_year >= 1000 AND published_year <= 2100)",
-            name="chk_published_year_bounds",
-        ),
-    )
-
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
-    google_volume_id: Mapped[Optional[str]] = mapped_column(
-        Text, unique=True, nullable=True
-    )
-    title: Mapped[str] = mapped_column(Text, nullable=False)
-    authors: Mapped[Optional[List[str]]] = mapped_column(ARRAY(Text), nullable=True)
-    page_count: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
-    thumbnail_url: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    published_year: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), default=datetime.utcnow
-    )
-
-    reading_sessions: Mapped[List[ReadingSession]] = relationship(back_populates="book")
-
-
-class ReadingSession(Base):
-    __tablename__ = "reading_sessions"
-    __table_args__ = (CheckConstraint("pages > 0", name="chk_pages_positive"),)
-
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
-    user_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("users.id"), nullable=False
-    )
-    book_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("books.id"), nullable=False
-    )
-    pages: Mapped[int] = mapped_column(Integer, nullable=False)
-    read_on: Mapped[date] = mapped_column(Date, nullable=False)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), default=datetime.utcnow
-    )
-
-    user: Mapped[User] = relationship(back_populates="reading_sessions")
-    book: Mapped[Book] = relationship(back_populates="reading_sessions")
+# Reading sessions indexes
+Index("idx_reading_sessions_user_id", reading_sessions.c.user_id)
+Index("idx_reading_sessions_book_id", reading_sessions.c.book_id)
+Index("idx_reading_sessions_read_on", reading_sessions.c.read_on)
+Index("idx_rs_user_book", reading_sessions.c.user_id, reading_sessions.c.book_id)
