@@ -97,16 +97,6 @@ async def parse_intent(
                     if parsed.get("date")
                     else today if intent_type == "ADD_READING" else None
                 ),
-                month=parsed.get("month"),
-                year=parsed.get("year"),
-                limit=(
-                    parsed.get("limit", 10)
-                    if intent_type == "LIST_RECENT_READS"
-                    else None
-                ),
-                genre=parsed.get("genre"),
-                based_on_history=parsed.get("based_on_history"),
-                goal_type=parsed.get("goal_type"),
             )
 
             return result

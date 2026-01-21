@@ -16,42 +16,10 @@ class ShowBookProgressIntent(BaseModel):
     book_title: str
 
 
-class ShowMonthlySummaryIntent(BaseModel):
-    intent: Literal["SHOW_MONTHLY_SUMMARY"] = "SHOW_MONTHLY_SUMMARY"
-    month: Optional[int] = Field(default=None, ge=1, le=12)
-    year: Optional[int] = None
-
-
-class ListRecentReadsIntent(BaseModel):
-    intent: Literal["LIST_RECENT_READS"] = "LIST_RECENT_READS"
-    limit: Optional[int] = Field(default=10, ge=1, le=50)
-
-
-class GetBookRecommendationIntent(BaseModel):
-    intent: Literal["GET_BOOK_RECOMMENDATION"] = "GET_BOOK_RECOMMENDATION"
-    genre: Optional[str] = None
-    based_on_history: bool = True
-
-
-class SetReadingGoalIntent(BaseModel):
-    intent: Literal["SET_READING_GOAL"] = "SET_READING_GOAL"
-    goal_type: Literal["daily", "weekly", "monthly"] = "daily"
-    pages: int = Field(..., gt=0)
-
-
-class GetReadingGoalIntent(BaseModel):
-    intent: Literal["GET_READING_GOAL"] = "GET_READING_GOAL"
-
-
 # Union type for all valid intents
 INTENT_TYPES = Literal[
     "ADD_READING",
     "SHOW_BOOK_PROGRESS",
-    "SHOW_MONTHLY_SUMMARY",
-    "LIST_RECENT_READS",
-    "GET_BOOK_RECOMMENDATION",
-    "SET_READING_GOAL",
-    "GET_READING_GOAL",
     "CONVERSATION",
     "UNKNOWN",
 ]
@@ -64,12 +32,6 @@ class ParsedIntent(BaseModel):
     book_title: Optional[str] = None
     pages: Optional[int] = None
     date: Optional[date_type] = None
-    month: Optional[int] = None
-    year: Optional[int] = None
-    limit: Optional[int] = None
-    genre: Optional[str] = None
-    based_on_history: Optional[bool] = None
-    goal_type: Optional[Literal["daily", "weekly", "monthly"]] = None
 
 
 class ChatRequest(BaseModel):
