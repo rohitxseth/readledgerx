@@ -87,9 +87,14 @@ class RuleBasedIntentParser:
         "what can i do",
         "show me",
         "tell me about",
+        "what can do for me?",
+        "how can you assist",
+        "how can i use you",
+        "why were you made",
+        "what is your function",
     ]
 
-    THANKS_KEYWORDS = ["thank", "thanks", "thx", "appreciate", "grateful", "gratitude"]
+    THANKS_KEYWORDS = ["thank", "thanks", "thx", "appreciate", "grateful", "gratitude", "much appreciated", "thank you so much", "thanks a lot", "love you"]
 
     GOODBYE_KEYWORDS = [
         "bye",
