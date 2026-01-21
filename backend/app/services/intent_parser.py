@@ -229,10 +229,8 @@ class RuleBasedIntentParser:
 
     @classmethod
     def parse_conversation(cls, text: str) -> Optional[Tuple[ParsedIntent, float]]:
-        """Parse CONVERSATION intent with confidence score."""
         normalized = cls.normalize(text)
 
-        # HIGH confidence patterns (exact matches)
         if cls.matches_pattern(text, cls.GREETING_PATTERNS):
             return (
                 ParsedIntent(intent="CONVERSATION"),
@@ -251,7 +249,6 @@ class RuleBasedIntentParser:
                 cls.HIGH_CONFIDENCE,
             )
 
-        # MEDIUM to HIGH confidence keyword matches
         if cls.contains_keywords(text, cls.GREETING_KEYWORDS):
             return (
                 ParsedIntent(intent="CONVERSATION"),
@@ -276,7 +273,6 @@ class RuleBasedIntentParser:
                 cls.HIGH_CONFIDENCE,
             )
 
-        # Check for questions about reading/books (general conversation)
         conversation_indicators = [
             "how to",
             "why should",
@@ -298,27 +294,15 @@ class RuleBasedIntentParser:
 
     @classmethod
     def parse(cls, message: str, today: date) -> Optional[Tuple[ParsedIntent, float]]:
-        """
-        Parse message using rule-based patterns.
-        Returns (ParsedIntent, confidence) or None if no match.
 
-        Priority order:
-        1. CONVERSATION (greetings, thanks, goodbyes) - fastest, highest confidence
-        2. ADD_READING - structured patterns
-        3. SHOW_BOOK_PROGRESS - query patterns
-        """
-
-        # Try CONVERSATION first (most common, fastest)
         result = cls.parse_conversation(message)
         if result:
             return result
 
-        # Try ADD_READING patterns
         result = cls.parse_add_reading(message, today)
         if result:
             return result
 
-        # Try SHOW_BOOK_PROGRESS patterns
         result = cls.parse_show_progress(message)
         if result:
             return result
@@ -329,24 +313,9 @@ class RuleBasedIntentParser:
 async def parse_intent(
     message: str, context: Optional[dict] = None, today: Optional[date] = None
 ) -> ParsedIntent:
-    """
-    Parse user message to determine intent.
-
-    Uses a waterfall approach:
-    1. Try rule-based parser first (fast, deterministic)
-    2. If confidence is high enough, return immediately
-    3. Otherwise, fallback to LLM parser
-
-    This provides:
-    - Low latency for common intents (especially greetings)
-    - Deterministic behavior for well-structured messages
-    - LLM intelligence for complex/ambiguous cases
-    - Graceful fallback when LLM is unavailable
-    """
     if today is None:
         today = date.today()
 
-    # Step 1: Try rule-based parsing
     rule_result = RuleBasedIntentParser.parse(message, today)
 
     if rule_result:
@@ -355,13 +324,10 @@ async def parse_intent(
             f"Rule-based parser: intent={intent.intent}, confidence={confidence:.2f}"
         )
 
-        # If high confidence, use rule-based result immediately
         if confidence >= RuleBasedIntentParser.HIGH_CONFIDENCE:
             logger.info("Using rule-based result (high confidence)")
             return intent
 
-        # If medium confidence, still prefer rule-based for CONVERSATION
-        # (LLM won't do better for conversations)
         if (
             confidence >= RuleBasedIntentParser.MEDIUM_CONFIDENCE
             and intent.intent == "CONVERSATION"
@@ -371,31 +337,23 @@ async def parse_intent(
             )
             return intent
 
-        # For other intents with medium confidence, use rule-based but log fallback available
         if confidence >= RuleBasedIntentParser.MEDIUM_CONFIDENCE:
             logger.info("Using rule-based result (medium confidence)")
             return intent
 
-    # Step 2: Fallback to LLM parser
     logger.info("Falling back to LLM parser")
     try:
         return await _parse_intent_with_llm(message, context, today)
     except Exception as e:
-        # If LLM fails and we have a rule-based result (even low confidence), use it
         if rule_result:
             logger.warning(f"LLM parser failed, using rule-based result: {e}")
             return rule_result[0]
-        # Otherwise, re-raise the error
         raise
 
 
 async def _parse_intent_with_llm(
     message: str, context: Optional[dict] = None, today: Optional[date] = None
 ) -> ParsedIntent:
-    """
-    Original LLM-based intent parser.
-    Now used as a fallback when rule-based parser has low confidence.
-    """
     if today is None:
         today = date.today()
 
