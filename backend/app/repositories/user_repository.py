@@ -39,3 +39,24 @@ class UserRepository:
             .values(last_login_at=datetime.utcnow())
         )
         await self.conn.execute(stmt)
+
+    async def get_chat_history(self, user_id: uuid_module.UUID) -> list[dict]:
+        """Retrieve chat history for a user."""
+        stmt = select(users.c.chat_history).where(users.c.id == user_id)
+        result = await self.conn.execute(stmt)
+        row = result.first()
+        return row[0] if row else []
+
+    async def update_chat_history(
+        self, user_id: uuid_module.UUID, new_messages: list[dict]
+    ) -> None:
+        current_history = await self.get_chat_history(user_id)
+
+        updated_history = (current_history + new_messages)[-6:]
+
+        stmt = (
+            update(users)
+            .where(users.c.id == user_id)
+            .values(chat_history=updated_history)
+        )
+        await self.conn.execute(stmt)

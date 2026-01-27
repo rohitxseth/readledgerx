@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS users (
     password_hash TEXT,  -- NULL for OAuth users
     auth_provider TEXT NOT NULL DEFAULT 'local' CHECK (auth_provider IN ('local', 'google')),
     is_active BOOLEAN DEFAULT TRUE,
+    chat_history JSONB DEFAULT '[]'::jsonb,
     last_login_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );

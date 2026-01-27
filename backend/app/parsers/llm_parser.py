@@ -24,18 +24,26 @@ class LLMIntentParser:
         with open(prompt_path, "r") as f:
             return f.read()
 
-    async def parse(self, message: str) -> Intent:
+    async def parse(self, message: str, chat_history: list[dict] = None) -> Intent:
         try:
+            messages = [{"role": "system", "content": self.system_prompt}]
+
+            if chat_history:
+                for msg in chat_history:
+                    messages.append({"role": msg["role"], "content": msg["content"]})
+                logger.info(
+                    f"Including {len(chat_history)} previous messages as context"
+                )
+
+            messages.append({"role": "user", "content": message})
+
             async with httpx.AsyncClient(timeout=self.config.timeout) as client:
                 response = await client.post(
                     self.config.endpoint,
                     headers=self.config.headers,
                     json={
                         "model": self.config.model,
-                        "messages": [
-                            {"role": "system", "content": self.system_prompt},
-                            {"role": "user", "content": message},
-                        ],
+                        "messages": messages,
                         "temperature": self.config.temperature,
                         "response_format": {"type": "json_object"},
                     },

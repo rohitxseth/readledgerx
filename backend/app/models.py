@@ -14,7 +14,7 @@ from sqlalchemy import (
     Index,
     text,
 )
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import UUID, JSONB
 from sqlalchemy import TIMESTAMP
 
 metadata = MetaData()
@@ -33,6 +33,7 @@ users = Table(
     Column("password_hash", Text, nullable=True),
     Column("auth_provider", Text, nullable=False, server_default="local"),
     Column("is_active", Boolean, nullable=False, server_default="true"),
+    Column("chat_history", JSONB, nullable=False, server_default=text("'[]'::jsonb")),
     Column("last_login_at", TIMESTAMP(timezone=True), nullable=True),
     Column(
         "created_at",

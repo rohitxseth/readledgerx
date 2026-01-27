@@ -14,7 +14,9 @@ class IntentService:
         llm_config = load_llm_config()
         self.llm_parser = LLMIntentParser(llm_config) if llm_config else None
 
-    async def parse_intent(self, message: str) -> Intent:
+    async def parse_intent(
+        self, message: str, chat_history: list[dict] = None
+    ) -> Intent:
         rule_intent = await self.rule_parser.parse(message)
 
         if rule_intent.type == IntentType.CONVERSATION and rule_intent.is_confident(
@@ -27,7 +29,7 @@ class IntentService:
 
         if self.llm_parser:
             logger.info("Using LLM parser for message analysis")
-            llm_intent = await self.llm_parser.parse(message)
+            llm_intent = await self.llm_parser.parse(message, chat_history or [])
             logger.info(
                 f"LLM parsed intent: {llm_intent.type.value} (confidence: {llm_intent.confidence:.2f})"
             )
