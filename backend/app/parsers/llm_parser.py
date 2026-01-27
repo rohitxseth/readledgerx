@@ -1,8 +1,11 @@
 import httpx
 import json
 import os
-from app.domain import Intent, IntentType
+import logging
+from app.domain import Intent, IntentType, ConversationCategory
 from .base_parser import IntentParser
+
+logger = logging.getLogger(__name__)
 
 
 class LLMIntentParser(IntentParser):
@@ -24,7 +27,7 @@ class LLMIntentParser(IntentParser):
 
     async def parse(self, message: str) -> Intent:
         try:
-            async with httpx.AsyncClient(timeout=10.0) as client:
+            async with httpx.AsyncClient(timeout=15.0) as client:
                 response = await client.post(
                     "https://api.openai.com/v1/chat/completions",
                     headers={
@@ -37,21 +40,56 @@ class LLMIntentParser(IntentParser):
                             {"role": "system", "content": self.system_prompt},
                             {"role": "user", "content": message},
                         ],
-                        "temperature": 0.3,
+                        "temperature": 0.2,
+                        "response_format": {"type": "json_object"},
                     },
                 )
                 response.raise_for_status()
                 data = response.json()
                 content = data["choices"][0]["message"]["content"]
+
+                logger.info(f"LLM response: {content}")
                 result = json.loads(content)
 
-                intent_type = IntentType[result["intent"]]
-                confidence = float(result["confidence"])
+                intent_type_str = result.get("intent", "UNKNOWN")
+                try:
+                    intent_type = IntentType[intent_type_str]
+                except (KeyError, ValueError):
+                    logger.warning(f"Invalid intent type from LLM: {intent_type_str}")
+                    intent_type = IntentType.UNKNOWN
+
+                confidence = float(result.get("confidence", 0.0))
+                confidence = max(0.0, min(1.0, confidence))
+
                 entities = result.get("entities", {})
+
+                if intent_type == IntentType.CONVERSATION:
+                    category = entities.get("category")
+                    if not category:
+                        category = result.get("conversation_category")
+
+                    if category:
+                        try:
+                            ConversationCategory(category)
+                            entities["category"] = category
+                        except ValueError:
+                            logger.warning(f"Invalid conversation category: {category}")
+                            entities["category"] = ConversationCategory.OTHER.value
+                    else:
+                        entities["category"] = ConversationCategory.OTHER.value
 
                 return Intent(
                     type=intent_type, confidence=confidence, entities=entities
                 )
 
-        except Exception:
+        except httpx.HTTPStatusError as e:
+            logger.error(
+                f"OpenAI API error: {e.response.status_code} - {e.response.text}"
+            )
+            return Intent(type=IntentType.UNKNOWN, confidence=0.0, entities={})
+        except json.JSONDecodeError as e:
+            logger.error(f"Failed to parse LLM response as JSON: {e}")
+            return Intent(type=IntentType.UNKNOWN, confidence=0.0, entities={})
+        except Exception as e:
+            logger.error(f"LLM parsing error: {str(e)}")
             return Intent(type=IntentType.UNKNOWN, confidence=0.0, entities={})
