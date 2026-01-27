@@ -1,7 +1,7 @@
 import json
 import os
 import random
-from app.domain import Intent, IntentType
+from app.domain import Intent, IntentType, ConversationCategory
 
 
 class ConversationResponseSelector:
@@ -23,6 +23,15 @@ class ConversationResponseSelector:
         if intent.type != IntentType.CONVERSATION:
             return "I'm not sure how to respond to that."
 
-        category = intent.entities.get("category", "other")
-        response_list = self.responses.get(category, self.responses["other"])
+        category = intent.conversation_category
+        if not category:
+            category = ConversationCategory.OTHER
+
+        response_list = self.responses.get(
+            category.value, self.responses.get("other", [])
+        )
+
+        if not response_list:
+            return "I'm not sure how to respond to that."
+
         return random.choice(response_list)

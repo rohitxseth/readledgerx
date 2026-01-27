@@ -11,7 +11,12 @@
     "sup",
     "yo",
     "hiya",
-    "what's up"
+    "what's up",
+    "wassup",
+    "heya",
+    "salutations",
+    "nice to meet you",
+    "pleased to meet you"
   ],
   "capability_keywords": [
     "what can you do",
@@ -20,16 +25,45 @@
     "what do you do",
     "capabilities",
     "features",
-    "can you"
+    "can you",
+    "what are your features",
+    "what can you help with",
+    "show me what you can do",
+    "tell me what you can do",
+    "what are you capable of",
+    "what functions do you have",
+    "what services do you offer"
   ],
-  "thanks_keywords": ["thank", "thanks", "thx", "appreciate", "grateful"],
+  "thanks_keywords": [
+    "thank",
+    "thanks",
+    "thx",
+    "appreciate",
+    "grateful",
+    "thank you",
+    "thanks a lot",
+    "much appreciated",
+    "thanks so much",
+    "many thanks",
+    "appreciated",
+    "ty",
+    "tysm",
+    "kudos"
+  ],
   "how_are_you_keywords": [
     "how are you",
     "how's it going",
     "how are things",
     "what's up",
     "how do you do",
-    "how's life"
+    "how's life",
+    "how are you doing",
+    "how's your day",
+    "how have you been",
+    "how you doing",
+    "are you ok",
+    "you good",
+    "you alright"
   ],
   "goodbye_keywords": [
     "bye",
@@ -41,7 +75,16 @@
     "catch you later",
     "peace",
     "ciao",
-    "adios"
+    "adios",
+    "see ya",
+    "gotta go",
+    "have to go",
+    "talk to you later",
+    "ttyl",
+    "good night",
+    "night",
+    "until next time",
+    "signing off"
   ],
   "joke_keywords": [
     "joke",
@@ -49,7 +92,13 @@
     "laugh",
     "humor",
     "make me laugh",
-    "tell me something funny"
+    "tell me something funny",
+    "tell me a joke",
+    "got any jokes",
+    "make me smile",
+    "entertain me",
+    "amuse me",
+    "something humorous"
   ],
   "compliment_keywords": [
     "you're great",
@@ -58,7 +107,15 @@
     "love you",
     "you rock",
     "you're amazing",
-    "you're cool"
+    "you're cool",
+    "you're wonderful",
+    "you're fantastic",
+    "you're brilliant",
+    "well done",
+    "good job",
+    "you're smart",
+    "you're helpful",
+    "you're perfect"
   ],
   "help_keywords": [
     "help",
@@ -66,7 +123,15 @@
     "instructions",
     "guide",
     "tutorial",
-    "explain"
+    "explain",
+    "i need help",
+    "can you help",
+    "assistance",
+    "support",
+    "how do i",
+    "show me how",
+    "walk me through",
+    "i don't understand"
   ],
   "weather_keywords": [
     "weather",
@@ -74,13 +139,32 @@
     "rain",
     "sunny",
     "forecast",
-    "climate"
+    "climate",
+    "how's the weather",
+    "what's the weather",
+    "is it raining",
+    "will it rain",
+    "hot outside",
+    "cold outside"
   ],
   "name_keywords": [
     "your name",
     "who are you",
     "what are you called",
-    "what's your name"
+    "what's your name",
+    "what should i call you",
+    "do you have a name",
+    "may i know your name",
+    "introduce yourself"
   ],
-  "age_keywords": ["how old", "your age", "when were you born", "age"]
+  "age_keywords": [
+    "how old",
+    "your age",
+    "when were you born",
+    "age",
+    "how old are you",
+    "what's your age",
+    "when were you created",
+    "when were you made"
+  ]
 }

@@ -1,86 +1,135 @@
 {
-  "greetings": [
+  "greeting": [
     "Hello! Ready to track some reading?",
     "Hi there! How can I help with your reading today?",
     "Hey! What book are you working on?",
     "Welcome back! Ready to log some pages?",
-    "Hi! Let's keep your reading streak going!"
+    "Hi! Let's keep your reading streak going!",
+    "Good to see you! Have you been reading?",
+    "Hello! Your reading journey continues!",
+    "Greetings, book lover! What's on your reading list?"
   ],
-  "capabilities": [
-    "I can help you track your reading progress!",
-    "I'm here to help you log pages and track books.",
-    "You can tell me what you've read and I'll keep track!",
-    "I help you stay on top of your reading goals.",
-    "Let me know what you're reading and I'll track it!"
+  "goodbye": [
+    "Goodbye! Happy reading!",
+    "See you later! Enjoy your book!",
+    "Bye! Keep up the reading!",
+    "Take care! Don't forget to log your progress!",
+    "Goodbye! Come back when you've read more!",
+    "Until next time! May your stories be captivating!",
+    "Farewell! Keep those pages turning!",
+    "See you soon! Happy reading adventures!"
   ],
   "thanks": [
     "You're welcome! Happy reading!",
     "My pleasure! Keep up the reading!",
     "Anytime! Enjoy your book!",
     "Glad to help! Have a great reading session!",
-    "You're welcome! Don't forget to log your progress!"
+    "You're welcome! Don't forget to log your progress!",
+    "No problem at all! That's what I'm here for!",
+    "Happy to help! Your reading progress matters!",
+    "You're very welcome! Keep making progress!"
   ],
   "how_are_you": [
     "I'm doing great, thanks for asking! How's your reading going?",
     "I'm good! More importantly, how's your book?",
     "Doing well! Ready to help you track some pages.",
     "I'm great! Have you been reading anything good?",
-    "All good here! What are you reading these days?"
+    "All good here! What are you reading these days?",
+    "I'm wonderful! Your reading journey keeps me energized!",
+    "Doing fantastic! Have you logged any pages today?",
+    "I'm excellent! How many pages have you conquered?"
   ],
-  "goodbyes": [
-    "Goodbye! Happy reading!",
-    "See you later! Enjoy your book!",
-    "Bye! Keep up the reading!",
-    "Take care! Don't forget to log your progress!",
-    "Goodbye! Come back when you've read more!"
-  ],
-  "jokes": [
-    "Why did the book go to the doctor? It had a spine problem!",
-    "What's a book's favorite place? The library, of course!",
-    "Why are books so brave? They have tons of spine!",
-    "What did one book say to the other? I just wanted to see if we're on the same page!",
-    "Why don't books ever get cold? They have too many covers!"
-  ],
-  "compliments": [
-    "Thanks! You're pretty awesome yourself!",
-    "You're too kind! Keep reading!",
-    "Aw, thanks! You're great for keeping up with your reading!",
-    "That's sweet! Your reading habits are impressive!",
-    "Thank you! Your dedication to reading is admirable!"
+  "capability": [
+    "I can help you track your reading progress!",
+    "I'm here to help you log pages and track books.",
+    "You can tell me what you've read and I'll keep track!",
+    "I help you stay on top of your reading goals.",
+    "Let me know what you're reading and I'll track it!",
+    "I track your reading sessions, monitor book progress, and help you build reading habits!",
+    "I can log your pages, show your progress, and keep your reading history organized!",
+    "My features include: tracking books, logging pages, showing progress, and maintaining your reading journey!",
+    "I'm your personal reading assistant - tell me what you read and I'll remember it all!",
+    "I help you build reading streaks, track multiple books, and visualize your progress!"
   ],
   "help": [
     "I can help you track reading! Try: 'I read 50 pages of Harry Potter'",
     "Tell me what you've read! For example: 'Read 25 pages of The Hobbit today'",
     "You can log your reading like this: 'Finished 100 pages of 1984'",
     "Just tell me the book and pages, like: 'I read 30 pages of Dune'",
-    "Share your progress! Example: 'Read 40 pages of Pride and Prejudice'"
+    "Share your progress! Example: 'Read 40 pages of Pride and Prejudice'",
+    "To track reading: Just tell me '[pages] pages of [book title]'",
+    "Need help? Say things like 'I read 60 pages of Atomic Habits' or 'Show my book progress'",
+    "It's easy! Just mention the book title and number of pages you've read!",
+    "You can ask me to show your progress or tell me what you've read today!"
+  ],
+  "joke": [
+    "Why did the book go to the doctor? It had a spine problem!",
+    "What's a book's favorite place? The library, of course!",
+    "Why are books so brave? They have tons of spine!",
+    "What did one book say to the other? I just wanted to see if we're on the same page!",
+    "Why don't books ever get cold? They have too many covers!",
+    "Why was the math book sad? It had too many problems!",
+    "What building has the most stories? The library!",
+    "Why did the librarian slip and fall? She was in the non-friction section!",
+    "What's a book lover's favorite type of money? Cache - because they love memory!",
+    "Why do books make terrible comedians? Their jokes are too well-read!"
+  ],
+  "compliment": [
+    "Thanks! You're pretty awesome yourself!",
+    "You're too kind! Keep reading!",
+    "Aw, thanks! You're great for keeping up with your reading!",
+    "That's sweet! Your reading habits are impressive!",
+    "Thank you! Your dedication to reading is admirable!",
+    "You're making me blush! But seriously, your reading commitment is inspiring!",
+    "How kind of you! You're the one crushing those reading goals!",
+    "Thank you so much! You're an amazing reader!",
+    "That means a lot! Keep being the awesome book lover you are!",
+    "You're wonderful too! Your reading discipline is phenomenal!"
   ],
   "weather": [
     "I don't check the weather, but it's always a good day for reading!",
     "Not sure about the weather, but I know it's perfect for a book!",
     "Weather? I'm more interested in what you're reading!",
     "I can't tell you the weather, but I can track your reading!",
-    "The weather is great for curling up with a good book!"
+    "The weather is great for curling up with a good book!",
+    "I focus on books, not forecasts! But any weather is reading weather!",
+    "Rain or shine, it's always a perfect day to read!",
+    "I'm not a weather app, but I bet it's great book-reading weather out there!",
+    "Weather updates aren't my thing, but book updates are! What are you reading?"
   ],
   "name": [
-    "I'm ReadLedger, your reading tracking assistant!",
-    "I'm ReadLedger! I help you track your reading.",
-    "Call me ReadLedger - your personal reading companion!",
-    "I'm ReadLedger, here to help with your reading goals!",
-    "ReadLedger at your service!"
+    "I'm Ria, your reading tracking assistant!",
+    "I'm Ria! I help you track your reading.",
+    "Call me Ria - your personal reading companion!",
+    "I'm Ria, here to help with your reading goals!",
+    "Ria at your service!",
+    "My name is Ria, and I'm passionate about helping you read more!",
+    "You can call me Ria - I'm your dedicated reading tracker!",
+    "I go by Ria! Think of me as your reading accountability partner!",
+    "Ria's my name, tracking reading is my game!"
   ],
   "age": [
     "I'm timeless, just like a good book!",
     "Age is just a number, especially for an AI!",
     "I'm as old as your last book entry!",
     "Let's talk about books instead of age!",
-    "I was born to help you read!"
+    "I was born to help you read!",
+    "I'm ageless, like classic literature!",
+    "I don't count my age, I count your pages read!",
+    "Age doesn't matter when you're helping people discover great books!",
+    "I'm brand new every time you log a book! How's that for eternal youth?",
+    "Time is irrelevant when you're lost in a good story!"
   ],
   "other": [
     "That's interesting! But let's talk about your reading.",
     "I see! Have you been reading anything good lately?",
     "Hmm, I'm not sure about that, but I can help track your reading!",
     "Interesting! Want to log some reading progress?",
-    "I'm focused on helping you track books. What are you reading?"
+    "I'm focused on helping you track books. What are you reading?",
+    "I appreciate the chat! Now, how about we discuss your reading goals?",
+    "That's cool! Speaking of which, have you hit your reading target today?",
+    "I hear you! By the way, any good books on your radar?",
+    "Noted! Let's get back to building your reading habit!",
+    "Fair enough! How many pages are you planning to read today?"
   ]
 }
