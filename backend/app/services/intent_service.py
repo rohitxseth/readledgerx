@@ -17,22 +17,21 @@ class IntentService:
     async def parse_intent(self, message: str) -> Intent:
         rule_intent = await self.rule_parser.parse(message)
 
-        if rule_intent.is_confident(CONFIDENCE_THRESHOLD):
+        if rule_intent.type == IntentType.CONVERSATION and rule_intent.is_confident(
+            CONFIDENCE_THRESHOLD
+        ):
             logger.info(
-                f"Intent parsed: {rule_intent.type.value} (confidence: {rule_intent.confidence:.2f})"
+                f"Simple keyword detected: {rule_intent.type.value} (confidence: {rule_intent.confidence:.2f})"
             )
             return rule_intent
 
         if self.llm_parser:
-            logger.info("Low confidence, using LLM parser")
+            logger.info("Using LLM parser for message analysis")
             llm_intent = await self.llm_parser.parse(message)
-            if llm_intent.is_confident(CONFIDENCE_THRESHOLD):
-                logger.info(
-                    f"LLM parsed intent: {llm_intent.type.value} (confidence: {llm_intent.confidence:.2f})"
-                )
-                return llm_intent
+            logger.info(
+                f"LLM parsed intent: {llm_intent.type.value} (confidence: {llm_intent.confidence:.2f})"
+            )
+            return llm_intent
 
-        logger.warning(
-            f"Low confidence intent: {rule_intent.type.value} ({rule_intent.confidence:.2f})"
-        )
-        return rule_intent
+        logger.warning("No LLM parser available, returning unknown intent")
+        return Intent(type=IntentType.UNKNOWN, confidence=0.0, entities={})
