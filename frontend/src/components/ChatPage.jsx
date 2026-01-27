@@ -13,10 +13,15 @@ function ChatPage({ onLogout }) {
   const [input, setInput] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const inputRef = useRef(null);
+  const messagesEndRef = useRef(null);
 
   useEffect(() => {
     inputRef.current?.focus();
   }, [messages, isLoading]);
+
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages]);
 
   async function handleSend(e) {
     e.preventDefault();
@@ -94,6 +99,7 @@ function ChatPage({ onLogout }) {
             <div className="message-content">...</div>
           </div>
         )}
+        <div ref={messagesEndRef} />
       </div>
       <form onSubmit={handleSend} className="input-form">
         <input
