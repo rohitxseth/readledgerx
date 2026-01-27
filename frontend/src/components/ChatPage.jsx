@@ -107,7 +107,7 @@ function ChatPage({ onLogout }) {
           type="text"
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          placeholder="chat with Ria to track you reading"
+          placeholder="Chat with Ria to track you reading..."
           disabled={isLoading}
         />
         <button type="submit" disabled={isLoading || !input.trim()}>
