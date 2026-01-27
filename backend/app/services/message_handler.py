@@ -60,7 +60,7 @@ class MessageHandler:
                 "ui_component": None,
             }
 
-        session_date = datetime.fromisoformat(date_str) if date_str else None
+        session_date = self._parse_date(date_str) if date_str else None
         await self.reading_service.add_reading_session(
             user.id, book.id, pages, session_date
         )
@@ -75,6 +75,22 @@ class MessageHandler:
                 "data": progress.to_dict() if progress else None,
             },
         }
+
+    def _parse_date(self, date_str: str) -> datetime:
+        """Parse natural language dates ('today', 'yesterday') or ISO format dates."""
+        date_str_lower = date_str.lower().strip()
+        
+        if date_str_lower == "today":
+            return datetime.now()
+        elif date_str_lower == "yesterday":
+            from datetime import timedelta
+            return datetime.now() - timedelta(days=1)
+        else:
+            try:
+                return datetime.fromisoformat(date_str)
+            except ValueError:
+                logger.warning(f"Could not parse date: '{date_str}', using current date")
+                return datetime.now()
 
     async def _handle_show_progress(self, intent: Intent, user: User) -> dict:
         book_title = intent.entities.get("book_title")
