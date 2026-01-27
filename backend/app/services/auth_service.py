@@ -7,6 +7,9 @@ import os
 
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
+# Load JWT secret key once at module level
+JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY", "your-secret-key")
+
 
 def hash_password(password: str) -> str:
     return pwd_context.hash(password)
@@ -25,14 +28,12 @@ def create_access_token(data: dict, expires_delta: timedelta | None = None) -> s
         expire = datetime.utcnow() + timedelta(minutes=TOKEN_EXPIRE_MINUTES)
 
     to_encode.update({"exp": expire})
-    secret_key = os.getenv("JWT_SECRET_KEY", "your-secret-key")
-    return jwt.encode(to_encode, secret_key, algorithm=JWT_ALGORITHM)
+    return jwt.encode(to_encode, JWT_SECRET_KEY, algorithm=JWT_ALGORITHM)
 
 
 def decode_token(token: str) -> dict | None:
     try:
-        secret_key = os.getenv("JWT_SECRET_KEY", "your-secret-key")
-        payload = jwt.decode(token, secret_key, algorithms=[JWT_ALGORITHM])
+        payload = jwt.decode(token, JWT_SECRET_KEY, algorithms=[JWT_ALGORITHM])
         return payload
     except JWTError:
         return None

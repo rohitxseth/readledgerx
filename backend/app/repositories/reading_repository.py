@@ -1,8 +1,8 @@
 from sqlalchemy.ext.asyncio import AsyncConnection
-from sqlalchemy import select, insert, func, desc, cast, Date
+from sqlalchemy import select, insert, func, desc
 from app.models import reading_sessions, books
 from app.domain import ReadingSession, BookProgress
-from datetime import datetime, date
+from datetime import datetime
 import uuid as uuid_module
 
 
@@ -100,49 +100,3 @@ class ReadingRepository:
             progress_list.append(BookProgress.from_db(data))
 
         return progress_list
-
-    async def get_monthly_summary(
-        self, user_id: uuid_module.UUID, year: int, month: int
-    ) -> dict:
-        start_date = date(year, month, 1)
-        if month == 12:
-            end_date = date(year + 1, 1, 1)
-        else:
-            end_date = date(year, month + 1, 1)
-
-        stmt = (
-            select(
-                func.sum(reading_sessions.c.pages).label("total_pages"),
-                func.count(func.distinct(reading_sessions.c.book_id)).label(
-                    "unique_books"
-                ),
-                func.count(reading_sessions.c.id).label("reading_sessions"),
-            )
-            .where(reading_sessions.c.user_id == user_id)
-            .where(reading_sessions.c.read_on >= start_date)
-            .where(reading_sessions.c.read_on < end_date)
-        )
-
-        result = await self.conn.execute(stmt)
-        row = result.first()
-
-        return {
-            "total_pages": row.total_pages or 0,
-            "unique_books": row.unique_books or 0,
-            "reading_sessions": row.reading_sessions or 0,
-            "month": month,
-            "year": year,
-        }
-
-    async def get_recent_sessions(
-        self, user_id: uuid_module.UUID, limit: int = 10
-    ) -> list[ReadingSession]:
-        stmt = (
-            select(reading_sessions)
-            .where(reading_sessions.c.user_id == user_id)
-            .order_by(desc(reading_sessions.c.read_on))
-            .limit(limit)
-        )
-
-        result = await self.conn.execute(stmt)
-        return [ReadingSession.from_db(dict(row._mapping)) for row in result]

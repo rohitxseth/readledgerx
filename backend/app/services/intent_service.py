@@ -1,4 +1,3 @@
-from sqlalchemy.ext.asyncio import AsyncConnection
 from app.parsers import RuleBasedIntentParser, LLMIntentParser
 from app.domain import Intent, IntentType
 from app.core.constants import CONFIDENCE_THRESHOLD
@@ -11,13 +10,13 @@ logger = logging.getLogger(__name__)
 class IntentService:
     def __init__(self):
         self.rule_parser = RuleBasedIntentParser()
-        
+
         # Check for Azure OpenAI configuration first
         azure_endpoint = os.getenv("AZURE_OPENAI_ENDPOINT")
         azure_api_key = os.getenv("AZURE_OPENAI_API_KEY")
         azure_deployment = os.getenv("AZURE_OPENAI_DEPLOYMENT")
         azure_api_version = os.getenv("AZURE_OPENAI_API_VERSION", "2024-02-15-preview")
-        
+
         # Check for standard OpenAI configuration
         openai_key = os.getenv("OPENAI_API_KEY")
 
@@ -31,7 +30,9 @@ class IntentService:
                 azure_deployment=azure_deployment,
                 azure_api_version=azure_api_version,
             )
-            logger.info(f"Azure OpenAI LLM parser initialized (deployment: {azure_deployment})")
+            logger.info(
+                f"Azure OpenAI LLM parser initialized (deployment: {azure_deployment})"
+            )
         elif openai_key and openai_key.startswith("sk-"):
             # Use standard OpenAI
             self.llm_parser = LLMIntentParser(openai_key)

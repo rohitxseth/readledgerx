@@ -3,8 +3,6 @@ SQLAlchemy Core table definitions matching init_db.sql schema.
 No ORM models, no relationships, no session usage.
 """
 
-import uuid
-from datetime import datetime
 from sqlalchemy import (
     MetaData,
     Table,

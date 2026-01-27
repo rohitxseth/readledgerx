@@ -3,12 +3,11 @@ import json
 import os
 import logging
 from app.domain import Intent, IntentType, ConversationCategory
-from .base_parser import IntentParser
 
 logger = logging.getLogger(__name__)
 
 
-class LLMIntentParser(IntentParser):
+class LLMIntentParser:
     def __init__(
         self,
         api_key: str,

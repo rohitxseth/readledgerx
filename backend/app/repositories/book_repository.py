@@ -21,12 +21,6 @@ class BookRepository:
         row = result.first()
         return Book.from_db(dict(row._mapping)) if row else None
 
-    async def get_by_google_books_id(self, google_books_id: str) -> Book | None:
-        stmt = select(books).where(books.c.google_volume_id == google_books_id)
-        result = await self.conn.execute(stmt)
-        row = result.first()
-        return Book.from_db(dict(row._mapping)) if row else None
-
     async def create(self, book: Book) -> Book:
         stmt = (
             insert(books)

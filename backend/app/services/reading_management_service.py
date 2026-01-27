@@ -32,13 +32,3 @@ class ReadingService:
 
     async def get_all_progress(self, user_id: uuid_module.UUID) -> list[BookProgress]:
         return await self.reading_repo.get_all_progress(user_id)
-
-    async def get_monthly_summary(
-        self, user_id: uuid_module.UUID, year: int, month: int
-    ) -> dict:
-        return await self.reading_repo.get_monthly_summary(user_id, year, month)
-
-    async def get_recent_sessions(
-        self, user_id: uuid_module.UUID, limit: int = 10
-    ) -> list[ReadingSession]:
-        return await self.reading_repo.get_recent_sessions(user_id, limit)
