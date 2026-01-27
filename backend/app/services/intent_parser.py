@@ -94,7 +94,18 @@ class RuleBasedIntentParser:
         "what is your function",
     ]
 
-    THANKS_KEYWORDS = ["thank", "thanks", "thx", "appreciate", "grateful", "gratitude", "much appreciated", "thank you so much", "thanks a lot", "love you"]
+    THANKS_KEYWORDS = [
+        "thank",
+        "thanks",
+        "thx",
+        "appreciate",
+        "grateful",
+        "gratitude",
+        "much appreciated",
+        "thank you so much",
+        "thanks a lot",
+        "love you",
+    ]
 
     GOODBYE_KEYWORDS = [
         "bye",
@@ -192,9 +203,14 @@ class RuleBasedIntentParser:
                     return (
                         ParsedIntent(
                             intent="ADD_READING",
-                            book_title=book_title,
-                            pages=pages,
-                            date=today,
+                            version=1,
+                            confidence=confidence,
+                            source="rule",
+                            payload={
+                                "book_title": book_title,
+                                "pages": pages,
+                                "read_on": today.isoformat(),
+                            },
                         ),
                         confidence,
                     )
@@ -220,7 +236,10 @@ class RuleBasedIntentParser:
                     return (
                         ParsedIntent(
                             intent="SHOW_BOOK_PROGRESS",
-                            book_title=book_title,
+                            version=1,
+                            confidence=confidence,
+                            source="rule",
+                            payload={"book_title": book_title},
                         ),
                         confidence,
                     )
@@ -233,43 +252,85 @@ class RuleBasedIntentParser:
 
         if cls.matches_pattern(text, cls.GREETING_PATTERNS):
             return (
-                ParsedIntent(intent="CONVERSATION"),
+                ParsedIntent(
+                    intent="CONVERSATION",
+                    version=1,
+                    confidence=cls.HIGH_CONFIDENCE,
+                    source="rule",
+                    payload={"category": "greeting"},
+                ),
                 cls.HIGH_CONFIDENCE,
             )
 
         if cls.matches_pattern(text, cls.THANKS_PATTERNS):
             return (
-                ParsedIntent(intent="CONVERSATION"),
+                ParsedIntent(
+                    intent="CONVERSATION",
+                    version=1,
+                    confidence=cls.HIGH_CONFIDENCE,
+                    source="rule",
+                    payload={"category": "thanks"},
+                ),
                 cls.HIGH_CONFIDENCE,
             )
 
         if cls.matches_pattern(text, cls.GOODBYE_PATTERNS):
             return (
-                ParsedIntent(intent="CONVERSATION"),
+                ParsedIntent(
+                    intent="CONVERSATION",
+                    version=1,
+                    confidence=cls.HIGH_CONFIDENCE,
+                    source="rule",
+                    payload={"category": "goodbye"},
+                ),
                 cls.HIGH_CONFIDENCE,
             )
 
         if cls.contains_keywords(text, cls.GREETING_KEYWORDS):
             return (
-                ParsedIntent(intent="CONVERSATION"),
+                ParsedIntent(
+                    intent="CONVERSATION",
+                    version=1,
+                    confidence=cls.HIGH_CONFIDENCE,
+                    source="rule",
+                    payload={"category": "greeting"},
+                ),
                 cls.HIGH_CONFIDENCE,
             )
 
         if cls.contains_keywords(text, cls.CAPABILITY_KEYWORDS):
             return (
-                ParsedIntent(intent="CONVERSATION"),
+                ParsedIntent(
+                    intent="CONVERSATION",
+                    version=1,
+                    confidence=cls.HIGH_CONFIDENCE,
+                    source="rule",
+                    payload={"category": "help"},
+                ),
                 cls.HIGH_CONFIDENCE,
             )
 
         if cls.contains_keywords(text, cls.THANKS_KEYWORDS):
             return (
-                ParsedIntent(intent="CONVERSATION"),
+                ParsedIntent(
+                    intent="CONVERSATION",
+                    version=1,
+                    confidence=cls.HIGH_CONFIDENCE,
+                    source="rule",
+                    payload={"category": "thanks"},
+                ),
                 cls.HIGH_CONFIDENCE,
             )
 
         if cls.contains_keywords(text, cls.GOODBYE_KEYWORDS):
             return (
-                ParsedIntent(intent="CONVERSATION"),
+                ParsedIntent(
+                    intent="CONVERSATION",
+                    version=1,
+                    confidence=cls.HIGH_CONFIDENCE,
+                    source="rule",
+                    payload={"category": "goodbye"},
+                ),
                 cls.HIGH_CONFIDENCE,
             )
 
@@ -286,7 +347,13 @@ class RuleBasedIntentParser:
 
         if cls.contains_keywords(text, conversation_indicators):
             return (
-                ParsedIntent(intent="CONVERSATION"),
+                ParsedIntent(
+                    intent="CONVERSATION",
+                    version=1,
+                    confidence=cls.MEDIUM_CONFIDENCE,
+                    source="rule",
+                    payload={},
+                ),
                 cls.MEDIUM_CONFIDENCE,
             )
 
@@ -321,7 +388,7 @@ async def parse_intent(
     if rule_result:
         intent, confidence = rule_result
         logger.info(
-            f"Rule-based parser: intent={intent.intent}, confidence={confidence:.2f}"
+            f"Rule-based parser: intent={intent.intent}, confidence={confidence:.2f}, source={intent.source}"
         )
 
         if confidence >= RuleBasedIntentParser.HIGH_CONFIDENCE:
@@ -411,15 +478,28 @@ async def _parse_intent_with_llm(
             if intent_type not in VALID_INTENT_TYPES:
                 raise IntentParseError(f"Unknown intent: {intent_type}")
 
+            # Extract envelope fields from LLM response
+            version = parsed.get("version", 1)
+            confidence = parsed.get("confidence")
+            payload = parsed.get("payload", {})
+
+            # Validate confidence score
+            if confidence is None or not (0.0 <= confidence <= 1.0):
+                logger.warning(
+                    f"LLM returned invalid confidence: {confidence}, defaulting to 0.5"
+                )
+                confidence = 0.5
+
             result = ParsedIntent(
                 intent=intent_type,
-                book_title=parsed.get("book_title"),
-                pages=parsed.get("pages"),
-                date=(
-                    parsed.get("date")
-                    if parsed.get("date")
-                    else today if intent_type == "ADD_READING" else None
-                ),
+                version=version,
+                confidence=confidence,
+                source="llm",
+                payload=payload,
+            )
+
+            logger.info(
+                f"LLM parser: intent={result.intent}, confidence={result.confidence:.2f}, source={result.source}"
             )
 
             return result

@@ -8,16 +8,46 @@ async def handle_add_reading(
     conn: AsyncConnection, user_uuid: uuid.UUID, intent: ParsedIntent
 ) -> ChatResponse:
     """Log reading session. Book is resolved/created if needed."""
-    book = await book_service.resolve_book(conn, intent.book_title)
+    # Extract and validate required fields from payload
+    book_title = intent.payload.get("book_title")
+    pages = intent.payload.get("pages")
+    read_on_str = intent.payload.get("read_on")
+
+    if not book_title:
+        return ChatResponse(
+            reply="I need a book title to log your reading. What book did you read?",
+            action_taken=None,
+            ui=None,
+        )
+
+    if not pages or not isinstance(pages, int) or pages <= 0:
+        return ChatResponse(
+            reply=f"How many pages did you read in {book_title}?",
+            action_taken=None,
+            ui=None,
+        )
+
+    # Parse date or default to today
+    from datetime import date
+
+    if read_on_str:
+        try:
+            read_on = date.fromisoformat(read_on_str)
+        except (ValueError, TypeError):
+            read_on = date.today()
+    else:
+        read_on = date.today()
+
+    book = await book_service.resolve_book(conn, book_title)
     await reading_service.add_reading(
         conn=conn,
         user_id=user_uuid,
         book_id=book["id"],
-        pages=intent.pages,
-        read_on=intent.date,
+        pages=pages,
+        read_on=read_on,
     )
     return ChatResponse(
-        reply=f"Added {intent.pages} pages to {book['title']}. Keep it up! 📚",
+        reply=f"Added {pages} pages to {book['title']}. Keep it up! 📚",
         action_taken="ADD_READING",
         ui=None,
     )
@@ -27,7 +57,16 @@ async def handle_show_book_progress(
     conn: AsyncConnection, user_uuid: uuid.UUID, intent: ParsedIntent
 ) -> ChatResponse:
     """Show progress on a specific book with ownership enforced."""
-    book = await book_service.resolve_book(conn, intent.book_title)
+    book_title = intent.payload.get("book_title")
+
+    if not book_title:
+        return ChatResponse(
+            reply="Which book would you like to check your progress on?",
+            action_taken=None,
+            ui=None,
+        )
+
+    book = await book_service.resolve_book(conn, book_title)
     progress = await reading_service.get_book_progress(
         conn=conn, user_id=user_uuid, book_id=book["id"]
     )
@@ -35,7 +74,7 @@ async def handle_show_book_progress(
     book_data = progress["book"]
     if not book_data:
         return ChatResponse(
-            reply=f"Couldn't find the book {intent.book_title}.",
+            reply=f"Couldn't find the book {book_title}.",
             action_taken="SHOW_BOOK_PROGRESS",
             ui=None,
         )

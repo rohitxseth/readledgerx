@@ -28,6 +28,17 @@ async def process_message(
     except IntentParseError as e:
         return ChatResponse(reply=str(e), action_taken=None, ui=None)
 
+    # Confidence gate: Protect against low-confidence or unknown intents
+    if intent.intent == "UNKNOWN" or intent.confidence < 0.6:
+        logger.info(
+            f"Low confidence intent: {intent.intent}, confidence={intent.confidence:.2f}"
+        )
+        return ChatResponse(
+            reply="I'm not quite sure what you're asking. Could you rephrase that? You can tell me what you've read (like 'I read 20 pages of Atomic Habits') or ask about your progress on a book.",
+            action_taken="CLARIFICATION_NEEDED",
+            ui=None,
+        )
+
     if intent.intent == "CONVERSATION":
         return await handle_conversation_intent(conn, user_uuid, request.message)
 

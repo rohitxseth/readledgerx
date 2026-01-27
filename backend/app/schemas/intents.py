@@ -4,19 +4,7 @@ from typing import Literal, Optional, List, Dict, Any, Union
 from pydantic import BaseModel, Field
 
 
-class AddReadingIntent(BaseModel):
-    intent: Literal["ADD_READING"] = "ADD_READING"
-    book_title: str
-    pages: int = Field(..., gt=0)
-    date: Optional[date_type] = None
-
-
-class ShowBookProgressIntent(BaseModel):
-    intent: Literal["SHOW_BOOK_PROGRESS"] = "SHOW_BOOK_PROGRESS"
-    book_title: str
-
-
-# Union type for all valid intents
+# Valid intent types (lock this enum)
 INTENT_TYPES = Literal[
     "ADD_READING",
     "SHOW_BOOK_PROGRESS",
@@ -24,14 +12,37 @@ INTENT_TYPES = Literal[
     "UNKNOWN",
 ]
 
+# Confidence source tracking
+CONFIDENCE_SOURCE = Literal["rule", "llm"]
+
 
 class ParsedIntent(BaseModel):
-    """Wrapper for any parsed intent from LLM."""
+    """Canonical envelope for all parsed intents.
+
+    Every intent conforms to this structure:
+    - intent: The intent type (ADD_READING, SHOW_BOOK_PROGRESS, CONVERSATION, UNKNOWN)
+    - version: Protocol version (always 1 for now)
+    - confidence: Float between 0.0 and 1.0
+    - source: Where the confidence came from (rule-based or LLM)
+    - payload: Intent-specific parameters as a flat dict
+
+    Payload structure by intent type:
+    - ADD_READING: {"book_title": str, "pages": int, "read_on": str (ISO date) or None}
+    - SHOW_BOOK_PROGRESS: {"book_title": str or None}
+    - CONVERSATION: {"category": str or None} or {}
+    - UNKNOWN: {}
+
+    Backend guarantees:
+    - Never trust raw text once envelope exists
+    - Confidence gate: if intent == "UNKNOWN" or confidence < 0.6, return clarification
+    - No user_id, book_id, or derived values in payload
+    """
 
     intent: INTENT_TYPES
-    book_title: Optional[str] = None
-    pages: Optional[int] = None
-    date: Optional[date_type] = None
+    version: int = Field(default=1, ge=1)
+    confidence: float = Field(..., ge=0.0, le=1.0)
+    source: CONFIDENCE_SOURCE
+    payload: Dict[str, Any] = Field(default_factory=dict)
 
 
 class ChatRequest(BaseModel):
