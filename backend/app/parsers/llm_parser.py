@@ -9,9 +9,20 @@ logger = logging.getLogger(__name__)
 
 
 class LLMIntentParser(IntentParser):
-    def __init__(self, api_key: str, model: str = "gpt-4"):
+    def __init__(
+        self,
+        api_key: str,
+        model: str = "gpt-4",
+        azure_endpoint: str = None,
+        azure_deployment: str = None,
+        azure_api_version: str = None,
+    ):
         self.api_key = api_key
         self.model = model
+        self.azure_endpoint = azure_endpoint
+        self.azure_deployment = azure_deployment
+        self.azure_api_version = azure_api_version
+        self.is_azure = bool(azure_endpoint and azure_deployment)
         self.system_prompt = self._load_prompt()
 
     def _load_prompt(self) -> str:
@@ -27,13 +38,26 @@ class LLMIntentParser(IntentParser):
 
     async def parse(self, message: str) -> Intent:
         try:
+            # Construct endpoint and headers based on provider
+            if self.is_azure:
+                # Azure OpenAI endpoint format
+                endpoint = f"{self.azure_endpoint.rstrip('/')}/openai/deployments/{self.azure_deployment}/chat/completions?api-version={self.azure_api_version}"
+                headers = {
+                    "api-key": self.api_key,
+                    "Content-Type": "application/json",
+                }
+            else:
+                # Standard OpenAI endpoint
+                endpoint = "https://api.openai.com/v1/chat/completions"
+                headers = {
+                    "Authorization": f"Bearer {self.api_key}",
+                    "Content-Type": "application/json",
+                }
+
             async with httpx.AsyncClient(timeout=15.0) as client:
                 response = await client.post(
-                    "https://api.openai.com/v1/chat/completions",
-                    headers={
-                        "Authorization": f"Bearer {self.api_key}",
-                        "Content-Type": "application/json",
-                    },
+                    endpoint,
+                    headers=headers,
                     json={
                         "model": self.model,
                         "messages": [
