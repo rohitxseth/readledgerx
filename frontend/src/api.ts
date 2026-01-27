@@ -1,13 +1,17 @@
-const API_BASE = "http://localhost:8000";
+export const API_BASE = "http://localhost:8000";
 
-export async function sendMessage(message: string, token: string) {
-  const response = await fetch(`${API_BASE}/chat/message`, {
-    method: "POST",
+export async function authenticatedFetch(
+  url: string,
+  token: string,
+  options: RequestInit = {},
+) {
+  const response = await fetch(url, {
+    ...options,
     headers: {
       "Content-Type": "application/json",
       Authorization: `Bearer ${token}`,
+      ...options.headers,
     },
-    body: JSON.stringify({ message }),
   });
 
   if (response.status === 401) {
@@ -15,8 +19,15 @@ export async function sendMessage(message: string, token: string) {
   }
 
   if (!response.ok) {
-    throw new Error("Failed to send message");
+    throw new Error("Request failed");
   }
 
   return await response.json();
+}
+
+export async function sendMessage(message: string, token: string) {
+  return authenticatedFetch(`${API_BASE}/chat/message`, token, {
+    method: "POST",
+    body: JSON.stringify({ message }),
+  });
 }

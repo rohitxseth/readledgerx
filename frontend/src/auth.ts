@@ -1,14 +1,14 @@
-const API_BASE = "http://localhost:8000";
+import { API_BASE } from "./api";
 
-export async function register(email: string, password: string) {
-  const response = await fetch(`${API_BASE}/auth/register`, {
+async function authFetch(endpoint: string, email: string, password: string) {
+  const response = await fetch(`${API_BASE}${endpoint}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ email, password }),
   });
 
   if (!response.ok) {
-    throw new Error("Registration failed");
+    throw new Error("Authentication failed");
   }
 
   const data = await response.json();
@@ -16,20 +16,12 @@ export async function register(email: string, password: string) {
   return data;
 }
 
+export async function register(email: string, password: string) {
+  return authFetch("/auth/register", email, password);
+}
+
 export async function login(email: string, password: string) {
-  const response = await fetch(`${API_BASE}/auth/login`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email, password }),
-  });
-
-  if (!response.ok) {
-    throw new Error("Login failed");
-  }
-
-  const data = await response.json();
-  localStorage.setItem("token", data.token);
-  return data;
+  return authFetch("/auth/login", email, password);
 }
 
 export function logout() {
