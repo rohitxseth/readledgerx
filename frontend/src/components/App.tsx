@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { register, login, logout, getToken } from "./auth";
+import { register, login, logout, getToken } from "../services/auth";
 import ChatPage from "./ChatPage";
 
 function App() {

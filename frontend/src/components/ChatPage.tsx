@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from "react";
-import { sendMessage } from "./api";
-import { getToken, logout } from "./auth";
+import { sendMessage } from "../services/api";
+import { getToken, logout } from "../services/auth";
 import BookProgressCard from "./BookProgressCard";
 
 interface Message {
