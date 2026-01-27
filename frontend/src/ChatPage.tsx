@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useRef, useEffect } from "react";
 import { sendMessage } from "./api";
 import { getToken, logout } from "./auth";
 import BookProgressCard from "./BookProgressCard";
@@ -17,6 +17,11 @@ function ChatPage({ onLogout }: ChatPageProps) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [isLoading, setIsLoading] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    inputRef.current?.focus();
+  }, [messages, isLoading]);
 
   async function handleSend(e: React.FormEvent) {
     e.preventDefault();
@@ -82,6 +87,7 @@ function ChatPage({ onLogout }: ChatPageProps) {
       </div>
       <form onSubmit={handleSend} className="input-form">
         <input
+          ref={inputRef}
           type="text"
           value={input}
           onChange={(e) => setInput(e.target.value)}
