@@ -3,6 +3,9 @@ from app.repositories import ReadingRepository, BookRepository
 from app.domain import ReadingSession, BookProgress
 from datetime import datetime
 import uuid as uuid_module
+import logging
+
+logger = logging.getLogger(__name__)
 
 
 class ReadingService:
@@ -17,6 +20,7 @@ class ReadingService:
         pages_read: int,
         session_date: datetime | None = None,
     ) -> ReadingSession:
+        logger.info(f"Creating reading session: {pages_read} pages")
         return await self.reading_repo.create_session(
             user_id, book_id, pages_read, session_date
         )

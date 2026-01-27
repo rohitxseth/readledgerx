@@ -19,11 +19,19 @@ async def process_message(
     current_user: User = Depends(get_current_user),
     conn: AsyncConnection = Depends(get_db_connection),
 ):
+    logger.info(f"Message received from user {current_user.email}: '{request.message}'")
+
     intent_service = IntentService()
     intent = await intent_service.parse_intent(request.message)
 
     message_handler = MessageHandler(conn)
     result = await message_handler.handle(intent, current_user)
+
+    logger.info(
+        f"Response sent: '{result['message'][:50]}...'"
+        if len(result["message"]) > 50
+        else f"Response sent: '{result['message']}'"
+    )
 
     return ChatResponse(
         reply=result["message"],
