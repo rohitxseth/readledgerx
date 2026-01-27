@@ -3,27 +3,17 @@ import { sendMessage } from "../services/api";
 import { getToken, logout } from "../services/auth";
 import BookProgressCard from "./BookProgressCard";
 
-interface Message {
-  role: "user" | "assistant";
-  content: string;
-  ui?: any;
-}
-
-interface ChatPageProps {
-  onLogout: () => void;
-}
-
-function ChatPage({ onLogout }: ChatPageProps) {
-  const [messages, setMessages] = useState<Message[]>([]);
+function ChatPage({ onLogout }) {
+  const [messages, setMessages] = useState([]);
   const [input, setInput] = useState("");
   const [isLoading, setIsLoading] = useState(false);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef(null);
 
   useEffect(() => {
     inputRef.current?.focus();
   }, [messages, isLoading]);
 
-  async function handleSend(e: React.FormEvent) {
+  async function handleSend(e) {
     e.preventDefault();
     if (!input.trim() || isLoading) return;
 

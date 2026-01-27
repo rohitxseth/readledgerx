@@ -1,18 +1,4 @@
-interface BookProgressData {
-  book_id: string;
-  title: string;
-  authors: string[];
-  total_pages: number;
-  pages_read: number;
-  progress_percentage: number;
-  last_read_date: string;
-}
-
-interface BookProgressCardProps {
-  data: BookProgressData;
-}
-
-function BookProgressCard({ data }: BookProgressCardProps) {
+function BookProgressCard({ data }) {
   return (
     <div className="book-progress-card">
       <div className="book-title">{data.title}</div>

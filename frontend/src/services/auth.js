@@ -1,6 +1,6 @@
 import { API_BASE } from "./api";
 
-async function authFetch(endpoint: string, email: string, password: string) {
+async function authFetch(endpoint, email, password) {
   const response = await fetch(`${API_BASE}${endpoint}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -16,11 +16,11 @@ async function authFetch(endpoint: string, email: string, password: string) {
   return data;
 }
 
-export async function register(email: string, password: string) {
+export async function register(email, password) {
   return authFetch("/auth/register", email, password);
 }
 
-export async function login(email: string, password: string) {
+export async function login(email, password) {
   return authFetch("/auth/login", email, password);
 }
 
