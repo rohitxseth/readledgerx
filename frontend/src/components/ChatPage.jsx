@@ -4,7 +4,12 @@ import { getToken, logout } from "../services/auth";
 import BookProgressCard from "./BookProgressCard";
 
 function ChatPage({ onLogout }) {
-  const [messages, setMessages] = useState([]);
+  const [messages, setMessages] = useState([
+    {
+      role: "assistant",
+      content: "Hi There, How can I help you?",
+    },
+  ]);
   const [input, setInput] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const inputRef = useRef(null);
@@ -59,7 +64,22 @@ function ChatPage({ onLogout }) {
 
   return (
     <div className="chat-container">
-      <div id="logo"></div>
+      <div className="logo-header">
+        <svg
+          className="book-icon"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path>
+          <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path>
+        </svg>
+        <h1 className="logo-text">Readledger</h1>
+      </div>
       <div className="messages">
         {messages.map((msg, idx) => (
           <div key={idx} className={`message ${msg.role}`}>
@@ -81,7 +101,7 @@ function ChatPage({ onLogout }) {
           type="text"
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          placeholder="Type a message..."
+          placeholder="chat with Ria to track you reading"
           disabled={isLoading}
         />
         <button type="submit" disabled={isLoading || !input.trim()}>
