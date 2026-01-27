@@ -4,6 +4,9 @@ from app.services.conversation_response_selector import ConversationResponseSele
 from app.services.book_resolution_service import BookService
 from app.services.reading_management_service import ReadingService
 from datetime import datetime
+import logging
+
+logger = logging.getLogger(__name__)
 
 
 class MessageHandler:
@@ -14,6 +17,8 @@ class MessageHandler:
         self.reading_service = ReadingService(conn)
 
     async def handle(self, intent: Intent, user: User) -> dict:
+        logger.info(f"Handling intent: {intent.type.value}")
+
         if intent.type == IntentType.CONVERSATION:
             return await self._handle_conversation(intent)
         elif intent.type == IntentType.ADD_READING:
@@ -21,12 +26,15 @@ class MessageHandler:
         elif intent.type == IntentType.SHOW_BOOK_PROGRESS:
             return await self._handle_show_progress(intent, user)
         else:
+            logger.warning(f"Unknown intent type: {intent.type.value}")
             return {
                 "message": "I'm not sure what you're asking. Try: 'I read 50 pages of Harry Potter'",
                 "ui_component": None,
             }
 
     async def _handle_conversation(self, intent: Intent) -> dict:
+        category = intent.conversation_category
+        logger.info(f"Conversation category: {category.value if category else 'other'}")
         response = self.conversation_selector.select_response(intent)
         return {"message": response, "ui_component": None}
 
@@ -36,13 +44,16 @@ class MessageHandler:
         date_str = intent.entities.get("date")
 
         if not book_title or not pages:
+            logger.warning("Missing book title or pages in intent entities")
             return {
                 "message": "I couldn't understand which book and how many pages. Try: 'I read 50 pages of Harry Potter'",
                 "ui_component": None,
             }
 
+        logger.info(f"Adding reading: {pages} pages of '{book_title}'")
         book = await self.book_service.resolve_book(book_title)
         if not book:
+            logger.warning(f"Book not found: '{book_title}'")
             return {
                 "message": f"I couldn't find a book matching '{book_title}'. Please try a different title.",
                 "ui_component": None,
@@ -52,6 +63,7 @@ class MessageHandler:
         await self.reading_service.add_reading_session(
             user.id, book.id, pages, session_date
         )
+        logger.info(f"Reading logged successfully: {pages} pages of '{book.title}'")
 
         progress = await self.reading_service.get_book_progress(user.id, book.id)
 
@@ -67,13 +79,16 @@ class MessageHandler:
         book_title = intent.entities.get("book_title")
 
         if not book_title:
+            logger.info("Fetching all reading progress")
             all_progress = await self.reading_service.get_all_progress(user.id)
             if not all_progress:
+                logger.info("No reading history found")
                 return {
                     "message": "You haven't tracked any reading yet!",
                     "ui_component": None,
                 }
 
+            logger.info(f"Retrieved progress for {len(all_progress)} books")
             return {
                 "message": "Here's your reading progress:",
                 "ui_component": {
@@ -82,8 +97,10 @@ class MessageHandler:
                 },
             }
 
+        logger.info(f"Fetching progress for: '{book_title}'")
         book = await self.book_service.resolve_book(book_title)
         if not book:
+            logger.warning(f"Book not found: '{book_title}'")
             return {
                 "message": f"I couldn't find a book matching '{book_title}'.",
                 "ui_component": None,
@@ -91,6 +108,7 @@ class MessageHandler:
 
         progress = await self.reading_service.get_book_progress(user.id, book.id)
         if not progress:
+            logger.info(f"No progress found for book: '{book.title}'")
             return {
                 "message": f"You haven't started reading '{book.title}' yet.",
                 "ui_component": None,

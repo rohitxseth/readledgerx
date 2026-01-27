@@ -2,6 +2,9 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from app.repositories import BookRepository
 from app.integrations.google_books import GoogleBooksClient
 from app.domain import Book
+import logging
+
+logger = logging.getLogger(__name__)
 
 
 class BookService:
@@ -12,11 +15,15 @@ class BookService:
     async def resolve_book(self, title: str) -> Book | None:
         existing_book = await self.repo.get_by_title(title)
         if existing_book:
+            logger.info(f"Book found in database: '{existing_book.title}'")
             return existing_book
 
+        logger.info(f"Book not in database, searching Google Books: '{title}'")
         google_book = await self.google_client.search_by_title(title)
         if not google_book:
+            logger.warning(f"Book not found on Google Books: '{title}'")
             return None
 
         saved_book = await self.repo.create(google_book)
+        logger.info(f"New book saved: '{saved_book.title}'")
         return saved_book

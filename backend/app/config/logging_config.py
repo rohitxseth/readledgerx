@@ -4,9 +4,9 @@ import colorlog
 
 class MultiColorFormatter(colorlog.ColoredFormatter):
     def format(self, record):
-        timestamp_color = "\033[36m"
-        module_color = "\033[35m"
-        message_color = "\033[97m"
+        timestamp_color = "\033[90m"  # Dark gray for timestamp
+        module_color = "\033[36m"  # Cyan for module
+        message_color = "\033[97m"  # Bright white for message
         reset = "\033[0m"
 
         level_colors = {
@@ -18,12 +18,13 @@ class MultiColorFormatter(colorlog.ColoredFormatter):
         }
         level_color = level_colors.get(record.levelname, "\033[37m")
 
-        timestamp = f"{timestamp_color}{self.formatTime(record, self.datefmt)}{reset}"
-        module = f"{module_color}{record.name}{reset}"
-        level = f"{level_color}{record.levelname}{reset}"
+        timestamp = f"{timestamp_color}{self.formatTime(record, '%H:%M:%S')}{reset}"
+        module_name = record.name.split(".")[-1]
+        module = f"{module_color}{module_name}{reset}"
+        level = f"{level_color}{record.levelname[:4]}{reset}"  # Shortened level
         message = f"{message_color}{record.getMessage()}{reset}"
 
-        return f"{timestamp} - {module} - {level} - {message}"
+        return f"{timestamp} {level} {module} → {message}"
 
 
 def setup_logging(level: int = logging.INFO):
@@ -36,7 +37,7 @@ def setup_logging(level: int = logging.INFO):
     handler = colorlog.StreamHandler()
     handler.setFormatter(
         MultiColorFormatter(
-            datefmt="%Y-%m-%d %H:%M:%S",
+            datefmt="%H:%M:%S",
             log_colors={
                 "DEBUG": "cyan",
                 "INFO": "green",

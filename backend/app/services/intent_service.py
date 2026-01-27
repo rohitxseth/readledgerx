@@ -3,6 +3,9 @@ from app.parsers import RuleBasedIntentParser, LLMIntentParser
 from app.domain import Intent, IntentType
 from app.core.constants import CONFIDENCE_THRESHOLD
 import os
+import logging
+
+logger = logging.getLogger(__name__)
 
 
 class IntentService:
@@ -15,11 +18,21 @@ class IntentService:
         rule_intent = await self.rule_parser.parse(message)
 
         if rule_intent.is_confident(CONFIDENCE_THRESHOLD):
+            logger.info(
+                f"Intent parsed: {rule_intent.type.value} (confidence: {rule_intent.confidence:.2f})"
+            )
             return rule_intent
 
         if self.llm_parser:
+            logger.info("Low confidence, using LLM parser")
             llm_intent = await self.llm_parser.parse(message)
             if llm_intent.is_confident(CONFIDENCE_THRESHOLD):
+                logger.info(
+                    f"LLM parsed intent: {llm_intent.type.value} (confidence: {llm_intent.confidence:.2f})"
+                )
                 return llm_intent
 
+        logger.warning(
+            f"Low confidence intent: {rule_intent.type.value} ({rule_intent.confidence:.2f})"
+        )
         return rule_intent
