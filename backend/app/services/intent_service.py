@@ -12,7 +12,20 @@ class IntentService:
     def __init__(self):
         self.rule_parser = RuleBasedIntentParser()
         openai_key = os.getenv("OPENAI_API_KEY")
-        self.llm_parser = LLMIntentParser(openai_key) if openai_key else None
+
+        if openai_key and openai_key.startswith("sk-"):
+            self.llm_parser = LLMIntentParser(openai_key)
+            logger.info("LLM parser initialized successfully")
+        else:
+            self.llm_parser = None
+            if not openai_key:
+                logger.warning(
+                    "OPENAI_API_KEY not set - LLM parsing disabled. Set it in .env file for full functionality."
+                )
+            else:
+                logger.warning(
+                    "Invalid OPENAI_API_KEY format - LLM parsing disabled. Key should start with 'sk-'"
+                )
 
     async def parse_intent(self, message: str) -> Intent:
         rule_intent = await self.rule_parser.parse(message)
@@ -33,5 +46,11 @@ class IntentService:
             )
             return llm_intent
 
-        logger.warning("No LLM parser available, returning unknown intent")
-        return Intent(type=IntentType.UNKNOWN, confidence=0.0, entities={})
+        logger.warning(
+            "No LLM parser available - returning unknown intent. Please configure OPENAI_API_KEY."
+        )
+        return Intent(
+            type=IntentType.UNKNOWN,
+            confidence=0.0,
+            entities={"error": "LLM parser not available"},
+        )

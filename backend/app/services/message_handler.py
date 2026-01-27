@@ -27,8 +27,15 @@ class MessageHandler:
             return await self._handle_show_progress(intent, user)
         else:
             logger.warning(f"Unknown intent type: {intent.type.value}")
+
+            if intent.entities.get("error") == "LLM parser not available":
+                return {
+                    "message": "I can understand simple commands like 'hi', 'help', 'bye', etc. For complex queries, please configure the OpenAI API key.",
+                    "ui_component": None,
+                }
+
             return {
-                "message": "I'm not sure what you're asking. Try: 'I read 50 pages of Harry Potter'",
+                "message": "I'm not sure what you're asking. Try: 'I read 50 pages of Harry Potter' or 'Show my progress'",
                 "ui_component": None,
             }
 

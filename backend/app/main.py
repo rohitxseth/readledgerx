@@ -3,6 +3,9 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.routers import auth_router, chat_router
 from app.config.logging_config import setup_logging
+from dotenv import load_dotenv
+
+load_dotenv()
 
 setup_logging(level=logging.INFO)
 
