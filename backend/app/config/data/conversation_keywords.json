@@ -1,0 +1,86 @@
+{
+  "greeting_keywords": [
+    "hello",
+    "hi",
+    "hey",
+    "greetings",
+    "good morning",
+    "good afternoon",
+    "good evening",
+    "howdy",
+    "sup",
+    "yo",
+    "hiya",
+    "what's up"
+  ],
+  "capability_keywords": [
+    "what can you do",
+    "help me",
+    "how do you work",
+    "what do you do",
+    "capabilities",
+    "features",
+    "can you"
+  ],
+  "thanks_keywords": ["thank", "thanks", "thx", "appreciate", "grateful"],
+  "how_are_you_keywords": [
+    "how are you",
+    "how's it going",
+    "how are things",
+    "what's up",
+    "how do you do",
+    "how's life"
+  ],
+  "goodbye_keywords": [
+    "bye",
+    "goodbye",
+    "see you",
+    "later",
+    "farewell",
+    "take care",
+    "catch you later",
+    "peace",
+    "ciao",
+    "adios"
+  ],
+  "joke_keywords": [
+    "joke",
+    "funny",
+    "laugh",
+    "humor",
+    "make me laugh",
+    "tell me something funny"
+  ],
+  "compliment_keywords": [
+    "you're great",
+    "you're awesome",
+    "you're the best",
+    "love you",
+    "you rock",
+    "you're amazing",
+    "you're cool"
+  ],
+  "help_keywords": [
+    "help",
+    "how to",
+    "instructions",
+    "guide",
+    "tutorial",
+    "explain"
+  ],
+  "weather_keywords": [
+    "weather",
+    "temperature",
+    "rain",
+    "sunny",
+    "forecast",
+    "climate"
+  ],
+  "name_keywords": [
+    "your name",
+    "who are you",
+    "what are you called",
+    "what's your name"
+  ],
+  "age_keywords": ["how old", "your age", "when were you born", "age"]
+}

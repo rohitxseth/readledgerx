@@ -1,7 +1,7 @@
 import logging
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from app.routers import chat, auth
+from app.routers import auth_router, chat_router
 from app.config.logging_config import setup_logging
 
 setup_logging(level=logging.INFO)
@@ -18,10 +18,10 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-app.include_router(chat.router)
-app.include_router(auth.router)
+app.include_router(auth_router)
+app.include_router(chat_router)
 
 
 @app.get("/health")
-def read_health():
+def health():
     return {"status": "ok"}

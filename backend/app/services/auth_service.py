@@ -1,8 +1,9 @@
-from datetime import datetime, timedelta
-from typing import Optional
-from jose import JWTError, jwt
 from passlib.context import CryptContext
-from app.config.auth_config import JWT_SECRET_KEY, JWT_ALGORITHM, JWT_EXPIRATION_SECONDS
+from jose import jwt, JWTError
+from datetime import datetime, timedelta
+from app.core.constants import JWT_ALGORITHM, TOKEN_EXPIRE_MINUTES
+import os
+
 
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
@@ -15,32 +16,23 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
     return pwd_context.verify(plain_password, hashed_password)
 
 
-def create_jwt_token(user_id: str, email: str, auth_provider: str = "local") -> str:
-    now = datetime.utcnow()
-    expiration = now + timedelta(seconds=JWT_EXPIRATION_SECONDS)
+def create_access_token(data: dict, expires_delta: timedelta | None = None) -> str:
+    to_encode = data.copy()
 
-    payload = {
-        "sub": user_id,
-        "email": email,
-        "auth_provider": auth_provider,
-        "iat": now,
-        "exp": expiration,
-    }
+    if expires_delta:
+        expire = datetime.utcnow() + expires_delta
+    else:
+        expire = datetime.utcnow() + timedelta(minutes=TOKEN_EXPIRE_MINUTES)
 
-    token = jwt.encode(payload, JWT_SECRET_KEY, algorithm=JWT_ALGORITHM)
-    return token
+    to_encode.update({"exp": expire})
+    secret_key = os.getenv("JWT_SECRET_KEY", "your-secret-key")
+    return jwt.encode(to_encode, secret_key, algorithm=JWT_ALGORITHM)
 
 
-def decode_jwt_token(token: str) -> Optional[dict]:
+def decode_token(token: str) -> dict | None:
     try:
-        payload = jwt.decode(token, JWT_SECRET_KEY, algorithms=[JWT_ALGORITHM])
+        secret_key = os.getenv("JWT_SECRET_KEY", "your-secret-key")
+        payload = jwt.decode(token, secret_key, algorithms=[JWT_ALGORITHM])
         return payload
     except JWTError:
         return None
-
-
-def extract_user_id_from_token(token: str) -> Optional[str]:
-    payload = decode_jwt_token(token)
-    if payload is None:
-        return None
-    return payload.get("sub")

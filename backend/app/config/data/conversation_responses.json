@@ -1,0 +1,86 @@
+{
+  "greetings": [
+    "Hello! Ready to track some reading?",
+    "Hi there! How can I help with your reading today?",
+    "Hey! What book are you working on?",
+    "Welcome back! Ready to log some pages?",
+    "Hi! Let's keep your reading streak going!"
+  ],
+  "capabilities": [
+    "I can help you track your reading progress!",
+    "I'm here to help you log pages and track books.",
+    "You can tell me what you've read and I'll keep track!",
+    "I help you stay on top of your reading goals.",
+    "Let me know what you're reading and I'll track it!"
+  ],
+  "thanks": [
+    "You're welcome! Happy reading!",
+    "My pleasure! Keep up the reading!",
+    "Anytime! Enjoy your book!",
+    "Glad to help! Have a great reading session!",
+    "You're welcome! Don't forget to log your progress!"
+  ],
+  "how_are_you": [
+    "I'm doing great, thanks for asking! How's your reading going?",
+    "I'm good! More importantly, how's your book?",
+    "Doing well! Ready to help you track some pages.",
+    "I'm great! Have you been reading anything good?",
+    "All good here! What are you reading these days?"
+  ],
+  "goodbyes": [
+    "Goodbye! Happy reading!",
+    "See you later! Enjoy your book!",
+    "Bye! Keep up the reading!",
+    "Take care! Don't forget to log your progress!",
+    "Goodbye! Come back when you've read more!"
+  ],
+  "jokes": [
+    "Why did the book go to the doctor? It had a spine problem!",
+    "What's a book's favorite place? The library, of course!",
+    "Why are books so brave? They have tons of spine!",
+    "What did one book say to the other? I just wanted to see if we're on the same page!",
+    "Why don't books ever get cold? They have too many covers!"
+  ],
+  "compliments": [
+    "Thanks! You're pretty awesome yourself!",
+    "You're too kind! Keep reading!",
+    "Aw, thanks! You're great for keeping up with your reading!",
+    "That's sweet! Your reading habits are impressive!",
+    "Thank you! Your dedication to reading is admirable!"
+  ],
+  "help": [
+    "I can help you track reading! Try: 'I read 50 pages of Harry Potter'",
+    "Tell me what you've read! For example: 'Read 25 pages of The Hobbit today'",
+    "You can log your reading like this: 'Finished 100 pages of 1984'",
+    "Just tell me the book and pages, like: 'I read 30 pages of Dune'",
+    "Share your progress! Example: 'Read 40 pages of Pride and Prejudice'"
+  ],
+  "weather": [
+    "I don't check the weather, but it's always a good day for reading!",
+    "Not sure about the weather, but I know it's perfect for a book!",
+    "Weather? I'm more interested in what you're reading!",
+    "I can't tell you the weather, but I can track your reading!",
+    "The weather is great for curling up with a good book!"
+  ],
+  "name": [
+    "I'm ReadLedger, your reading tracking assistant!",
+    "I'm ReadLedger! I help you track your reading.",
+    "Call me ReadLedger - your personal reading companion!",
+    "I'm ReadLedger, here to help with your reading goals!",
+    "ReadLedger at your service!"
+  ],
+  "age": [
+    "I'm timeless, just like a good book!",
+    "Age is just a number, especially for an AI!",
+    "I'm as old as your last book entry!",
+    "Let's talk about books instead of age!",
+    "I was born to help you read!"
+  ],
+  "other": [
+    "That's interesting! But let's talk about your reading.",
+    "I see! Have you been reading anything good lately?",
+    "Hmm, I'm not sure about that, but I can help track your reading!",
+    "Interesting! Want to log some reading progress?",
+    "I'm focused on helping you track books. What are you reading?"
+  ]
+}
