@@ -3,8 +3,6 @@ from .conversation_parser import ConversationParser
 
 
 class RuleBasedIntentParser:
-    """Simple rule-based parser that only handles basic conversation intents."""
-
     def __init__(self):
         self.conversation_parser = ConversationParser()
 

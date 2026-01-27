@@ -36,7 +36,6 @@ class Intent:
 
     @property
     def conversation_category(self) -> Optional[ConversationCategory]:
-        """Get the conversation category if this is a conversation intent."""
         if self.type != IntentType.CONVERSATION:
             return None
 

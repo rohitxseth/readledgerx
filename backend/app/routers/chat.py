@@ -33,7 +33,4 @@ async def process_message(
         else f"Response sent: '{result['message']}'"
     )
 
-    return ChatResponse(
-        reply=result["message"],
-        ui=result.get("ui_component"),
-    )
+    return ChatResponse(reply=result["message"], ui=result.get("ui_component"))

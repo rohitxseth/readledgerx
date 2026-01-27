@@ -19,25 +19,19 @@ class MessageHandler:
     async def handle(self, intent: Intent, user: User) -> dict:
         logger.info(f"Handling intent: {intent.type.value}")
 
-        if intent.type == IntentType.CONVERSATION:
-            return await self._handle_conversation(intent)
-        elif intent.type == IntentType.ADD_READING:
-            return await self._handle_add_reading(intent, user)
-        elif intent.type == IntentType.SHOW_BOOK_PROGRESS:
-            return await self._handle_show_progress(intent, user)
-        else:
-            logger.warning(f"Unknown intent type: {intent.type.value}")
+        handlers = {
+            IntentType.CONVERSATION: self._handle_conversation,
+            IntentType.ADD_READING: self._handle_add_reading,
+            IntentType.SHOW_BOOK_PROGRESS: self._handle_show_progress,
+        }
 
-            if intent.entities.get("error") == "LLM parser not available":
-                return {
-                    "message": "I can understand simple commands like 'hi', 'help', 'bye', etc. For complex queries, please configure the OpenAI API key.",
-                    "ui_component": None,
-                }
+        handler = handlers.get(intent.type)
+        if handler:
+            if intent.type == IntentType.CONVERSATION:
+                return await handler(intent)
+            return await handler(intent, user)
 
-            return {
-                "message": "I'm not sure what you're asking. Try: 'I read 50 pages of Harry Potter' or 'Show my progress'",
-                "ui_component": None,
-            }
+        return self._handle_unknown(intent)
 
     async def _handle_conversation(self, intent: Intent) -> dict:
         category = intent.conversation_category
@@ -86,26 +80,34 @@ class MessageHandler:
         book_title = intent.entities.get("book_title")
 
         if not book_title:
-            logger.info("Fetching all reading progress")
-            all_progress = await self.reading_service.get_all_progress(user.id)
-            if not all_progress:
-                logger.info("No reading history found")
-                return {
-                    "message": "You haven't tracked any reading yet!",
-                    "ui_component": None,
-                }
+            return await self._handle_show_all_progress(user)
 
-            logger.info(f"Retrieved progress for {len(all_progress)} books")
+        return await self._handle_show_book_progress(book_title, user)
+
+    async def _handle_show_all_progress(self, user: User) -> dict:
+        logger.info("Fetching all reading progress")
+        all_progress = await self.reading_service.get_all_progress(user.id)
+
+        if not all_progress:
+            logger.info("No reading history found")
             return {
-                "message": "Here's your reading progress:",
-                "ui_component": {
-                    "type": "reading_list",
-                    "data": [p.to_dict() for p in all_progress],
-                },
+                "message": "You haven't tracked any reading yet!",
+                "ui_component": None,
             }
 
+        logger.info(f"Retrieved progress for {len(all_progress)} books")
+        return {
+            "message": "Here's your reading progress:",
+            "ui_component": {
+                "type": "reading_list",
+                "data": [p.to_dict() for p in all_progress],
+            },
+        }
+
+    async def _handle_show_book_progress(self, book_title: str, user: User) -> dict:
         logger.info(f"Fetching progress for: '{book_title}'")
         book = await self.book_service.resolve_book(book_title)
+
         if not book:
             logger.warning(f"Book not found: '{book_title}'")
             return {
@@ -127,4 +129,18 @@ class MessageHandler:
                 "type": "book_progress",
                 "data": progress.to_dict(),
             },
+        }
+
+    def _handle_unknown(self, intent: Intent) -> dict:
+        logger.warning(f"Unknown intent type: {intent.type.value}")
+
+        if intent.entities.get("error") == "LLM parser not available":
+            return {
+                "message": "I can understand simple commands like 'hi', 'help', 'bye', etc. For complex queries, please configure the OpenAI API key.",
+                "ui_component": None,
+            }
+
+        return {
+            "message": "I'm not sure what you're asking. Try: 'I read 50 pages of Harry Potter' or 'Show my progress'",
+            "ui_component": None,
         }

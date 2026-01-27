@@ -1,8 +1,3 @@
-"""
-SQLAlchemy Core table definitions matching init_db.sql schema.
-No ORM models, no relationships, no session usage.
-"""
-
 from sqlalchemy import (
     MetaData,
     Table,
@@ -24,9 +19,7 @@ from sqlalchemy import TIMESTAMP
 
 metadata = MetaData()
 
-# ==============================================================================
-# USERS TABLE
-# ==============================================================================
+
 users = Table(
     "users",
     metadata,
@@ -50,9 +43,7 @@ users = Table(
     CheckConstraint("auth_provider IN ('local', 'google')", name="chk_auth_provider"),
 )
 
-# ==============================================================================
-# BOOKS TABLE
-# ==============================================================================
+
 books = Table(
     "books",
     metadata,
@@ -85,12 +76,9 @@ books = Table(
     ),
 )
 
-# Books: Case-insensitive title index
 Index("idx_books_title", text("LOWER(title)"))
 
-# ==============================================================================
-# READING_SESSIONS TABLE
-# ==============================================================================
+
 reading_sessions = Table(
     "reading_sessions",
     metadata,
@@ -123,7 +111,6 @@ reading_sessions = Table(
     CheckConstraint("pages > 0", name="chk_pages_positive"),
 )
 
-# Reading sessions indexes
 Index("idx_reading_sessions_user_id", reading_sessions.c.user_id)
 Index("idx_reading_sessions_book_id", reading_sessions.c.book_id)
 Index("idx_reading_sessions_read_on", reading_sessions.c.read_on)
