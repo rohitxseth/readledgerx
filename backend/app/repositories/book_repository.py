@@ -20,20 +20,3 @@ class BookRepository:
         result = await self.conn.execute(stmt)
         row = result.first()
         return Book.from_db(dict(row._mapping)) if row else None
-
-    async def create(self, book: Book) -> Book:
-        stmt = (
-            insert(books)
-            .values(
-                title=book.title,
-                authors=book.authors,
-                page_count=book.page_count,
-                description=book.description,
-                thumbnail_url=book.thumbnail_url,
-                google_volume_id=book.google_books_id,
-            )
-            .returning(books)
-        )
-        result = await self.conn.execute(stmt)
-        row = result.first()
-        return Book.from_db(dict(row._mapping))

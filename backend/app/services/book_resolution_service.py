@@ -23,7 +23,3 @@ class BookService:
         if not google_book:
             logger.warning(f"Book not found on Google Books: '{title}'")
             return None
-
-        saved_book = await self.repo.create(google_book)
-        logger.info(f"New book saved: '{saved_book.title}'")
-        return saved_book
