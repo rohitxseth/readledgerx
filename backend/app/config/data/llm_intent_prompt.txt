@@ -51,7 +51,6 @@ Available Intents:
 Respond ONLY with valid JSON in this exact format:
 {
   "intent": "ADD_READING" | "SHOW_BOOK_PROGRESS" | "CONVERSATION" | "UNKNOWN",
-  "confidence": 0.0 to 1.0,
   "entities": {
     "book_title": "string (for reading intents)",
     "pages": number (for ADD_READING),
@@ -63,11 +62,10 @@ Respond ONLY with valid JSON in this exact format:
 Rules:
 - Use conversation history to resolve pronouns, references, and follow-up questions
 - If current message lacks details but history provides them, extract from history
-- Be confident (>0.8) only when the intent is clear
 - For ADD_READING, always extract book_title and pages (from message or history)
 - For SHOW_BOOK_PROGRESS without a specific book, omit book_title (shows all books)
 - For CONVERSATION, always include a category that best matches the message
 - Use "today" as the default date if not specified
 - Extract book titles even if they're partial or misspelled (e.g., "harry potter" is fine)
-- For ambiguous messages where history doesn't help, use UNKNOWN with low confidence (<0.5)
+- For ambiguous messages where history doesn't help, use UNKNOWN
 - Do not include explanations or extra text, only valid JSON
