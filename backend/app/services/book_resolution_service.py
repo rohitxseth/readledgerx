@@ -26,6 +26,15 @@ class BookService:
             logger.warning(f"Book not found on Google Books: '{title}'")
             return None
 
+        existing_by_volume_id = await self.repo.get_by_google_volume_id(
+            google_book.google_books_id
+        )
+        if existing_by_volume_id:
+            logger.info(
+                f"Book already exists in database by volume ID: '{existing_by_volume_id.title}'"
+            )
+            return existing_by_volume_id
+
         logger.info(f"Saving book to database: '{google_book.title}'")
         saved_book = await self.repo.create(google_book)
         logger.info(
