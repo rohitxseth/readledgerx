@@ -82,13 +82,6 @@ body.dark .last-read {
   max-width: 400px;
 }
 
-body.dark .auth-box {
-  background: #1e1e1e;
-  box-shadow:
-    0 2px 4px rgba(0, 0, 0, 0.3),
-    0 8px 16px rgba(0, 0, 0, 0.3);
-}
-
 .auth-box h1 {
   margin-bottom: 1.5rem;
   font-size: 1.5rem;
@@ -105,8 +98,6 @@ body.dark .auth-box {
   border: 1px solid rgba(0, 0, 0, 0.23);
   border-radius: 4px;
   font-size: 1rem;
-  background: #ffffff;
-  color: rgba(0, 0, 0, 0.87);
   transition: border-color 0.2s;
 }
 
@@ -362,8 +353,6 @@ body.dark .message.user .message-content {
   border: 1px solid rgba(0, 0, 0, 0.23);
   border-radius: 4px;
   font-size: 1rem;
-  background: #ffffff;
-  color: rgba(0, 0, 0, 0.87);
   transition: border-color 0.2s;
 }
 
@@ -430,10 +419,6 @@ body.dark .input-form button:disabled {
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
 }
 
-body.dark .book-progress-card {
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
-}
-
 .book-card-content {
   display: flex;
   gap: 1rem;
@@ -445,11 +430,6 @@ body.dark .book-progress-card {
   object-fit: cover;
   border-radius: 4px;
   flex-shrink: 0;
-  background: rgba(0, 0, 0, 0.05);
-}
-
-body.dark .book-thumbnail {
-  background: rgba(255, 255, 255, 0.05);
 }
 
 .book-info {
@@ -540,6 +520,6 @@ body.dark .sample-questions-header {
 }
 
 body.dark .sample-question {
-  background: rgba(255, 255, 255, 0.04);
-  color: rgba(255, 255, 255, 0.5);
+  background: rgba(255, 255, 255, 0.015);
+  color: rgba(255, 255, 255, 0.17);
 }
