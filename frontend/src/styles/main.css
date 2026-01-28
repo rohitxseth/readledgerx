@@ -69,11 +69,6 @@ body.dark .last-read {
   align-items: center;
   justify-content: center;
   height: 100vh;
-  background: #fafafa;
-}
-
-body.dark .auth-container {
-  background: #121212;
 }
 
 .auth-box {
@@ -131,11 +126,6 @@ body.dark .auth-box {
   transition: background 0.2s;
 }
 
-body.dark .auth-box button {
-  color: #121212;
-  font-weight: 600;
-}
-
 .auth-toggle {
   margin-top: 1rem;
   text-align: center;
@@ -147,18 +137,11 @@ body.dark .auth-box button {
   color: #1976d2;
   padding: 0;
   text-decoration: underline;
-}
-
-.auth-toggle button:hover {
-  color: #1565c0;
+  cursor: pointer;
 }
 
 body.dark .auth-toggle button {
   color: #90caf9;
-}
-
-body.dark .auth-toggle button:hover {
-  color: #64b5f6;
 }
 
 .error {
@@ -284,11 +267,6 @@ body.dark .messages {
 
 .messages::-webkit-scrollbar-thumb:hover {
   background: #bbb;
-}
-
-.messages {
-  scrollbar-width: thin;
-  scrollbar-color: #ddd transparent;
 }
 
 .message {
