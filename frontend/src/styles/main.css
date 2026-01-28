@@ -112,18 +112,31 @@ body.dark .auth-box {
 
 .auth-box input:focus {
   outline: none;
-  border-color: #1976d2;
+  border-color: rgba(0, 0, 0, 0.6);
 }
 
 .auth-box button {
   padding: 0.75rem;
-  background: #1976d2;
+  background: rgba(0, 0, 0, 0.87);
   color: #ffffff;
   border: none;
   border-radius: 4px;
   font-size: 1rem;
   cursor: pointer;
   transition: background 0.2s;
+}
+
+.auth-box button:hover {
+  background: rgba(0, 0, 0, 1);
+}
+
+body.dark .auth-box button {
+  background: rgba(255, 255, 255, 0.87);
+  color: rgba(0, 0, 0, 0.87);
+}
+
+body.dark .auth-box button:hover {
+  background: rgba(255, 255, 255, 1);
 }
 
 .auth-toggle {
@@ -134,14 +147,14 @@ body.dark .auth-box {
 
 .auth-toggle button {
   background: none;
-  color: #1976d2;
+  color: rgba(0, 0, 0, 0.6);
   padding: 0;
   text-decoration: underline;
   cursor: pointer;
 }
 
 body.dark .auth-toggle button {
-  color: #90caf9;
+  color: rgba(255, 255, 255, 0.6);
 }
 
 .error {
@@ -178,11 +191,11 @@ body.dark .chat-container {
 .book-icon {
   width: 28px;
   height: 28px;
-  color: #1976d2;
+  color: rgba(0, 0, 0, 0.87);
 }
 
 body.dark .book-icon {
-  color: #90caf9;
+  color: rgba(255, 255, 255, 0.87);
 }
 
 .logo-text {
@@ -211,14 +224,14 @@ body.dark .logo-text {
 }
 
 .theme-btn:hover {
-  background: rgba(25, 118, 210, 0.04);
-  border-color: #1976d2;
+  background: rgba(0, 0, 0, 0.04);
+  border-color: rgba(0, 0, 0, 0.4);
 }
 
 .logout-btn:hover {
-  background: rgba(211, 47, 47, 0.04);
-  color: #d32f2f;
-  border-color: #d32f2f;
+  background: rgba(220, 53, 69, 0.04);
+  color: #dc3545;
+  border-color: #dc3545;
 }
 
 body.dark .theme-btn,
@@ -228,14 +241,14 @@ body.dark .logout-btn {
 }
 
 body.dark .theme-btn:hover {
-  background: rgba(144, 202, 249, 0.08);
-  border-color: #90caf9;
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.4);
 }
 
 body.dark .logout-btn:hover {
-  background: rgba(244, 67, 54, 0.08);
-  color: #f44336;
-  border-color: #f44336;
+  background: rgba(220, 53, 69, 0.08);
+  color: #dc3545;
+  border-color: #dc3545;
 }
 
 .messages {
@@ -273,12 +286,12 @@ body.dark .messages {
 }
 
 .message.user .message-content {
-  background: #1976d2;
+  background: rgba(0, 0, 0, 0.87);
   color: #ffffff;
 }
 
 body.dark .message.user .message-content {
-  background: #90caf9;
+  background: rgba(255, 255, 255, 0.87);
   color: rgba(0, 0, 0, 0.87);
 }
 
@@ -309,12 +322,16 @@ body.dark .message.user .message-content {
 
 .input-form input:focus {
   outline: none;
-  border-color: #1976d2;
+  border-color: rgba(0, 0, 0, 0.6);
+}
+
+body.dark .input-form input:focus {
+  border-color: rgba(255, 255, 255, 0.6);
 }
 
 .input-form button {
   padding: 0.75rem 1.5rem;
-  background: #1976d2;
+  background: rgba(0, 0, 0, 0.87);
   color: #ffffff;
   border: none;
   border-radius: 4px;
@@ -325,7 +342,7 @@ body.dark .message.user .message-content {
 }
 
 .input-form button:hover:not(:disabled) {
-  background: #1565c0;
+  background: rgba(0, 0, 0, 1);
 }
 
 .input-form button:disabled {
@@ -335,12 +352,12 @@ body.dark .message.user .message-content {
 }
 
 body.dark .input-form button {
-  background: #90caf9;
+  background: rgba(255, 255, 255, 0.87);
   color: rgba(0, 0, 0, 0.87);
 }
 
 body.dark .input-form button:hover:not(:disabled) {
-  background: #64b5f6;
+  background: rgba(255, 255, 255, 1);
 }
 
 body.dark .input-form button:disabled {
@@ -381,7 +398,7 @@ body.dark .input-form button:disabled {
 
 .progress-fill {
   height: 100%;
-  background: #1976d2;
+  background: rgba(0, 0, 0, 0.87);
   transition: width 0.3s ease;
 }
 
@@ -390,7 +407,7 @@ body.dark .progress-bar {
 }
 
 body.dark .progress-fill {
-  background: #90caf9;
+  background: rgba(255, 255, 255, 0.87);
 }
 
 .progress-text {
