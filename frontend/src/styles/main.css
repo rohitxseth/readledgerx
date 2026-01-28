@@ -9,54 +9,55 @@ body {
     system-ui,
     -apple-system,
     sans-serif;
-  background: #fff;
-  color: #000;
+  background: #fafafa;
+  color: rgba(0, 0, 0, 0.87);
   transition:
-    background 0.2s,
-    color 0.2s;
+    background 0.3s,
+    color 0.3s;
 }
 
 body.dark {
-  background: #000;
-  color: #fff;
+  background: #121212;
+  color: rgba(255, 255, 255, 0.87);
 }
 
 body.dark .auth-box,
 body.dark .chat-container {
-  background: #000;
-  color: #fff;
+  background: #1e1e1e;
+  color: rgba(255, 255, 255, 0.87);
 }
 
 body.dark .auth-box input,
 body.dark .input-form input {
-  background: #000;
-  border-color: #666;
-  color: #fff;
+  background: #2c2c2c;
+  border-color: rgba(255, 255, 255, 0.12);
+  color: rgba(255, 255, 255, 0.87);
 }
 
 body.dark .logo-header {
-  background: #000;
-  border-bottom-color: #666;
+  background: #1e1e1e;
+  border-bottom-color: rgba(255, 255, 255, 0.12);
 }
 
 body.dark .input-form {
-  border-top-color: #666;
+  border-top-color: rgba(255, 255, 255, 0.12);
+  background: #1e1e1e;
 }
 
 body.dark .message.assistant .message-content {
-  background: #222;
-  color: #fff;
+  background: #2c2c2c;
+  color: rgba(255, 255, 255, 0.87);
 }
 
 body.dark .book-progress-card {
-  background: #111;
-  border-color: #666;
+  background: #2c2c2c;
+  border-color: rgba(255, 255, 255, 0.12);
 }
 
 body.dark .book-authors,
 body.dark .progress-text,
 body.dark .last-read {
-  color: #999;
+  color: rgba(255, 255, 255, 0.6);
 }
 
 #root {
@@ -195,7 +196,6 @@ body.dark .logo-text {
   transition: all 0.2s;
   font-size: 0.9rem;
 }
-
 
 .logout-btn:hover {
   background: #dc3545;
