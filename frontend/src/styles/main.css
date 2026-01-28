@@ -261,8 +261,12 @@ body.dark .messages {
 }
 
 .messages::-webkit-scrollbar-thumb {
-  background: #ddd;
+  background: transparent;
   border-radius: 3px;
+}
+
+.messages:hover::-webkit-scrollbar-thumb {
+  background: #ddd;
 }
 
 .messages::-webkit-scrollbar-thumb:hover {
