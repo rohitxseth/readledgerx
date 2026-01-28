@@ -10,6 +10,53 @@ body {
     -apple-system,
     sans-serif;
   background: #f5f5f5;
+  transition: background 0.2s;
+}
+
+body.dark {
+  background: #1a1a1a;
+  color: #e0e0e0;
+}
+
+body.dark .auth-box,
+body.dark .chat-container {
+  background: #2d2d2d;
+  color: #e0e0e0;
+}
+
+body.dark .auth-box input,
+body.dark .input-form input {
+  background: #1a1a1a;
+  border-color: #444;
+  color: #e0e0e0;
+}
+
+body.dark .logo-header {
+  background: #2d2d2d;
+  border-bottom-color: #444;
+}
+
+body.dark .input-form {
+  border-top-color: #444;
+}
+
+body.dark .message.assistant .message-content {
+  background: #3d3d3d;
+  color: #e0e0e0;
+}
+
+body.dark .book-progress-card {
+  background: #3d3d3d;
+  border-color: #444;
+}
+
+body.dark .book-authors,
+body.dark .progress-text {
+  color: #aaa;
+}
+
+body.dark .last-read {
+  color: #888;
 }
 
 #root {
@@ -116,26 +163,45 @@ body {
   flex: 1;
 }
 
+.theme-btn,
 .logout-btn {
   background: none;
-  border: none;
-  font-size: 2rem;
-  line-height: 1;
-  color: #6c757d;
+  border: 1px solid #ddd;
   cursor: pointer;
-  padding: 0;
-  width: 32px;
-  height: 32px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  padding: 0.5rem 1rem;
   border-radius: 4px;
   transition: all 0.2s;
+  font-size: 0.9rem;
+}
+
+.theme-btn {
+  font-size: 1.2rem;
+  padding: 0.4rem 0.6rem;
 }
 
 .logout-btn:hover {
+  background: #dc3545;
+  color: white;
+  border-color: #dc3545;
+}
+
+.theme-btn:hover {
   background: #f8f9fa;
-  color: #dc3545;
+}
+
+body.dark .theme-btn,
+body.dark .logout-btn {
+  border-color: #555;
+  color: #e0e0e0;
+}
+
+body.dark .theme-btn:hover {
+  background: #3d3d3d;
+}
+
+body.dark .logout-btn:hover {
+  background: #dc3545;
+  border-color: #dc3545;
 }
 
 .messages {

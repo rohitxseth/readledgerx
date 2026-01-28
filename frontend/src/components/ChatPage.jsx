@@ -12,8 +12,16 @@ function ChatPage({ onLogout }) {
   ]);
   const [input, setInput] = useState("");
   const [isLoading, setIsLoading] = useState(false);
+  const [isDark, setIsDark] = useState(
+    localStorage.getItem("theme") === "dark",
+  );
   const inputRef = useRef(null);
   const messagesEndRef = useRef(null);
+
+  useEffect(() => {
+    document.body.className = isDark ? "dark" : "";
+    localStorage.setItem("theme", isDark ? "dark" : "light");
+  }, [isDark]);
 
   useEffect(() => {
     inputRef.current?.focus();
@@ -83,8 +91,15 @@ function ChatPage({ onLogout }) {
           <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path>
         </svg>
         <h1 className="logo-text">Readledger</h1>
-        <button onClick={onLogout} className="logout-btn" title="Logout">
-          ×
+        <button
+          onClick={() => setIsDark(!isDark)}
+          className="theme-btn"
+          title="Toggle theme"
+        >
+          {isDark ? "☀" : "🌙"}
+        </button>
+        <button onClick={onLogout} className="logout-btn">
+          Logout
         </button>
       </div>
       <div className="messages">
