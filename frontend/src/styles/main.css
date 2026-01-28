@@ -99,6 +99,7 @@ body {
   padding: 1rem;
   border-bottom: 1px solid #ddd;
   background: #fff;
+  position: relative;
 }
 
 .book-icon {
@@ -112,6 +113,29 @@ body {
   font-weight: 600;
   color: #212529;
   margin: 0;
+  flex: 1;
+}
+
+.logout-btn {
+  background: none;
+  border: none;
+  font-size: 2rem;
+  line-height: 1;
+  color: #6c757d;
+  cursor: pointer;
+  padding: 0;
+  width: 32px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  transition: all 0.2s;
+}
+
+.logout-btn:hover {
+  background: #f8f9fa;
+  color: #dc3545;
 }
 
 .messages {
