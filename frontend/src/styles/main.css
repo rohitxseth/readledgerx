@@ -169,7 +169,7 @@ body.dark .auth-box button:hover {
 }
 
 body.dark .auth-toggle-btn button {
-  background: #1e1e1e;;
+  background: #1e1e1e;
   color: rgba(255, 255, 255, 0.6);
 }
 
@@ -285,6 +285,31 @@ body.dark .logout-btn:hover {
 
 body.dark .messages {
   background: #121212;
+}
+
+.messages::-webkit-scrollbar {
+  width: 6px;
+}
+
+.messages::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.messages::-webkit-scrollbar-thumb {
+  background: rgba(0, 0, 0, 0.2);
+  border-radius: 3px;
+}
+
+.messages::-webkit-scrollbar-thumb:hover {
+  background: rgba(0, 0, 0, 0.3);
+}
+
+body.dark .messages::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+body.dark .messages::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.3);
 }
 
 .message {
