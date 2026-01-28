@@ -30,8 +30,7 @@ class ConversationParser:
             category = KEYWORD_MAP[normalized]
             return Intent(
                 type=IntentType.CONVERSATION,
-                confidence=0.95,
                 entities={"category": category.value},
             )
 
-        return Intent(type=IntentType.UNKNOWN, confidence=0.0, entities={})
+        return Intent(type=IntentType.UNKNOWN, entities={})

@@ -59,20 +59,19 @@ class LLMIntentParser:
             logger.error(
                 f"OpenAI API error: {e.response.status_code} - {e.response.text}"
             )
-            return Intent(type=IntentType.UNKNOWN, confidence=0.0, entities={})
+            return Intent(type=IntentType.UNKNOWN, entities={})
         except json.JSONDecodeError as e:
             logger.error(f"Failed to parse LLM response as JSON: {e}")
-            return Intent(type=IntentType.UNKNOWN, confidence=0.0, entities={})
+            return Intent(type=IntentType.UNKNOWN, entities={})
         except Exception as e:
             logger.error(f"LLM parsing error: {str(e)}")
-            return Intent(type=IntentType.UNKNOWN, confidence=0.0, entities={})
+            return Intent(type=IntentType.UNKNOWN, entities={})
 
     def _parse_llm_response(self, content: str) -> Intent:
         result = json.loads(content)
         logger.debug(f"[DEBUG-TEMP] Parsed JSON keys: {list(result.keys())}")
 
         intent_type = self._extract_intent_type(result.get("intent", "UNKNOWN"))
-        confidence = max(0.0, min(1.0, float(result.get("confidence", 0.0))))
         entities = result.get("entities", {})
         logger.debug(f"[DEBUG-TEMP] Extracted entities: {list(entities.keys())}")
 
@@ -81,7 +80,7 @@ class LLMIntentParser:
                 entities.get("category") or result.get("conversation_category")
             )
 
-        return Intent(type=intent_type, confidence=confidence, entities=entities)
+        return Intent(type=intent_type, entities=entities)
 
     def _extract_intent_type(self, intent_str: str) -> IntentType:
         try:

@@ -8,7 +8,7 @@ class RuleBasedIntentParser:
 
     async def parse(self, message: str) -> Intent:
         conversation_intent = self.conversation_parser.parse(message)
-        if conversation_intent.confidence > 0.0:
+        if conversation_intent.type != IntentType.UNKNOWN:
             return conversation_intent
 
-        return Intent(type=IntentType.UNKNOWN, confidence=0.0, entities={})
+        return Intent(type=IntentType.UNKNOWN, entities={})

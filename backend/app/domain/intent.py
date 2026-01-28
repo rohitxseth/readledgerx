@@ -28,11 +28,7 @@ class ConversationCategory(str, Enum):
 @dataclass
 class Intent:
     type: IntentType
-    confidence: float
     entities: dict[str, Any]
-
-    def is_confident(self, threshold: float = 0.6) -> bool:
-        return self.confidence >= threshold
 
     @property
     def conversation_category(self) -> Optional[ConversationCategory]:
@@ -51,6 +47,5 @@ class Intent:
     def to_dict(self) -> dict:
         return {
             "type": self.type.value,
-            "confidence": self.confidence,
             "entities": self.entities,
         }
