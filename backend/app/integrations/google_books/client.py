@@ -10,7 +10,7 @@ class GoogleBooksClient:
             async with httpx.AsyncClient(timeout=5.0) as client:
                 response = await client.get(
                     self.BASE_URL,
-                    params={"q": f"intitle:{title}", "maxResults": 1},
+                    params={"q": f"intitle:{title}", "maxResults": 5},
                 )
                 response.raise_for_status()
                 data = response.json()
