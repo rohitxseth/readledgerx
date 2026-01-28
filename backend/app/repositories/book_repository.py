@@ -20,3 +20,35 @@ class BookRepository:
         result = await self.conn.execute(stmt)
         row = result.first()
         return Book.from_db(dict(row._mapping)) if row else None
+
+    async def create(self, book: Book) -> Book:
+        """Insert a new book into the database."""
+
+        published_year = None
+        if book.published_date:
+            try:
+                year_str = book.published_date.split("-")[0]
+                published_year = int(year_str)
+            except (ValueError, IndexError):
+                pass
+
+        stmt = (
+            insert(books)
+            .values(
+                id=book.id,
+                google_volume_id=book.google_books_id,
+                title=book.title,
+                subtitle=book.subtitle,
+                authors=book.authors,
+                published_year=published_year,
+                description=book.description,
+                page_count=book.page_count,
+                categories=book.categories,
+                thumbnail_url=book.thumbnail_url,
+                language=book.language,
+            )
+            .returning(books)
+        )
+        result = await self.conn.execute(stmt)
+        row = result.first()
+        return Book.from_db(dict(row._mapping))

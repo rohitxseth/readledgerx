@@ -14,11 +14,21 @@ class GoogleBooksClient:
                 )
                 response.raise_for_status()
                 data = response.json()
+                print(data)
 
                 if data.get("totalItems", 0) == 0:
                     return None
 
-                item = data["items"][0]
+                english_books = [
+                    item
+                    for item in data.get("items", [])
+                    if item.get("volumeInfo", {}).get("language") == "en"
+                ]
+
+                if not english_books:
+                    return None
+
+                item = english_books[0]
                 return Book.from_google_books(item)
 
         except Exception:

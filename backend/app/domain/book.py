@@ -13,6 +13,9 @@ class Book:
     description: str | None = None
     thumbnail_url: str | None = None
     google_books_id: str | None = None
+    subtitle: str | None = None
+    categories: list[str] | None = None
+    language: str | None = None
     created_at: datetime | None = None
 
     @classmethod
@@ -20,6 +23,10 @@ class Book:
         authors = row.get("authors", [])
         if isinstance(authors, str):
             authors = [authors]
+
+        categories = row.get("categories", [])
+        if isinstance(categories, str):
+            categories = [categories]
 
         return cls(
             id=row["id"],
@@ -30,6 +37,9 @@ class Book:
             description=row.get("description"),
             thumbnail_url=row.get("thumbnail_url"),
             google_books_id=row.get("google_books_id") or row.get("google_volume_id"),
+            subtitle=row.get("subtitle"),
+            categories=categories or [],
+            language=row.get("language"),
             created_at=row.get("created_at"),
         )
 
@@ -46,6 +56,9 @@ class Book:
             description=volume_info.get("description"),
             thumbnail_url=volume_info.get("imageLinks", {}).get("thumbnail"),
             google_books_id=data.get("id"),
+            subtitle=volume_info.get("subtitle"),
+            categories=volume_info.get("categories", []),
+            language=volume_info.get("language"),
         )
 
     def to_dict(self) -> dict:
@@ -58,4 +71,7 @@ class Book:
             "description": self.description,
             "thumbnail_url": self.thumbnail_url,
             "google_books_id": self.google_books_id,
+            "subtitle": self.subtitle,
+            "categories": self.categories,
+            "language": self.language,
         }
