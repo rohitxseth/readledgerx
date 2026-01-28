@@ -502,3 +502,44 @@ body.dark .progress-fill {
   font-size: 0.8125rem;
   color: rgba(0, 0, 0, 0.38);
 }
+
+.sample-questions {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  width: 90%;
+  max-width: 600px;
+  pointer-events: none;
+}
+
+.sample-questions-header {
+  text-align: center;
+  font-size: 0.875rem;
+  color: rgba(0, 0, 0, 0.35);
+  margin-bottom: 0.5rem;
+  font-weight: 400;
+  letter-spacing: 0.5px;
+}
+
+body.dark .sample-questions-header {
+  color: rgba(255, 255, 255, 0.35);
+}
+
+.sample-question {
+  padding: 1rem 1.5rem;
+  background: rgba(0, 0, 0, 0.04);
+  color: rgba(0, 0, 0, 0.5);
+  border-radius: 8px;
+  text-align: center;
+  font-size: 0.95rem;
+  font-style: italic;
+}
+
+body.dark .sample-question {
+  background: rgba(255, 255, 255, 0.04);
+  color: rgba(255, 255, 255, 0.5);
+}

@@ -103,6 +103,21 @@ function ChatPage({ onLogout }) {
         </button>
       </div>
       <div className="messages">
+        {messages.length === 1 && messages[0].role === "assistant" && (
+          <div className="sample-questions">
+            <div className="sample-questions-header">try asking...</div>
+            <div className="sample-question">
+              "I just finished reading 50 pages of The Great Gatsby"
+            </div>
+            <div className="sample-question">
+              "Add 1984 by George Orwell to my reading list"
+            </div>
+            <div className="sample-question">"Show me my reading progress"</div>
+            <div className="sample-question">
+              "What books am I currently reading?"
+            </div>
+          </div>
+        )}
         {messages.map((msg, idx) => (
           <div key={idx} className={`message ${msg.role}`}>
             <div className="message-content">{msg.content}</div>
