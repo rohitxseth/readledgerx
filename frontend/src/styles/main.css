@@ -252,27 +252,6 @@ body.dark .messages {
   background: #121212;
 }
 
-.messages::-webkit-scrollbar {
-  width: 6px;
-}
-
-.messages::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.messages::-webkit-scrollbar-thumb {
-  background: transparent;
-  border-radius: 3px;
-}
-
-.messages:hover::-webkit-scrollbar-thumb {
-  background: #ddd;
-}
-
-.messages::-webkit-scrollbar-thumb:hover {
-  background: #bbb;
-}
-
 .message {
   display: flex;
   flex-direction: column;
