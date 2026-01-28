@@ -145,16 +145,38 @@ body.dark .auth-box button:hover {
   color: #666;
 }
 
-.auth-toggle button {
-  background: none;
-  color: rgba(0, 0, 0, 0.6);
-  padding: 0;
-  text-decoration: underline;
-  cursor: pointer;
+.auth-toggle-btn {
+  text-align: center;
+  margin-top: 0.25rem;
 }
 
-body.dark .auth-toggle button {
+.auth-toggle-btn button {
+  background: none;
+  border: none;
+  color: rgba(0, 0, 0, 0.6);
+  padding: 6px 12px;
+  text-decoration: underline;
+  cursor: pointer;
+  font-size: 0.9rem;
+  border-radius: 4px;
+  transition: all 0.2s;
+}
+
+.auth-toggle-btn button:hover {
+  background: rgba(0, 0, 0, 0.1);
+  color: rgba(0, 0, 0, 1);
+  text-decoration: none;
+}
+
+body.dark .auth-toggle-btn button {
+  background: #1e1e1e;;
   color: rgba(255, 255, 255, 0.6);
+}
+
+body.dark .auth-toggle-btn button:hover {
+  background: rgba(255, 255, 255, 0.15);
+  color: rgba(255, 255, 255, 1);
+  text-decoration: none;
 }
 
 .error {

@@ -63,11 +63,15 @@ function App() {
           <button type="submit">{isLogin ? "Login" : "Register"}</button>
         </form>
         {error && <div className="error">{error}</div>}
-        <div className="auth-toggle">
-          {isLogin ? "Don't have an account? " : "Already have an account? "}
-          <button onClick={() => setIsLogin(!isLogin)}>
+        <div>
+          <div className="auth-toggle">
+            {isLogin ? "Don't have an account? " : "Already have an account? "}
+          </div>
+          <div className="auth-toggle-btn">
+            <button onClick={() => setIsLogin(!isLogin)}>
             {isLogin ? "Register" : "Login"}
-          </button>
+            </button>
+          </div>
         </div>
       </div>
     </div>
