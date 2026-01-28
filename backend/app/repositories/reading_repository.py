@@ -47,6 +47,7 @@ class ReadingRepository:
                 books.c.title,
                 books.c.authors,
                 books.c.page_count.label("total_pages"),
+                books.c.thumbnail_url,
                 func.sum(reading_sessions.c.pages).label("pages_read"),
                 func.max(reading_sessions.c.read_on).label("last_read_date"),
             )
@@ -55,7 +56,13 @@ class ReadingRepository:
             )
             .where(reading_sessions.c.user_id == user_id)
             .where(reading_sessions.c.book_id == book_id)
-            .group_by(books.c.id, books.c.title, books.c.authors, books.c.page_count)
+            .group_by(
+                books.c.id,
+                books.c.title,
+                books.c.authors,
+                books.c.page_count,
+                books.c.thumbnail_url,
+            )
         )
 
         result = await self.conn.execute(stmt)
@@ -78,6 +85,7 @@ class ReadingRepository:
                 books.c.title,
                 books.c.authors,
                 books.c.page_count.label("total_pages"),
+                books.c.thumbnail_url,
                 func.sum(reading_sessions.c.pages).label("pages_read"),
                 func.max(reading_sessions.c.read_on).label("last_read_date"),
             )
@@ -85,7 +93,13 @@ class ReadingRepository:
                 reading_sessions.join(books, reading_sessions.c.book_id == books.c.id)
             )
             .where(reading_sessions.c.user_id == user_id)
-            .group_by(books.c.id, books.c.title, books.c.authors, books.c.page_count)
+            .group_by(
+                books.c.id,
+                books.c.title,
+                books.c.authors,
+                books.c.page_count,
+                books.c.thumbnail_url,
+            )
             .order_by(desc("last_read_date"))
         )
 

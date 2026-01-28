@@ -106,8 +106,15 @@ function ChatPage({ onLogout }) {
         {messages.map((msg, idx) => (
           <div key={idx} className={`message ${msg.role}`}>
             <div className="message-content">{msg.content}</div>
-            {msg.ui && msg.ui.type === "book_progress" && (
+            {msg.ui && msg.ui.type === "book_progress" && msg.ui.data && (
               <BookProgressCard data={msg.ui.data} />
+            )}
+            {msg.ui && msg.ui.type === "reading_list" && msg.ui.data && (
+              <div className="reading-list">
+                {msg.ui.data.map((book, bookIdx) => (
+                  <BookProgressCard key={bookIdx} data={book} />
+                ))}
+              </div>
             )}
           </div>
         ))}

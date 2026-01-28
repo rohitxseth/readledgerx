@@ -43,6 +43,7 @@ class BookProgress:
     pages_read: int
     progress_percentage: float
     last_read_date: datetime
+    thumbnail_url: str | None = None
 
     @classmethod
     def from_db(cls, row: dict) -> "BookProgress":
@@ -58,6 +59,7 @@ class BookProgress:
             pages_read=row["pages_read"],
             progress_percentage=row["progress_percentage"],
             last_read_date=row["last_read_date"],
+            thumbnail_url=row.get("thumbnail_url"),
         )
 
     def to_dict(self) -> dict:
@@ -69,4 +71,5 @@ class BookProgress:
             "pages_read": self.pages_read,
             "progress_percentage": self.progress_percentage,
             "last_read_date": self.last_read_date,
+            "thumbnail_url": self.thumbnail_url,
         }
