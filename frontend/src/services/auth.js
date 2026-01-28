@@ -8,7 +8,15 @@ async function authFetch(endpoint, email, password) {
   });
 
   if (!response.ok) {
-    throw new Error("Authentication failed");
+    try {
+      const errorData = await response.json();
+      throw new Error(errorData.detail || "Authentication failed");
+    } catch (e) {
+      if (e instanceof Error && e.message !== "Authentication failed") {
+        throw e;
+      }
+      throw new Error("Authentication failed");
+    }
   }
 
   const data = await response.json();
