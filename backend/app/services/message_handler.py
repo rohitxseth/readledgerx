@@ -302,11 +302,11 @@ class MessageHandler:
 
         if intent.entities.get("error") == "LLM parser not available":
             return {
-                "message": "I can understand simple commands like 'hi', 'help', 'bye', etc. For complex queries, please configure the OpenAI API key.",
+                "message": "I can understand simple commands like 'hi', 'help', 'bye', etc. For complex queries, please configure the LLM.",
                 "ui_component": None,
             }
 
         return {
-            "message": "I'm not sure what you're asking. Try: 'I read 50 pages of Harry Potter' or 'Show my progress'",
+            "message": "I'm not sure what you're asking. Could you please rephrase? or type 'help' for assistance.",
             "ui_component": None,
         }
