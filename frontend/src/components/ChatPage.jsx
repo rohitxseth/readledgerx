@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from "react";
 import { sendMessage } from "../services/api";
-import { getToken, logout } from "../services/auth";
+import { getToken } from "../services/auth";
 import BookProgressCard from "./BookProgressCard";
 
 function ChatPage({ onLogout }) {
@@ -51,7 +51,6 @@ function ChatPage({ onLogout }) {
       ]);
     } catch (err) {
       if (err instanceof Error && err.message === "Unauthorized") {
-        logout();
         onLogout();
       } else {
         setMessages((prev) => [
@@ -66,11 +65,6 @@ function ChatPage({ onLogout }) {
       setIsLoading(false);
     }
   }
-
-  const handleLogout = () => {
-    logout();
-    onLogout();
-  };
 
   return (
     <div className="chat-container">
@@ -89,7 +83,7 @@ function ChatPage({ onLogout }) {
           <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path>
         </svg>
         <h1 className="logo-text">Readledger</h1>
-        <button onClick={handleLogout} className="logout-btn" title="Logout">
+        <button onClick={onLogout} className="logout-btn" title="Logout">
           ×
         </button>
       </div>
