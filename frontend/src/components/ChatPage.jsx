@@ -107,10 +107,10 @@ function ChatPage({ onLogout }) {
           <div className="sample-questions">
             <div className="sample-questions-header">try asking...</div>
             <div className="sample-question">
-              "I just finished reading 50 pages of The Great Gatsby"
+              "I just finished reading 50 pages of The Fountainhead"
             </div>
             <div className="sample-question">
-              "Add 1984 by George Orwell to my reading list"
+              "Add System Design by Alex Xu to my reading list"
             </div>
             <div className="sample-question">"Show me my reading progress"</div>
             <div className="sample-question">
