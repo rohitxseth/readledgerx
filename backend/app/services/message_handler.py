@@ -22,6 +22,7 @@ class MessageHandler:
 
         handlers = {
             IntentType.CONVERSATION: self._handle_conversation,
+            IntentType.START_TRACKING: self._handle_start_tracking,
             IntentType.ADD_READING: self._handle_add_reading,
             IntentType.SHOW_BOOK_PROGRESS: self._handle_show_progress,
         }
@@ -39,6 +40,56 @@ class MessageHandler:
         logger.info(f"Conversation category: {category.value if category else 'other'}")
         response = self.conversation_selector.select_response(intent)
         return {"message": response, "ui_component": None}
+
+    async def _handle_start_tracking(self, intent: Intent, user: User) -> dict:
+        book_title = intent.entities.get("book_title")
+        logger.debug(f"[DEBUG-TEMP] Start tracking - title={book_title}")
+
+        if not book_title:
+            logger.warning("Missing book title in START_TRACKING intent")
+            return {
+                "message": "Which book would you like to start tracking? Try: 'Track Atomic Habits'",
+                "ui_component": None,
+            }
+
+        logger.info(f"Starting to track book: '{book_title}'")
+        book = await self.book_service.resolve_book(book_title)
+        if not book:
+            logger.warning(f"Book not found: '{book_title}'")
+            return {
+                "message": f"I couldn't find a book matching '{book_title}'. Please try a different title.",
+                "ui_component": None,
+            }
+
+        # Check if user already has progress on this book
+        existing_progress = await self.reading_service.get_book_progress(
+            user.id, book.id
+        )
+
+        if existing_progress:
+            logger.info(f"User already tracking '{book.title}'")
+            return {
+                "message": f"You're already tracking '{book.title}'! You've read {existing_progress.pages_read} of {existing_progress.total_pages} pages ({existing_progress.progress_percentage}%).",
+                "ui_component": {
+                    "type": "book_progress",
+                    "data": existing_progress.to_dict(),
+                },
+            }
+
+        # Add initial reading session with 0 pages to start tracking
+        await self.reading_service.add_reading_session(user.id, book.id, 0, None)
+        logger.info(f"Started tracking '{book.title}' successfully")
+
+        # Get the progress to show
+        progress = await self.reading_service.get_book_progress(user.id, book.id)
+
+        return {
+            "message": f"Great! I've added '{book.title}' to your reading list. Start logging your pages whenever you're ready!",
+            "ui_component": {
+                "type": "book_progress",
+                "data": progress.to_dict() if progress else None,
+            },
+        }
 
     async def _handle_add_reading(self, intent: Intent, user: User) -> dict:
         book_title = intent.entities.get("book_title")

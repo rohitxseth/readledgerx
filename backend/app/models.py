@@ -107,7 +107,7 @@ reading_sessions = Table(
         nullable=False,
         server_default=text("NOW()"),
     ),
-    CheckConstraint("pages > 0", name="chk_pages_positive"),
+    CheckConstraint("pages >= 0", name="chk_pages_positive"),
 )
 
 Index("idx_reading_sessions_user_id", reading_sessions.c.user_id)

@@ -4,6 +4,7 @@ from typing import Any, Optional
 
 
 class IntentType(str, Enum):
+    START_TRACKING = "START_TRACKING"
     ADD_READING = "ADD_READING"
     SHOW_BOOK_PROGRESS = "SHOW_BOOK_PROGRESS"
     CONVERSATION = "CONVERSATION"

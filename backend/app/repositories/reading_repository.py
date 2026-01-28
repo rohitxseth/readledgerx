@@ -17,6 +17,9 @@ class ReadingRepository:
         pages_read: int,
         session_date: datetime | None = None,
     ) -> ReadingSession:
+        if pages_read < 0:
+            raise ValueError("Pages read cannot be negative")
+
         if session_date is None:
             session_date = datetime.utcnow()
 
