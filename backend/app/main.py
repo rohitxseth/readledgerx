@@ -7,7 +7,7 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-setup_logging(level=logging.INFO)
+setup_logging(level=logging.DEBUG)
 
 logger = logging.getLogger(__name__)
 
