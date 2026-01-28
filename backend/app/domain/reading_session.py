@@ -18,8 +18,8 @@ class ReadingSession:
             id=row["id"],
             user_id=row["user_id"],
             book_id=row["book_id"],
-            pages_read=row["pages_read"] or row.get("pages", 0),
-            session_date=row["session_date"] or row.get("read_on"),
+            pages_read=row.get("pages_read") or row.get("pages", 0),
+            session_date=row.get("session_date") or row.get("read_on"),
             created_at=row["created_at"],
         )
 
