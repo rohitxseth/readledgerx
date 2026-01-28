@@ -96,7 +96,7 @@ function ChatPage({ onLogout }) {
           className="theme-btn"
           title="Toggle theme"
         >
-          {isDark ? "☀" : "🌙"}
+          {isDark ? "Light" : "Dark"}
         </button>
         <button onClick={onLogout} className="logout-btn">
           Logout
