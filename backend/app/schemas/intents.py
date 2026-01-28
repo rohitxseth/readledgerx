@@ -8,7 +8,7 @@ class ChatRequest(BaseModel):
 
 class UIComponent(BaseModel):
     type: str
-    data: Dict[str, Any] | None = None
+    data: Dict[str, Any] | list | None = None
 
 
 class ChatResponse(BaseModel):
