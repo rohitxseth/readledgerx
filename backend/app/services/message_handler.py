@@ -23,7 +23,7 @@ class MessageHandler:
         handlers = {
             IntentType.CONVERSATION: self._handle_conversation,
             IntentType.START_TRACKING: self._handle_start_tracking,
-            IntentType.ADD_READING: self._handle_add_reading,
+            IntentType.MODIFY_PROGRESS: self._handle_modify_progress,
             IntentType.SHOW_BOOK_PROGRESS: self._handle_show_progress,
         }
 
@@ -91,22 +91,24 @@ class MessageHandler:
             },
         }
 
-    async def _handle_add_reading(self, intent: Intent, user: User) -> dict:
+    async def _handle_modify_progress(self, intent: Intent, user: User) -> dict:
         book_title = intent.entities.get("book_title")
+        action = intent.entities.get("action", "add")  # add, set, reduce, remove
         pages = intent.entities.get("pages")
+        percentage = intent.entities.get("percentage")
         date_str = intent.entities.get("date")
         logger.debug(
-            f"[DEBUG-TEMP] Extracted - title={book_title}, pages={pages}, date={date_str}"
+            f"[DEBUG-TEMP] Extracted - title={book_title}, action={action}, pages={pages}, percentage={percentage}, date={date_str}"
         )
 
-        if not book_title or not pages:
-            logger.warning("Missing book title or pages in intent entities")
+        if not book_title:
+            logger.warning("Missing book title in intent entities")
             return {
-                "message": "I couldn't understand which book and how many pages. Try: 'I read 50 pages of Harry Potter'",
+                "message": "I couldn't understand which book. Try: 'I read 50 pages of Harry Potter' or 'Remove Harry Potter from tracking'",
                 "ui_component": None,
             }
 
-        logger.info(f"Adding reading: {pages} pages of '{book_title}'")
+        logger.info(f"Modifying progress: action={action}, book='{book_title}'")
         book = await self.book_service.resolve_book(book_title)
         if not book:
             logger.warning(f"Book not found: '{book_title}'")
@@ -115,16 +117,77 @@ class MessageHandler:
                 "ui_component": None,
             }
 
-        session_date = self._parse_date(date_str) if date_str else None
-        await self.reading_service.add_reading_session(
-            user.id, book.id, pages, session_date
-        )
-        logger.info(f"Reading logged successfully: {pages} pages of '{book.title}'")
+        # Handle remove action
+        if action == "remove":
+            await self.reading_service.remove_book_tracking(user.id, book.id)
+            logger.info(f"Removed tracking for '{book.title}'")
+            return {
+                "message": f"I've removed '{book.title}' from your tracking list.",
+                "ui_component": None,
+            }
 
+        # Validate pages or percentage is provided for other actions
+        if not pages and not percentage:
+            logger.warning("Missing pages or percentage in intent entities")
+            return {
+                "message": "I couldn't understand the amount. Try: 'I read 50 pages' or 'I'm at 25%'",
+                "ui_component": None,
+            }
+
+        # Calculate pages from percentage if needed
+        if percentage is not None and not pages:
+            total_pages = book.page_count or 0
+            if total_pages == 0:
+                return {
+                    "message": f"I don't have the total page count for '{book.title}', so I can't calculate percentage. Please use page numbers instead.",
+                    "ui_component": None,
+                }
+            pages = int((percentage / 100) * total_pages)
+            logger.info(
+                f"Converted {percentage}% to {pages} pages (total: {total_pages})"
+            )
+
+        session_date = self._parse_date(date_str) if date_str else None
+
+        # Handle different actions
+        try:
+            if action == "add":
+                await self.reading_service.add_reading_session(
+                    user.id, book.id, pages, session_date
+                )
+                message = f"Great! Logged {pages} pages of '{book.title}'."
+            elif action == "reduce":
+                result = await self.reading_service.reduce_reading_progress(
+                    user.id, book.id, pages, session_date
+                )
+                pages_reduced = result.get("pages_reduced", pages)
+                message = f"Updated! Reduced progress by {pages_reduced} pages for '{book.title}'."
+            elif action == "set":
+                await self.reading_service.set_reading_progress(
+                    user.id, book.id, pages, session_date
+                )
+                message = (
+                    f"Updated! Set your progress to {pages} pages for '{book.title}'."
+                )
+            else:
+                return {
+                    "message": f"I don't understand the action '{action}'. Try: 'I read 50 pages' or 'Remove this book'",
+                    "ui_component": None,
+                }
+        except ValueError as e:
+            logger.warning(f"Error modifying progress: {e}")
+            return {
+                "message": f"I couldn't update your progress: {str(e)}",
+                "ui_component": None,
+            }
+
+        logger.info(
+            f"Progress modified successfully: {action} {pages} pages of '{book.title}'"
+        )
         progress = await self.reading_service.get_book_progress(user.id, book.id)
 
         return {
-            "message": f"Great! Logged {pages} pages of '{book.title}'.",
+            "message": message,
             "ui_component": {
                 "type": "book_progress",
                 "data": progress.to_dict() if progress else None,
