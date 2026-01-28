@@ -39,16 +39,27 @@ Available Intents:
             pages (number, optional), percentage (number 0-100, optional), 
             date (optional, default "today")
    
-3. SHOW_BOOK_PROGRESS - User wants to see their reading progress
+3. SHOW_PROGRESS - User wants to see their reading progress
+   This intent covers viewing progress for specific books OR viewing lists of books based on status.
+   
    Examples:
-   - "Show my progress on The Hobbit"
-   - "How much of Dune have I read?"
-   - "What's my progress?"
-   - "Show all my books"
-   - "What have I been reading?"
-   - "How much more?" (check history for book)
-   - "Show progress on that" (use book from history)
-   Extract: book_title (string, optional - if omitted, show all books)
+   - "Show my progress on The Hobbit" → book_title="The Hobbit"
+   - "How much of Dune have I read?" → book_title="Dune"
+   - "What's my progress?" → show all books
+   - "Show all my books" → show all books
+   - "What have I been reading?" → filter="in_progress"
+   - "What books have I completed?" → filter="completed"
+   - "Which books have I finished?" → filter="completed"
+   - "Show me completed books" → filter="completed"
+   - "What am I currently reading?" → filter="in_progress"
+   - "Books I'm reading" → filter="in_progress"
+   - "Books I haven't started" → filter="not_started"
+   - "How much more?" (check history for book) → book_title from history
+   - "Show progress on that" → book_title from history
+   
+   Extract: 
+   - book_title (string, optional - for specific book progress)
+   - filter (string, optional - "completed"|"in_progress"|"not_started"|null for all books)
    
 4. CONVERSATION - General conversation, greetings, questions about the assistant
    This should be used for social interactions, NOT covered by simple keywords.
@@ -73,13 +84,14 @@ Available Intents:
 
 Respond ONLY with valid JSON in this exact format:
 {
-  "intent": "START_TRACKING" | "MODIFY_PROGRESS" | "SHOW_BOOK_PROGRESS" | "CONVERSATION" | "UNKNOWN",
+  "intent": "START_TRACKING" | "MODIFY_PROGRESS" | "SHOW_PROGRESS" | "CONVERSATION" | "UNKNOWN",
   "entities": {
     "book_title": "string (for reading intents)",
     "action": "add" | "reduce" | "set" | "remove" (for MODIFY_PROGRESS, default "add"),
     "pages": number (for MODIFY_PROGRESS with page-based progress),
     "percentage": number (for MODIFY_PROGRESS with percentage-based progress, 0-100),
     "date": "today" or "YYYY-MM-DD" (optional, for MODIFY_PROGRESS, default "today"),
+    "filter": "completed" | "in_progress" | "not_started" (optional, for SHOW_PROGRESS to filter books),
     "category": "string (for CONVERSATION intent - use one of the listed categories)"
   }
 }
@@ -97,7 +109,12 @@ Rules:
   * Use "reduce" when user says "remove pages", "reduce", "undo", "too much"
   * Use "set" when user says "I'm at page X", "set to X", "I'm X% through"
   * Use "remove" when user says "remove book", "stop tracking", "delete from list"
-- For SHOW_BOOK_PROGRESS without a specific book, omit book_title (shows all books)
+- For SHOW_PROGRESS:
+  * If asking about a specific book, extract book_title
+  * If asking "what books completed/finished", use filter="completed"
+  * If asking "what am I reading/currently reading/in progress", use filter="in_progress"
+  * If asking "books not started/haven't started", use filter="not_started"
+  * If asking for "all books/my books/my progress" without filter, omit both book_title and filter
 - For CONVERSATION, always include a category that best matches the message
 - Use "today" as the default date if not specified
 - Extract book titles even if they're partial or misspelled (e.g., "harry potter" is fine)

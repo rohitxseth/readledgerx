@@ -24,7 +24,7 @@ class MessageHandler:
             IntentType.CONVERSATION: self._handle_conversation,
             IntentType.START_TRACKING: self._handle_start_tracking,
             IntentType.MODIFY_PROGRESS: self._handle_modify_progress,
-            IntentType.SHOW_BOOK_PROGRESS: self._handle_show_progress,
+            IntentType.SHOW_PROGRESS: self._handle_show_progress,
         }
 
         handler = handlers.get(intent.type)
@@ -215,14 +215,17 @@ class MessageHandler:
 
     async def _handle_show_progress(self, intent: Intent, user: User) -> dict:
         book_title = intent.entities.get("book_title")
+        filter_type = intent.entities.get("filter")  # "completed", "in_progress", "all"
 
         if not book_title:
-            return await self._handle_show_all_progress(user)
+            return await self._handle_show_all_progress(user, filter_type)
 
         return await self._handle_show_book_progress(book_title, user)
 
-    async def _handle_show_all_progress(self, user: User) -> dict:
-        logger.info("Fetching all reading progress")
+    async def _handle_show_all_progress(
+        self, user: User, filter_type: str = None
+    ) -> dict:
+        logger.info(f"Fetching reading progress with filter: {filter_type}")
         all_progress = await self.reading_service.get_all_progress(user.id)
 
         if not all_progress:
@@ -232,12 +235,38 @@ class MessageHandler:
                 "ui_component": None,
             }
 
-        logger.info(f"Retrieved progress for {len(all_progress)} books")
+        # Apply filter
+        if filter_type == "completed":
+            filtered = [p for p in all_progress if p.progress_percentage >= 100]
+            message_prefix = "Here are the books you've completed:"
+            empty_message = "You haven't completed any books yet. Keep reading!"
+        elif filter_type == "in_progress":
+            filtered = [p for p in all_progress if 0 < p.progress_percentage < 100]
+            message_prefix = "Here are the books you're currently reading:"
+            empty_message = "You don't have any books in progress."
+        elif filter_type == "not_started":
+            filtered = [p for p in all_progress if p.progress_percentage == 0]
+            message_prefix = "Here are the books you've tracked but not started:"
+            empty_message = "All your tracked books have some progress!"
+        else:
+            filtered = all_progress
+            message_prefix = "Here's your reading progress:"
+            empty_message = None
+
+        if not filtered and empty_message:
+            return {
+                "message": empty_message,
+                "ui_component": None,
+            }
+
+        logger.info(
+            f"Retrieved progress for {len(filtered)} books (filter: {filter_type})"
+        )
         return {
-            "message": "Here's your reading progress:",
+            "message": message_prefix,
             "ui_component": {
                 "type": "reading_list",
-                "data": [p.to_dict() for p in all_progress],
+                "data": [p.to_dict() for p in filtered],
             },
         }
 
