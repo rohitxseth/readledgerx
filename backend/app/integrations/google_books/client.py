@@ -4,6 +4,13 @@ from app.domain import Book
 
 class GoogleBooksClient:
     BASE_URL = "https://www.googleapis.com/books/v1/volumes"
+    DEFAULT_PAGE_COUNT = 500
+
+    def _is_valid_book(self, item: dict) -> bool:
+        """Check if a book has valid required fields."""
+        volume_info = item.get("volumeInfo", {})
+        page_count = volume_info.get("pageCount", 0)
+        return page_count > 0
 
     async def search_by_title(self, title: str) -> Book | None:
         try:
@@ -14,7 +21,6 @@ class GoogleBooksClient:
                 )
                 response.raise_for_status()
                 data = response.json()
-                print(data)
 
                 if data.get("totalItems", 0) == 0:
                     return None
@@ -28,8 +34,14 @@ class GoogleBooksClient:
                 if not english_books:
                     return None
 
-                item = english_books[0]
-                return Book.from_google_books(item)
+                for item in english_books:
+                    if self._is_valid_book(item):
+                        return Book.from_google_books(item)
+
+                first_book = Book.from_google_books(english_books[0])
+                if first_book.page_count <= 0:
+                    first_book.page_count = self.DEFAULT_PAGE_COUNT
+                return first_book
 
         except Exception:
             return None
