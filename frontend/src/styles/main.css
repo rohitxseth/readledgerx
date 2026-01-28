@@ -147,6 +147,28 @@ body {
   gap: 1rem;
 }
 
+.messages::-webkit-scrollbar {
+  width: 6px;
+}
+
+.messages::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.messages::-webkit-scrollbar-thumb {
+  background: #ddd;
+  border-radius: 3px;
+}
+
+.messages::-webkit-scrollbar-thumb:hover {
+  background: #bbb;
+}
+
+.messages {
+  scrollbar-width: thin;
+  scrollbar-color: #ddd transparent;
+}
+
 .message {
   display: flex;
   flex-direction: column;
