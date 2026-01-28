@@ -1,4 +1,14 @@
 function BookProgressCard({ data }) {
+  const getDateLabel = () => {
+    if (data.progress_percentage === 0) {
+      return "Started tracking";
+    } else if (data.progress_percentage === 100) {
+      return "Completed";
+    } else {
+      return "Last read";
+    }
+  };
+
   return (
     <div className="book-progress-card">
       <div className="book-card-content">
@@ -23,7 +33,8 @@ function BookProgressCard({ data }) {
             {data.progress_percentage}%)
           </div>
           <div className="last-read">
-            Last read: {new Date(data.last_read_date).toLocaleDateString()}
+            {getDateLabel()}:{" "}
+            {new Date(data.last_read_date).toLocaleDateString()}
           </div>
         </div>
       </div>
