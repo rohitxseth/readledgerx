@@ -103,21 +103,6 @@ function ChatPage({ onLogout }) {
         </button>
       </div>
       <div className="messages">
-        {messages.length === 1 && messages[0].role === "assistant" && (
-          <div className="sample-questions">
-            <div className="sample-questions-header">try asking...</div>
-            <div className="sample-question">
-              "I just finished reading 50 pages of The Fountainhead"
-            </div>
-            <div className="sample-question">
-              "Add System Design by Alex Xu to my reading list"
-            </div>
-            <div className="sample-question">"Show me my reading progress"</div>
-            <div className="sample-question">
-              "What books am I currently reading?"
-            </div>
-          </div>
-        )}
         {messages.map((msg, idx) => (
           <div key={idx} className={`message ${msg.role}`}>
             <div className="message-content">{msg.content}</div>
@@ -133,6 +118,21 @@ function ChatPage({ onLogout }) {
             )}
           </div>
         ))}
+        {messages.length === 1 && messages[0].role === "assistant" && (
+          <div className="sample-questions">
+            <div className="sample-questions-header">try asking...</div>
+            <div className="sample-question">
+              "I just finished reading 50 pages of The Fountainhead"
+            </div>
+            <div className="sample-question">
+              "Add System Design by Alex Xu to my reading list"
+            </div>
+            <div className="sample-question">"Show me my reading progress"</div>
+            <div className="sample-question">
+              "What books am I currently reading?"
+            </div>
+          </div>
+        )}
         {isLoading && (
           <div className="message assistant">
             <div className="message-content">...</div>
