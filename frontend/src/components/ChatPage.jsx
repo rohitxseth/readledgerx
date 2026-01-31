@@ -120,7 +120,7 @@ function ChatPage({ onLogout }) {
         ))}
         {messages.length === 1 && messages[0].role === "assistant" && (
           <div className="sample-questions">
-            <div className="sample-questions-header">try asking...</div>
+            <div className="sample-questions-header">Sample requests include...</div>
             <div className="sample-question">
               "I just finished reading 50 pages of The Fountainhead"
             </div>
