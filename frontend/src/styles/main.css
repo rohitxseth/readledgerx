@@ -250,7 +250,7 @@ body {
 }
 
 .message.assistant .message-content {
-  background: var(--bg-tertiary);
+  background: var(--bg-secondary);
   color: var(--text-primary);
   border: 1px solid var(--border-color);
 }
@@ -309,7 +309,7 @@ body {
 }
 
 .book-progress-card {
-  background: var(--bg-tertiary);
+  background: var(--bg-secondary);
   border: 1px solid var(--border-color);
   border-radius: 8px;
   padding: 1rem;
