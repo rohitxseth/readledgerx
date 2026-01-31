@@ -215,7 +215,7 @@ class MessageHandler:
 
     async def _handle_show_progress(self, intent: Intent, user: User) -> dict:
         book_title = intent.entities.get("book_title")
-        filter_type = intent.entities.get("filter")  # "completed", "in_progress", "all"
+        filter_type = intent.entities.get("filter")
 
         if not book_title:
             return await self._handle_show_all_progress(user, filter_type)
