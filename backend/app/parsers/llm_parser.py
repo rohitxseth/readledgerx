@@ -36,7 +36,7 @@ class LLMIntentParser:
                 )
 
             messages.append({"role": "user", "content": message})
-            logger.debug(f"[DEBUG-TEMP] Calling LLM API with {len(messages)} messages")
+
 
             async with httpx.AsyncClient(timeout=self.config.timeout) as client:
                 response = await client.post(
@@ -69,11 +69,11 @@ class LLMIntentParser:
 
     def _parse_llm_response(self, content: str) -> Intent:
         result = json.loads(content)
-        logger.debug(f"[DEBUG-TEMP] Parsed JSON keys: {list(result.keys())}")
+
 
         intent_type = self._extract_intent_type(result.get("intent", "UNKNOWN"))
         entities = result.get("entities", {})
-        logger.debug(f"[DEBUG-TEMP] Extracted entities: {list(entities.keys())}")
+
 
         if intent_type == IntentType.CONVERSATION:
             entities["category"] = self._extract_conversation_category(

@@ -21,9 +21,7 @@ async def process_message(
     current_user: User = Depends(get_current_user),
     conn: AsyncConnection = Depends(get_db_connection),
 ):
-    logger.debug(
-        f"[DEBUG-TEMP] Request entry - user_id={current_user.id}, message_len={len(request.message)}"
-    )
+
     logger.info(f"Message received from user {current_user.email}: '{request.message}'")
 
     user_repo = UserRepository(conn)

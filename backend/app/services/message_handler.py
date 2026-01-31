@@ -18,7 +18,7 @@ class MessageHandler:
 
     async def handle(self, intent: Intent, user: User) -> dict:
         logger.info(f"Handling intent: {intent.type.value}")
-        logger.debug(f"[DEBUG-TEMP] Intent entities: {intent.entities}")
+
 
         handlers = {
             IntentType.CONVERSATION: self._handle_conversation,
@@ -43,7 +43,7 @@ class MessageHandler:
 
     async def _handle_start_tracking(self, intent: Intent, user: User) -> dict:
         book_title = intent.entities.get("book_title")
-        logger.debug(f"[DEBUG-TEMP] Start tracking - title={book_title}")
+
 
         if not book_title:
             logger.warning("Missing book title in START_TRACKING intent")
@@ -97,9 +97,7 @@ class MessageHandler:
         pages = intent.entities.get("pages")
         percentage = intent.entities.get("percentage")
         date_str = intent.entities.get("date")
-        logger.debug(
-            f"[DEBUG-TEMP] Extracted - title={book_title}, action={action}, pages={pages}, percentage={percentage}, date={date_str}"
-        )
+
 
         if not book_title:
             logger.warning("Missing book title in intent entities")

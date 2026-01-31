@@ -16,11 +16,11 @@ class BookService:
         existing_book = await self.repo.get_by_title(title)
         if existing_book:
             logger.info(f"Book found in database: '{existing_book.title}'")
-            logger.debug(f"[DEBUG-TEMP] DB book_id={existing_book.id}")
+
             return existing_book
 
         logger.info(f"Book not in database, searching Google Books: '{title}'")
-        logger.debug(f"[DEBUG-TEMP] Calling Google Books API")
+
         google_book = await self.google_client.search_by_title(title)
         if not google_book:
             logger.warning(f"Book not found on Google Books: '{title}'")

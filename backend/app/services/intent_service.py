@@ -17,7 +17,7 @@ class IntentService:
         self, message: str, chat_history: list[dict] = None
     ) -> Intent:
         rule_intent = await self.rule_parser.parse(message)
-        logger.debug(f"[DEBUG-TEMP] Rule parser: type={rule_intent.type.value}")
+
 
         if rule_intent.type == IntentType.CONVERSATION:
             logger.info(f"Simple keyword detected: {rule_intent.type.value}")
