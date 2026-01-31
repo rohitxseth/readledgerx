@@ -46,7 +46,7 @@ CREATE TABLE IF NOT EXISTS reading_sessions (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     book_id UUID NOT NULL REFERENCES books(id) ON DELETE CASCADE,
-    pages INT NOT NULL CHECK (pages >= 0),
+    pages INT NOT NULL CONSTRAINT reading_sessions_pages_check CHECK (pages >= 0),
     read_on DATE NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
