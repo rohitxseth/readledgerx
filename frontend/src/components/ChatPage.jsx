@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from "react";
 import { sendMessage } from "../services/api";
 import { getToken } from "../services/auth";
 import BookProgressCard from "./BookProgressCard";
+import HelpCard from "./HelpCard";
 
 function ChatPage({ onLogout }) {
   const [messages, setMessages] = useState([
@@ -38,6 +39,22 @@ function ChatPage({ onLogout }) {
     const userMessage = input.trim();
     setInput("");
     setMessages((prev) => [...prev, { role: "user", content: userMessage }]);
+
+    // Intercept "help" command
+    if (userMessage.toLowerCase() === "help") {
+      setTimeout(() => {
+        setMessages((prev) => [
+          ...prev,
+          {
+            role: "assistant",
+            content: "Here is what I can do:",
+            ui: { type: "help" },
+          },
+        ]);
+      }, 500); // Small delay for better UX
+      return;
+    }
+
     setIsLoading(true);
 
     try {
@@ -116,6 +133,7 @@ function ChatPage({ onLogout }) {
                 ))}
               </div>
             )}
+            {msg.ui && msg.ui.type === "help" && <HelpCard />}
           </div>
         ))}
         {isLoading && (
