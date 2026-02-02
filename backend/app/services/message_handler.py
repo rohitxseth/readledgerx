@@ -3,6 +3,7 @@ from app.domain import Intent, IntentType, User
 from app.services.conversation_response_selector import ConversationResponseSelector
 from app.services.book_resolution_service import BookService
 from app.services.reading_management_service import ReadingService
+from app.integrations.google_books import GoogleBooksClient
 from datetime import datetime
 import logging
 
@@ -15,16 +16,17 @@ class MessageHandler:
         self.conversation_selector = ConversationResponseSelector()
         self.book_service = BookService(conn)
         self.reading_service = ReadingService(conn)
+        self.google_books_client = GoogleBooksClient()
 
     async def handle(self, intent: Intent, user: User) -> dict:
         logger.info(f"Handling intent: {intent.type.value}")
-
 
         handlers = {
             IntentType.CONVERSATION: self._handle_conversation,
             IntentType.START_TRACKING: self._handle_start_tracking,
             IntentType.MODIFY_PROGRESS: self._handle_modify_progress,
             IntentType.SHOW_PROGRESS: self._handle_show_progress,
+            IntentType.SHOW_BOOK: self._handle_show_book,
         }
 
         handler = handlers.get(intent.type)
@@ -43,7 +45,6 @@ class MessageHandler:
 
     async def _handle_start_tracking(self, intent: Intent, user: User) -> dict:
         book_title = intent.entities.get("book_title")
-
 
         if not book_title:
             logger.warning("Missing book title in START_TRACKING intent")
@@ -97,7 +98,6 @@ class MessageHandler:
         pages = intent.entities.get("pages")
         percentage = intent.entities.get("percentage")
         date_str = intent.entities.get("date")
-
 
         if not book_title:
             logger.warning("Missing book title in intent entities")
@@ -307,4 +307,46 @@ class MessageHandler:
         return {
             "message": "I'm not sure what you're asking. Could you please rephrase? or type 'help' for assistance.",
             "ui_component": None,
+        }
+
+    async def _handle_show_book(self, intent: Intent, user: User) -> dict:
+        """Handle book search and preview without adding to library."""
+        query = intent.entities.get("query")
+        search_by = intent.entities.get("search_by")
+
+        if not query:
+            logger.warning("Missing query in SHOW_BOOK intent")
+            return {
+                "message": "What book would you like to see? Try: 'atomic habits' or 'books by ayn rand'",
+                "ui_component": None,
+            }
+
+        logger.info(f"Searching for books: query='{query}', search_by={search_by}")
+
+        # Search for books using Google Books API
+        books = await self.google_books_client.search_books(query, search_by)
+
+        if not books:
+            logger.warning(f"No books found for query: '{query}'")
+            return {
+                "message": f"I couldn't find any books matching '{query}'. Try a different search term.",
+                "ui_component": None,
+            }
+
+        logger.info(f"Found {len(books)} books for query: '{query}'")
+
+        # Determine the message based on search type
+        if search_by == "author":
+            message = f"Here are books by {query}:"
+        elif len(books) == 1:
+            message = f"Here's what I found for '{query}':"
+        else:
+            message = f"Here are books matching '{query}':"
+
+        return {
+            "message": message,
+            "ui_component": {
+                "type": "book_preview",
+                "data": [book.to_dict() for book in books],
+            },
         }

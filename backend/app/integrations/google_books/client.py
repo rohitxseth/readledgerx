@@ -45,3 +45,58 @@ class GoogleBooksClient:
 
         except Exception:
             return None
+
+    async def search_books(
+        self, query: str, search_by: str | None = None, max_results: int = 10
+    ) -> list[Book]:
+        """
+        Search for books by query string.
+
+        Args:
+            query: Search term (book title, author name, or general search)
+            search_by: Optional filter - "title" or "author"
+            max_results: Maximum number of results to return (default 10)
+
+        Returns:
+            List of Book objects matching the search
+        """
+        try:
+            # Build search query based on search_by parameter
+            if search_by == "author":
+                search_query = f"inauthor:{query}"
+            elif search_by == "title":
+                search_query = f"intitle:{query}"
+            else:
+                search_query = query
+
+            async with httpx.AsyncClient(timeout=5.0) as client:
+                response = await client.get(
+                    self.BASE_URL,
+                    params={"q": search_query, "maxResults": max_results},
+                )
+                response.raise_for_status()
+                data = response.json()
+
+                if data.get("totalItems", 0) == 0:
+                    return []
+
+                books = []
+                for item in data.get("items", []):
+                    volume_info = item.get("volumeInfo", {})
+
+                    # Only include English books
+                    if volume_info.get("language") != "en":
+                        continue
+
+                    book = Book.from_google_books(item)
+
+                    # Set default page count if missing
+                    if book.page_count <= 0:
+                        book.page_count = self.DEFAULT_PAGE_COUNT
+
+                    books.append(book)
+
+                return books
+
+        except Exception:
+            return []

@@ -61,7 +61,24 @@ Available Intents:
    - book_title (string, optional - for specific book progress)
    - filter (string, optional - "completed"|"in_progress"|"not_started"|null for all books)
    
-4. CONVERSATION - General conversation, greetings, questions about the assistant
+4. SHOW_BOOK - User wants to search and preview books without adding to library yet
+   This intent is for exploring books, searching by title or author, viewing book details and metadata.
+   Use this when user mentions a book title or author name without explicitly wanting to track it.
+   
+   Examples:
+   - "atomic habits" → query="atomic habits"
+   - "show me books by ayn rand" → query="ayn rand", search_by="author"
+   - "find books about meditation" → query="meditation"
+   - "search for the hobbit" → query="the hobbit"
+   - "books from stephen king" → query="stephen king", search_by="author"
+   - "tell me about 1984" → query="1984"
+   - "show atomic habits by james clear" → query="atomic habits james clear"
+   
+   Extract:
+   - query (string, required - book title, author name, or search term)
+   - search_by (string, optional - "title"|"author"|null for general search)
+   
+5. CONVERSATION - General conversation, greetings, questions about the assistant
    This should be used for social interactions, NOT covered by simple keywords.
    Categories:
    - greeting: "good morning", "what's up", "nice to meet you"
@@ -80,11 +97,11 @@ Available Intents:
    Extract: category (one of the above)
    Note: Simple single words like "hi", "hello", "bye", "thanks", "help" are handled separately - you'll receive longer phrases.
 
-5. UNKNOWN - Cannot determine intent clearly or ambiguous message
+6. UNKNOWN - Cannot determine intent clearly or ambiguous message
 
 Respond ONLY with valid JSON in this exact format:
 {
-  "intent": "START_TRACKING" | "MODIFY_PROGRESS" | "SHOW_PROGRESS" | "CONVERSATION" | "UNKNOWN",
+  "intent": "START_TRACKING" | "MODIFY_PROGRESS" | "SHOW_PROGRESS" | "SHOW_BOOK" | "CONVERSATION" | "UNKNOWN",
   "entities": {
     "book_title": "string (for reading intents)",
     "action": "add" | "reduce" | "set" | "remove" (for MODIFY_PROGRESS, default "add"),
@@ -92,6 +109,8 @@ Respond ONLY with valid JSON in this exact format:
     "percentage": number (for MODIFY_PROGRESS with percentage-based progress, 0-100),
     "date": "today" or "YYYY-MM-DD" (optional, for MODIFY_PROGRESS, default "today"),
     "filter": "completed" | "in_progress" | "not_started" (optional, for SHOW_PROGRESS to filter books),
+    "query": "string (for SHOW_BOOK - book title, author, or search term)",
+    "search_by": "title" | "author" (optional, for SHOW_BOOK to specify search type),
     "category": "string (for CONVERSATION intent - use one of the listed categories)"
   }
 }
@@ -115,6 +134,11 @@ Rules:
   * If asking "what am I reading/currently reading/in progress", use filter="in_progress"
   * If asking "books not started/haven't started", use filter="not_started"
   * If asking for "all books/my books/my progress" without filter, omit both book_title and filter
+- For SHOW_BOOK:
+  * Use this when user mentions a book or author without wanting to track it yet
+  * Extract query with the book title or author name mentioned
+  * If user explicitly mentions "by [author]" or "from [author]", set search_by="author"
+  * Otherwise, leave search_by as null for general search
 - For CONVERSATION, always include a category that best matches the message
 - Use "today" as the default date if not specified
 - Extract book titles even if they're partial or misspelled (e.g., "harry potter" is fine)
