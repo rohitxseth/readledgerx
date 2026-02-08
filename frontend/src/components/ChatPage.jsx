@@ -3,6 +3,7 @@ import { sendMessage } from "../services/api";
 import { getToken } from "../services/auth";
 import BookProgressCard from "./BookProgressCard";
 import BookPreviewCard from "./BookPreviewCard";
+import BookPreviewCarousel from "./BookPreviewCarousel";
 import HelpCard from "./HelpCard";
 
 function ChatPage({ onLogout }) {
@@ -135,24 +136,19 @@ function ChatPage({ onLogout }) {
               </div>
             )}
             {msg.ui && msg.ui.type === "book_preview" && msg.ui.data && (
-              <div className="book-preview-list">
-                {msg.ui.data.map((book, bookIdx) => (
-                  <BookPreviewCard
-                    key={bookIdx}
-                    data={book}
-                    onTrackingStarted={(response) => {
-                      setMessages((prev) => [
-                        ...prev,
-                        {
-                          role: "assistant",
-                          content: response.reply,
-                          ui: response.ui,
-                        },
-                      ]);
-                    }}
-                  />
-                ))}
-              </div>
+              <BookPreviewCarousel
+                books={msg.ui.data}
+                onTrackingStarted={(response) => {
+                  setMessages((prev) => [
+                    ...prev,
+                    {
+                      role: "assistant",
+                      content: response.reply,
+                      ui: response.ui,
+                    },
+                  ]);
+                }}
+              />
             )}
             {msg.ui && msg.ui.type === "help" && <HelpCard />}
           </div>
