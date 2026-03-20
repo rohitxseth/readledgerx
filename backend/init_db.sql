@@ -14,7 +14,6 @@ CREATE TABLE IF NOT EXISTS users (
     password_hash TEXT,  -- NULL for OAuth users
     auth_provider TEXT NOT NULL DEFAULT 'local' CHECK (auth_provider IN ('local', 'google')),
     is_active BOOLEAN DEFAULT TRUE,
-    chat_history JSONB DEFAULT '[]'::jsonb,
     last_login_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -67,3 +66,38 @@ CREATE INDEX IF NOT EXISTS idx_reading_sessions_read_on ON reading_sessions(read
 
 -- Reading Sessions: Composite index for user+book queries
 CREATE INDEX IF NOT EXISTS idx_rs_user_book ON reading_sessions(user_id, book_id);
+
+-- ==============================================================================
+-- CHAT_SESSIONS TABLE: Conversation sessions for the router-agent chat
+-- Purpose: Persists multi-turn chat sessions per user
+-- ==============================================================================
+CREATE TABLE IF NOT EXISTS chat_sessions (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    metadata JSONB DEFAULT '{}'::jsonb,
+    message_count INT NOT NULL DEFAULT 0,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_chat_sessions_user_id ON chat_sessions(user_id);
+CREATE INDEX IF NOT EXISTS idx_chat_sessions_updated ON chat_sessions(updated_at DESC);
+
+-- ==============================================================================
+-- CHAT_MESSAGES TABLE: Individual messages within a chat session
+-- Purpose: Stores user and assistant messages with optional BDUI payloads
+-- ==============================================================================
+CREATE TABLE IF NOT EXISTS chat_messages (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    session_id UUID NOT NULL REFERENCES chat_sessions(id) ON DELETE CASCADE,
+    role TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
+    content TEXT,
+    message_type TEXT NOT NULL DEFAULT 'text',
+    ui_payload JSONB,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_chat_messages_session ON chat_messages(session_id);
+CREATE INDEX IF NOT EXISTS idx_chat_messages_created ON chat_messages(session_id, created_at ASC);

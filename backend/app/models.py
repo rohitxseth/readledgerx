@@ -31,7 +31,6 @@ users = Table(
     Column("password_hash", Text, nullable=True),
     Column("auth_provider", Text, nullable=False, server_default="local"),
     Column("is_active", Boolean, nullable=False, server_default="true"),
-    Column("chat_history", JSONB, nullable=False, server_default=text("'[]'::jsonb")),
     Column("last_login_at", TIMESTAMP(timezone=True), nullable=True),
     Column(
         "created_at",
@@ -114,3 +113,78 @@ Index("idx_reading_sessions_user_id", reading_sessions.c.user_id)
 Index("idx_reading_sessions_book_id", reading_sessions.c.book_id)
 Index("idx_reading_sessions_read_on", reading_sessions.c.read_on)
 Index("idx_rs_user_book", reading_sessions.c.user_id, reading_sessions.c.book_id)
+
+
+# ==============================================================================
+# CHAT_SESSIONS TABLE: Conversation sessions for the router-agent chat
+# ==============================================================================
+
+chat_sessions = Table(
+    "chat_sessions",
+    metadata,
+    Column(
+        "id",
+        UUID(as_uuid=True),
+        primary_key=True,
+        server_default=text("uuid_generate_v4()"),
+    ),
+    Column(
+        "user_id",
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+    ),
+    Column("name", Text, nullable=False),
+    Column("metadata", JSONB, nullable=False, server_default=text("'{}'::jsonb")),
+    Column("message_count", Integer, nullable=False, server_default="0"),
+    Column("is_active", Boolean, nullable=False, server_default="true"),
+    Column(
+        "created_at",
+        TIMESTAMP(timezone=True),
+        nullable=False,
+        server_default=text("NOW()"),
+    ),
+    Column(
+        "updated_at",
+        TIMESTAMP(timezone=True),
+        nullable=False,
+        server_default=text("NOW()"),
+    ),
+)
+
+Index("idx_chat_sessions_user_id", chat_sessions.c.user_id)
+
+
+# ==============================================================================
+# CHAT_MESSAGES TABLE: Individual messages within a chat session
+# ==============================================================================
+
+chat_messages = Table(
+    "chat_messages",
+    metadata,
+    Column(
+        "id",
+        UUID(as_uuid=True),
+        primary_key=True,
+        server_default=text("uuid_generate_v4()"),
+    ),
+    Column(
+        "session_id",
+        UUID(as_uuid=True),
+        ForeignKey("chat_sessions.id", ondelete="CASCADE"),
+        nullable=False,
+    ),
+    Column("role", Text, nullable=False),
+    Column("content", Text, nullable=True),
+    Column("message_type", Text, nullable=False, server_default="'text'"),
+    Column("ui_payload", JSONB, nullable=True),
+    Column(
+        "created_at",
+        TIMESTAMP(timezone=True),
+        nullable=False,
+        server_default=text("NOW()"),
+    ),
+    CheckConstraint("role IN ('user', 'assistant')", name="chk_message_role"),
+)
+
+Index("idx_chat_messages_session", chat_messages.c.session_id)

@@ -1,3 +1,3 @@
-from .intents import ChatRequest, ChatResponse, UIComponent
+from .intents import ChatRequest, ChatResponse, MessageType, ChatActionData
 
-__all__ = ["ChatRequest", "ChatResponse", "UIComponent"]
+__all__ = ["ChatRequest", "ChatResponse", "MessageType", "ChatActionData"]
