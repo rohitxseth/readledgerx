@@ -29,8 +29,8 @@ class ReadingSession:
             "user_id": str(self.user_id),
             "book_id": str(self.book_id),
             "pages_read": self.pages_read,
-            "session_date": self.session_date,
-            "created_at": self.created_at,
+            "session_date": self.session_date.isoformat() if self.session_date else None,
+            "created_at": self.created_at.isoformat() if self.created_at else None,
         }
 
 
@@ -70,6 +70,6 @@ class BookProgress:
             "total_pages": self.total_pages,
             "pages_read": self.pages_read,
             "progress_percentage": self.progress_percentage,
-            "last_read_date": self.last_read_date,
+            "last_read_date": self.last_read_date.isoformat() if self.last_read_date else None,
             "thumbnail_url": self.thumbnail_url,
         }

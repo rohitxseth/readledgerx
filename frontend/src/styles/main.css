@@ -266,10 +266,22 @@ body {
   background: var(--text-tertiary);
 }
 
+@keyframes slideUp {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 .message {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
+  animation: slideUp 0.3s cubic-bezier(0.4, 0, 0.2, 1) forwards;
 }
 
 .message.user {
@@ -457,6 +469,11 @@ body {
   font-size: 0.95rem;
   line-height: 1.6;
   color: var(--text-primary);
+  background: var(--bg-secondary);
+  padding: 0.75rem 1rem;
+  border-radius: 12px;
+  border: 1px solid var(--border-color);
+  width: fit-content;
 }
 
 .bdui-text--success {
@@ -494,13 +511,17 @@ body {
   font-size: 0.85rem;
   font-weight: 500;
   cursor: pointer;
-  transition: all 0.2s;
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
   background: var(--bg-secondary);
   color: var(--text-primary);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
 }
 
 .bdui-action-btn:hover {
-  background: var(--border-color);
+  background: var(--bg-primary);
+  border-color: var(--text-tertiary);
+  transform: translateY(-1px);
+  box-shadow: 0 4px 6px rgba(0, 0, 0, 0.08);
 }
 
 .bdui-action-btn--primary {
@@ -535,9 +556,10 @@ body {
 .bdui-status-card {
   background: var(--bg-secondary);
   border: 1px solid var(--border-color);
-  border-radius: 8px;
-  padding: 1rem;
+  border-radius: 12px;
+  padding: 1.25rem;
   max-width: 600px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
 }
 
 .bdui-status-card--success {
@@ -621,9 +643,10 @@ body {
 .bdui-key-value {
   background: var(--bg-secondary);
   border: 1px solid var(--border-color);
-  border-radius: 8px;
-  padding: 1rem;
+  border-radius: 12px;
+  padding: 1.25rem;
   max-width: 600px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
 }
 
 .bdui-key-value__title {
@@ -694,9 +717,10 @@ body {
 .bdui-table-wrapper {
   background: var(--bg-secondary);
   border: 1px solid var(--border-color);
-  border-radius: 8px;
+  border-radius: 12px;
   overflow: hidden;
   max-width: 600px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
 }
 
 .bdui-table__title {
@@ -737,11 +761,17 @@ body {
 .book-progress-card {
   background: var(--bg-secondary);
   border: 1px solid var(--border-color);
-  border-radius: 8px;
-  padding: 1rem;
+  border-radius: 12px;
+  padding: 1.25rem;
   width: 100%;
   max-width: 600px;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
+  transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1), box-shadow 0.2s ease;
+}
+
+.book-progress-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
 }
 
 .book-card-content {
@@ -803,16 +833,17 @@ body {
 .book-preview-card {
   background: var(--bg-secondary);
   border: 1px solid var(--border-color);
-  border-radius: 8px;
-  padding: 1rem;
+  border-radius: 12px;
+  padding: 1.25rem;
   width: 100%;
   max-width: 600px;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
-  transition: box-shadow 0.2s ease;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
+  transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1), box-shadow 0.2s ease;
 }
 
 .book-preview-card:hover {
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+  transform: translateY(-2px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
 }
 
 .book-subtitle {

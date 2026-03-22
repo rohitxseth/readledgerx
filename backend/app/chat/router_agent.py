@@ -116,6 +116,7 @@ async def run(
                     metadata=metadata,
                     stream_callback=stream_callback,
                     user_input=user_input,
+                    llm_text=full_response.content or "",
                 )
 
             # --- Plain text response ---
@@ -162,9 +163,14 @@ async def _handle_tool_calls(
     metadata: dict,
     stream_callback: Optional[Callable[[dict], Awaitable[None]]] = None,
     user_input: dict | None = None,
+    llm_text: str = "",
 ) -> dict:
     """Execute tool calls returned by the LLM and assemble the response."""
     all_elements: list[dict] = []
+    
+    if llm_text:
+        all_elements.append(ui.text(llm_text))
+        
     session_updates: dict = {}
     suggestions: list[str] = []
 
