@@ -1,14 +1,13 @@
 from passlib.context import CryptContext
 from jose import jwt, JWTError
 from datetime import datetime, timedelta
-from app.core.constants import JWT_ALGORITHM, TOKEN_EXPIRE_MINUTES
-import os
+from app.config.settings import settings
 
 
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
 # Load JWT secret key once at module level
-JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY", "your-secret-key")
+JWT_SECRET_KEY = settings.jwt_secret_key
 
 
 def hash_password(password: str) -> str:
@@ -25,15 +24,15 @@ def create_access_token(data: dict, expires_delta: timedelta | None = None) -> s
     if expires_delta:
         expire = datetime.utcnow() + expires_delta
     else:
-        expire = datetime.utcnow() + timedelta(minutes=TOKEN_EXPIRE_MINUTES)
+        expire = datetime.utcnow() + timedelta(minutes=60*24*7) # 7 days default
 
     to_encode.update({"exp": expire})
-    return jwt.encode(to_encode, JWT_SECRET_KEY, algorithm=JWT_ALGORITHM)
+    return jwt.encode(to_encode, JWT_SECRET_KEY, algorithm=settings.algorithm)
 
 
 def decode_token(token: str) -> dict | None:
     try:
-        payload = jwt.decode(token, JWT_SECRET_KEY, algorithms=[JWT_ALGORITHM])
+        payload = jwt.decode(token, JWT_SECRET_KEY, algorithms=[settings.algorithm])
         return payload
     except JWTError:
         return None

@@ -1,28 +1,27 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import { getToken } from "../services/auth";
-import { ChatWebSocket } from "../services/ws";
+import { useChatWebSocket } from "../hooks/useChatWebSocket";
 import BduiRenderer from "./BduiRenderer";
 
 function ChatPage({ onLogout }) {
-  const [messages, setMessages] = useState([]);
+  const token = getToken();
+
+  const {
+    messages,
+    connected,
+    isLoading,
+    suggestions,
+    sendMessage,
+    sendAction
+  } = useChatWebSocket(token, onLogout);
+
   const [input, setInput] = useState("");
-  const [isLoading, setIsLoading] = useState(false);
-  const [connected, setConnected] = useState(false);
-  const [suggestions, setSuggestions] = useState([
-    "Search for a book",
-    "Show my progress",
-    "Help",
-  ]);
-  const [sessionId, setSessionId] = useState(null);
   const [isDark, setIsDark] = useState(
     localStorage.getItem("theme") === "dark",
   );
 
   const inputRef = useRef(null);
   const messagesEndRef = useRef(null);
-  const wsRef = useRef(null);
-  // Accumulates streaming content for the current assistant turn
-  const streamingRef = useRef({ text: "", elements: [] });
 
   // ---- theme ----
   useEffect(() => {
@@ -40,196 +39,24 @@ function ChatPage({ onLogout }) {
     if (!isLoading) inputRef.current?.focus();
   }, [messages, isLoading]);
 
-  // ---- WebSocket lifecycle ----
-  useEffect(() => {
-    const token = getToken();
-    if (!token) {
-      onLogout();
-      return;
-    }
-
-    const ws = new ChatWebSocket(token);
-    wsRef.current = ws;
-
-    ws.onConnected = () => setConnected(true);
-    ws.onDisconnected = () => setConnected(false);
-
-    ws.onTextChunk = (data) => {
-      streamingRef.current.text += data.content || "";
-      // Update the in-progress assistant message
-      setMessages((prev) => {
-        const updated = [...prev];
-        const last = updated[updated.length - 1];
-        if (last?.role === "assistant" && last._streaming) {
-          updated[updated.length - 1] = {
-            ...last,
-            streamText: streamingRef.current.text,
-          };
-        }
-        return updated;
-      });
-    };
-
-    ws.onElement = (data) => {
-      const el = data.element;
-      if (!el) return;
-      // Skip progress indicators from the streaming elements list
-      // (they are transient loading states)
-      if (el.type === "progress") {
-        setMessages((prev) => {
-          const updated = [...prev];
-          const last = updated[updated.length - 1];
-          if (last?.role === "assistant" && last._streaming) {
-            updated[updated.length - 1] = {
-              ...last,
-              progressMsg: el.message,
-            };
-          }
-          return updated;
-        });
-        return;
-      }
-      streamingRef.current.elements.push(el);
-      setMessages((prev) => {
-        const updated = [...prev];
-        const last = updated[updated.length - 1];
-        if (last?.role === "assistant" && last._streaming) {
-          updated[updated.length - 1] = {
-            ...last,
-            elements: [...streamingRef.current.elements],
-            progressMsg: null,
-          };
-        }
-        return updated;
-      });
-    };
-
-    ws.onDone = (data) => {
-      const sid = data.session_id;
-      if (sid) setSessionId(sid);
-      if (data.suggestions?.length) setSuggestions(data.suggestions);
-
-      // Finalize streaming message
-      setMessages((prev) => {
-        const updated = [...prev];
-        const last = updated[updated.length - 1];
-        if (last?.role === "assistant" && last._streaming) {
-          updated[updated.length - 1] = {
-            role: "assistant",
-            response: data.response,
-            _streaming: false,
-          };
-        }
-        return updated;
-      });
-      streamingRef.current = { text: "", elements: [] };
-      setIsLoading(false);
-    };
-
-    ws.onError = (data) => {
-      // Auth error → logout
-      if (data.message?.includes("expired") || data.message?.includes("Auth")) {
-        onLogout();
-        return;
-      }
-      setMessages((prev) => {
-        const updated = [...prev];
-        const last = updated[updated.length - 1];
-        if (last?.role === "assistant" && last._streaming) {
-          updated[updated.length - 1] = {
-            role: "assistant",
-            response: {
-              type: "composite",
-              elements: [
-                {
-                  type: "text",
-                  content: data.message || "Something went wrong.",
-                  style: "error",
-                },
-              ],
-            },
-            _streaming: false,
-          };
-        } else {
-          updated.push({
-            role: "assistant",
-            response: {
-              type: "composite",
-              elements: [
-                {
-                  type: "text",
-                  content: data.message || "Something went wrong.",
-                  style: "error",
-                },
-              ],
-            },
-          });
-        }
-        return updated;
-      });
-      streamingRef.current = { text: "", elements: [] };
-      setIsLoading(false);
-    };
-
-    ws.connect();
-
-    return () => {
-      ws.disconnect();
-    };
-  }, [onLogout]);
-
   // ---- send message ----
   const handleSend = useCallback(
     (text) => {
       const msg = typeof text === "string" ? text : input;
-      if (!msg.trim() || isLoading || !connected) return;
-
-      if (typeof text !== "string") setInput("");
-      else setInput("");
-
-      // Add user message + empty streaming assistant message
-      streamingRef.current = { text: "", elements: [] };
-      setMessages((prev) => [
-        ...prev,
-        { role: "user", content: msg.trim() },
-        {
-          role: "assistant",
-          _streaming: true,
-          streamText: "",
-          elements: [],
-          progressMsg: null,
-        },
-      ]);
-      setIsLoading(true);
-
-      wsRef.current?.sendMessage(msg.trim(), sessionId);
+      if (sendMessage(msg)) {
+        if (typeof text !== "string") setInput("");
+        else setInput("");
+      }
     },
-    [input, isLoading, connected, sessionId],
+    [input, sendMessage],
   );
 
   // ---- action button click ----
   const handleAction = useCallback(
     (action, payload) => {
-      if (isLoading || !connected) return;
-
-      // Show action as a user message
-      streamingRef.current = { text: "", elements: [] };
-      setMessages((prev) => [
-        ...prev,
-        { role: "user", content: payload?.label || action.replace(/_/g, " ") },
-        {
-          role: "assistant",
-          _streaming: true,
-          streamText: "",
-          elements: [],
-          progressMsg: null,
-        },
-      ]);
-      setIsLoading(true);
-
-      wsRef.current?.sendAction(action, payload, sessionId);
+      sendAction(action, payload);
     },
-    [isLoading, connected, sessionId],
+    [sendAction],
   );
 
   // ---- form submit handler ----

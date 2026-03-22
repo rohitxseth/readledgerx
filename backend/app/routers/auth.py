@@ -1,10 +1,8 @@
 import logging
 from fastapi import APIRouter, HTTPException, Depends, status
 from pydantic import BaseModel, EmailStr
-from sqlalchemy.ext.asyncio import AsyncConnection
 from sqlalchemy.exc import IntegrityError
-
-from app.core import get_db_connection
+from app.core.dependencies import get_user_repository
 from app.repositories import UserRepository
 from app.services.auth_service import (
     hash_password,
@@ -37,10 +35,9 @@ class AuthResponse(BaseModel):
     "/register", response_model=AuthResponse, status_code=status.HTTP_201_CREATED
 )
 async def register(
-    request: RegisterRequest, conn: AsyncConnection = Depends(get_db_connection)
+    request: RegisterRequest, user_repo: UserRepository = Depends(get_user_repository)
 ):
     logger.info(f"Registration attempt for: {request.email}")
-    user_repo = UserRepository(conn)
 
     existing_user = await user_repo.get_by_email(request.email)
     if existing_user:
@@ -68,10 +65,9 @@ async def register(
 
 @router.post("/login", response_model=AuthResponse)
 async def login(
-    request: LoginRequest, conn: AsyncConnection = Depends(get_db_connection)
+    request: LoginRequest, user_repo: UserRepository = Depends(get_user_repository)
 ):
     logger.info(f"Login attempt for: {request.email}")
-    user_repo = UserRepository(conn)
 
     user = await user_repo.get_by_email(request.email)
     if not user:

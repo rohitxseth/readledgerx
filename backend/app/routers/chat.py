@@ -22,7 +22,7 @@ from app.chat.session_manager import (
     get_conversation_history,
     load_session,
 )
-from app.domain import User
+from app.schemas.domain import User
 from app.repositories import UserRepository
 from app.services.auth_service import decode_token
 

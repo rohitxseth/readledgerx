@@ -1,7 +1,7 @@
 from sqlalchemy.ext.asyncio import AsyncConnection
 from app.repositories import BookRepository
 from app.integrations.google_books import GoogleBooksClient
-from app.domain import Book
+from app.schemas.domain import Book
 import logging
 
 logger = logging.getLogger(__name__)

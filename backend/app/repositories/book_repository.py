@@ -1,7 +1,7 @@
 from sqlalchemy.ext.asyncio import AsyncConnection
 from sqlalchemy import select, insert, func
 from app.models import books
-from app.domain import Book
+from app.schemas.domain import Book
 import uuid as uuid_module
 
 

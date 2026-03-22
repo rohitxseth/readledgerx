@@ -1,7 +1,7 @@
 from sqlalchemy.ext.asyncio import AsyncConnection
 from sqlalchemy import select, insert, update
 from app.models import users
-from app.domain import User
+from app.schemas.domain import User
 from datetime import datetime
 import uuid as uuid_module
 

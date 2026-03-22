@@ -8,7 +8,7 @@ import json
 import logging
 import uuid
 
-from fastapi import HTTPException
+from app.core.exceptions import DomainException
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.schemas.intents import ChatRequest, MessageType
@@ -19,9 +19,9 @@ from app.chat.session_manager import (
     load_session,
     update_session,
 )
-from app.chat.router_agent import run as agent_run
+from app.chat.router_agent import RouterAgent
 from app.chat import ui
-from app.domain import User
+from app.schemas.domain import User
 
 logger = logging.getLogger(__name__)
 
@@ -87,12 +87,14 @@ async def process_message(
                 {"type": "element", "session_id": session_id, "element": element}
             )
 
-    result = await agent_run(
+    agent = RouterAgent(
         session=session,
-        user_input=user_input,
-        history=history,
         context=tool_context,
         stream_callback=stream_callback if send_fn else None,
+    )
+    result = await agent.run(
+        user_input=user_input,
+        history=history,
     )
 
     # 4. Persist session updates
@@ -143,7 +145,7 @@ async def _resolve_session(body: ChatRequest, user: User) -> dict:
         session = await create_session(str(user.id), body.session_name)
 
     if not session or not session.get("id"):
-        raise HTTPException(status_code=500, detail="Failed to create session")
+        raise DomainException("Failed to create session")
     return session
 
 

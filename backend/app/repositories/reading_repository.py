@@ -1,7 +1,7 @@
 from sqlalchemy.ext.asyncio import AsyncConnection
 from sqlalchemy import select, insert, func, desc, delete, update
 from app.models import reading_sessions, books
-from app.domain import ReadingSession, BookProgress
+from app.schemas.domain import ReadingSession, BookProgress
 from datetime import datetime
 import uuid as uuid_module
 

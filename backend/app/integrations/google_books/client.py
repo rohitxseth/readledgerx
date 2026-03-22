@@ -1,5 +1,5 @@
 import httpx
-from app.domain import Book
+from app.schemas.domain import Book
 
 
 class GoogleBooksClient:
