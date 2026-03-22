@@ -82,6 +82,10 @@ def book_progress_card(progress_data: dict) -> dict:
     """Book progress card (title, pages read, percentage, thumbnail)."""
     return {"type": "book_progress", "data": progress_data}
 
+def book_list(books: list) -> dict:
+    """A paginated list/grid of books."""
+    return {"type": "book_list", "books": books}
+
 
 # =====================================================================
 # Composite Helpers
@@ -102,6 +106,43 @@ def error_response(message: str) -> dict:
     """Shorthand: error text wrapped in composite."""
     return composite([text(message, style="error")])
 
+
+# =====================================================================
+# Hardcoded Cards
+# =====================================================================
+
+def help_card() -> dict:
+    """A beautiful grid card showing available bot features."""
+    return {
+        "type": "help_card",
+        "title": "Here's how I can assist you:",
+        "features": [
+            {
+                "icon": "book-open",
+                "title": "Search for books",
+                "description": "Find books by title, author, or keyword.",
+                "example": '"Search for books by Brandon Sanderson"'
+            },
+            {
+                "icon": "bookmark",
+                "title": "Start tracking a book",
+                "description": "Add a book to your reading list and track progress.",
+                "example": '"Start tracking The Hobbit"'
+            },
+            {
+                "icon": "pen-tool",
+                "title": "Log your reading",
+                "description": "Record pages you've read or update an existing book.",
+                "example": '"Log 20 pages for Dune"'
+            },
+            {
+                "icon": "trending-up",
+                "title": "View your reading progress",
+                "description": "See stats and progress for books you're reading.",
+                "example": '"Show my progress"'
+            }
+        ]
+    }
 
 # =====================================================================
 # Domain Formatters

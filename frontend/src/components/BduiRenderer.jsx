@@ -1,5 +1,7 @@
 import BookPreviewCard from "./BookPreviewCard";
 import BookProgressCard from "./BookProgressCard";
+import PaginatedBookList from "./PaginatedBookList";
+import HelpCard from "./HelpCard";
 
 /**
  * Renders a single BDUI element dict returned by the backend.
@@ -38,6 +40,14 @@ function BduiRenderer({ element, onAction }) {
     // ---- book_progress ----
     case "book_progress":
       return <BookProgressCard data={element.data || {}} />;
+
+    // ---- book_list (paginated array of books) ----
+    case "book_list":
+      return <PaginatedBookList books={element.books || []} />;
+
+    // ---- help_card ----
+    case "help_card":
+      return <HelpCard data={element} onAction={onAction} />;
 
     // ---- action_buttons ----
     case "action_buttons":
@@ -149,16 +159,28 @@ function BduiRenderer({ element, onAction }) {
   }
 }
 
-// Simple markdown-ish renderer for bold text
+// Simple markdown-ish renderer for bold text and newlines
 function renderMarkdown(text) {
   if (!text) return null;
-  // Split on **bold** patterns
-  const parts = text.split(/(\*\*[^*]+\*\*)/g);
-  return parts.map((part, i) => {
-    if (part.startsWith("**") && part.endsWith("**")) {
-      return <strong key={i}>{part.slice(2, -2)}</strong>;
-    }
-    return <span key={i}>{part}</span>;
+  // Split on newlines first
+  const lines = text.split("\n");
+  
+  return lines.map((line, lineIdx) => {
+    // Split on **bold** patterns
+    const parts = line.split(/(\*\*[^*]+\*\*)/g);
+    const renderedLine = parts.map((part, i) => {
+      if (part.startsWith("**") && part.endsWith("**")) {
+        return <strong key={i}>{part.slice(2, -2)}</strong>;
+      }
+      return <span key={i}>{part}</span>;
+    });
+
+    return (
+      <span key={lineIdx}>
+        {renderedLine}
+        {lineIdx < lines.length - 1 && <br />}
+      </span>
+    );
   });
 }
 

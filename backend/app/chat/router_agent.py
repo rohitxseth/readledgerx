@@ -64,6 +64,16 @@ class RouterAgent:
         if self.llm is None:
             return self._error_result("AI service is not configured. Please set up Azure OpenAI or OpenAI credentials.")
 
+        # Intercept deterministic requests
+        msg_text = user_input.get("message", "").strip().lower()
+        if msg_text in ("help", "help me", "what can you do", "commands", "options"):
+            logger.info("agent.run: Deterministic help intercept triggered")
+            return {
+                "response": ui.composite([ui.help_card()]),
+                "session_updates": {},
+                "suggestions": ["Search books", "Show my progress"]
+            }
+
         messages = self._build_messages(history, user_input)
 
         for attempt in range(1, _LLM_MAX_RETRIES + 1):

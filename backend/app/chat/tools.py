@@ -201,8 +201,7 @@ async def execute_search_books(args: dict, context: dict) -> dict:
 
     header = f"Books by **{query}**:" if search_by == "author" else f"Books matching **'{query}'**:"
     elements = [ui.text(header)]
-    for book in books:
-        elements.append(ui.book_card(book.model_dump()))
+    elements.append(ui.book_list([book.model_dump(mode="json") for book in books]))
     elements.append(ui.text("Say **track <book title>** to start tracking any of these books."))
 
     return {"elements": elements, "suggestions": ["Track a book", "Search another", "Show my progress"], "metadata_updates": {}}
@@ -225,7 +224,7 @@ async def execute_show_progress(args: dict, context: dict) -> dict:
         if not progress:
             return {"elements": [ui.text(f"You haven't started reading **'{book_title}'** yet.", style="info"), ui.action_buttons([ui.button("Start Tracking", "start_tracking", "primary", {"book_title": book.title})])], "suggestions": ["Start tracking", "Show all progress"], "metadata_updates": {}}
         
-        elements = ui.single_book_progress(f"Your progress on **'{book.title}'**:", progress.model_dump())
+        elements = ui.single_book_progress(f"Your progress on **'{book.title}'**:", progress.model_dump(mode="json"))
         elements.append(ui.action_buttons([ui.button("Log Pages", "log_reading", "primary", {"book_title": book.title}), ui.button("Show All Progress", "show_progress", "secondary")]))
         return {"elements": elements, "suggestions": ["Log pages", "Show all progress", "Search books"], "metadata_updates": {"last_book_title": book.title}}
 
@@ -253,9 +252,8 @@ async def execute_show_progress(args: dict, context: dict) -> dict:
     if not filtered and empty_msg:
         return {"elements": [ui.text(empty_msg, style="info"), ui.action_buttons([ui.button("Show All Progress", "show_progress", "secondary"), ui.button("Search Books", "search_books", "secondary")])], "suggestions": ["Show all progress", "Search books"], "metadata_updates": {}}
 
-    elements = ui.reading_progress_list([p.model_dump() for p in filtered])
-    if elements and elements[0].get("type") == "text":
-        elements[0] = ui.text(header)
+    elements = [ui.text(header)]
+    elements.append(ui.book_list([p.model_dump(mode="json") for p in filtered]))
     elements.append(ui.action_buttons([ui.button("Completed Books", "show_progress", "secondary", {"filter": "completed"}), ui.button("In Progress", "show_progress", "secondary", {"filter": "in_progress"}), ui.button("Search Books", "search_books", "secondary")]))
     return {"elements": elements, "suggestions": ["Log pages", "Search books", "Help"], "metadata_updates": {}}
 
@@ -278,13 +276,13 @@ async def execute_start_tracking(args: dict, context: dict) -> dict:
     existing_progress = await reading_service.get_book_progress(user.id, book.id)
 
     if existing_progress:
-        return {"elements": ui.single_book_progress(f"You're already tracking **'{book.title}'**!", existing_progress.model_dump()), "suggestions": ["Log pages", "Show all progress", "Search books"], "metadata_updates": {"last_book_title": book.title}}
+        return {"elements": ui.single_book_progress(f"You're already tracking **'{book.title}'**!", existing_progress.model_dump(mode="json")), "suggestions": ["Log pages", "Show all progress", "Search books"], "metadata_updates": {"last_book_title": book.title}}
 
     await reading_service.add_reading_session(user.id, book.id, 0, None)
     progress = await reading_service.get_book_progress(user.id, book.id)
     elements = [ui.text(f"Great! I've added **'{book.title}'** to your reading list. Start logging your pages whenever you're ready!", style="success")]
     if progress:
-        elements.append(ui.book_progress_card(progress.model_dump()))
+        elements.append(ui.book_progress_card(progress.model_dump(mode="json")))
     elements.append(ui.action_buttons([ui.button("Log Pages", "log_reading", "primary", {"book_title": book.title}), ui.button("Show All Progress", "show_progress", "secondary")]))
     
     return {"elements": elements, "suggestions": ["Log pages", "Show progress", "Search books"], "metadata_updates": {"last_book_title": book.title}}
