@@ -45,12 +45,16 @@ class Book(BaseModel):
         if isinstance(categories, str):
             categories = [categories]
 
+        pub_date = row.get("published_date") or row.get("published_year")
+        if pub_date is not None:
+            pub_date = str(pub_date)
+
         return cls(
             id=row["id"],
             title=row["title"],
             authors=authors or [],
             page_count=row.get("page_count", 0),
-            published_date=row.get("published_date") or row.get("published_year"),
+            published_date=pub_date,
             description=row.get("description"),
             thumbnail_url=row.get("thumbnail_url"),
             google_books_id=row.get("google_books_id") or row.get("google_volume_id"),
@@ -64,12 +68,16 @@ class Book(BaseModel):
     def from_google_books(cls, data: dict, fallback_id: UUID) -> "Book":
         volume_info = data.get("volumeInfo", {})
 
+        pub_date = volume_info.get("publishedDate")
+        if pub_date is not None:
+            pub_date = str(pub_date)
+
         return cls(
             id=fallback_id,
             title=volume_info.get("title", "Unknown"),
             authors=volume_info.get("authors", []),
             page_count=volume_info.get("pageCount", 0),
-            published_date=volume_info.get("publishedDate"),
+            published_date=pub_date,
             description=volume_info.get("description"),
             thumbnail_url=volume_info.get("imageLinks", {}).get("thumbnail"),
             google_books_id=data.get("id"),

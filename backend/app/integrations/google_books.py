@@ -1,4 +1,5 @@
 import httpx
+import uuid
 from app.schemas.models import Book
 
 
@@ -36,9 +37,9 @@ class GoogleBooksClient:
 
                 for item in english_books:
                     if self._is_valid_book(item):
-                        return Book.from_google_books(item)
+                        return Book.from_google_books(item, uuid.uuid4())
 
-                first_book = Book.from_google_books(english_books[0])
+                first_book = Book.from_google_books(english_books[0], uuid.uuid4())
                 if first_book.page_count <= 0:
                     first_book.page_count = self.DEFAULT_PAGE_COUNT
                 return first_book
@@ -88,7 +89,7 @@ class GoogleBooksClient:
                     if volume_info.get("language") != "en":
                         continue
 
-                    book = Book.from_google_books(item)
+                    book = Book.from_google_books(item, uuid.uuid4())
 
                     # Set default page count if missing
                     if book.page_count <= 0:
@@ -98,5 +99,5 @@ class GoogleBooksClient:
 
                 return books
 
-        except Exception:
+        except Exception as e:
             return []
