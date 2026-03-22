@@ -1,5 +1,7 @@
 export const API_BASE = "http://localhost:8000";
 
+export const WS_BASE = API_BASE.replace(/^http/, "ws");
+
 export async function authenticatedFetch(url, token, options = {}) {
   const response = await fetch(url, {
     ...options,
@@ -19,11 +21,4 @@ export async function authenticatedFetch(url, token, options = {}) {
   }
 
   return await response.json();
-}
-
-export async function sendMessage(message, token) {
-  return authenticatedFetch(`${API_BASE}/chat/message`, token, {
-    method: "POST",
-    body: JSON.stringify({ message }),
-  });
 }

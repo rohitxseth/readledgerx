@@ -1,36 +1,4 @@
-import { useState } from "react";
-import { sendMessage } from "../services/api";
-import { getToken } from "../services/auth";
-
-function BookPreviewCard({ data, onTrackingStarted }) {
-  const [isTracking, setIsTracking] = useState(false);
-  const [isLoading, setIsLoading] = useState(false);
-
-  const handleStartTracking = async () => {
-    setIsLoading(true);
-    try {
-      const token = getToken();
-      if (!token) {
-        console.error("No auth token");
-        return;
-      }
-
-      // Send a message to start tracking this book
-      const response = await sendMessage(`Track ${data.title}`, token);
-
-      setIsTracking(true);
-
-      // Notify parent component if callback is provided
-      if (onTrackingStarted) {
-        onTrackingStarted(response);
-      }
-    } catch (error) {
-      console.error("Failed to start tracking:", error);
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
+function BookPreviewCard({ data }) {
   return (
     <div className="book-preview-card">
       <div className="book-card-content">
@@ -69,19 +37,6 @@ function BookPreviewCard({ data, onTrackingStarted }) {
                 : data.description}
             </div>
           )}
-          <div className="book-actions">
-            <button
-              className={`track-btn ${isTracking ? "tracked" : ""}`}
-              onClick={handleStartTracking}
-              disabled={isLoading || isTracking}
-            >
-              {isLoading
-                ? "Adding..."
-                : isTracking
-                  ? "✓ Added to Library"
-                  : "Start Tracking"}
-            </button>
-          </div>
         </div>
       </div>
     </div>

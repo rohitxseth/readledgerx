@@ -21,7 +21,11 @@ function BookProgressCard({ data }) {
         )}
         <div className="book-info">
           <div className="book-title">{data.title}</div>
-          <div className="book-authors">{data.authors.join(", ")}</div>
+          <div className="book-authors">
+            {Array.isArray(data.authors)
+              ? data.authors.join(", ")
+              : data.authors || "Unknown Author"}
+          </div>
           <div className="progress-bar">
             <div
               className="progress-fill"
