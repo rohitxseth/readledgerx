@@ -9,7 +9,7 @@ os.environ["DATABASE_URL"] = "postgresql+asyncpg://test:test@localhost:5432/test
 from app.main import app
 from app.core import get_user_repository, get_current_user, get_db_connection
 from unittest.mock import AsyncMock
-from app.schemas.domain import User
+from app.schemas.models import User
 from sqlalchemy.exc import IntegrityError
 
 class FakeUserRepository:

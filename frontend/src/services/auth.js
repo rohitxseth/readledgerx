@@ -1,4 +1,4 @@
-import { API_BASE } from "./api";
+import { API_BASE } from "../config/constants";
 
 async function authFetch(endpoint, email, password) {
   const response = await fetch(`${API_BASE}${endpoint}`, {

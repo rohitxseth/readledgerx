@@ -1,34 +1,25 @@
+import uuid
+
 from fastapi import Depends
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.ext.asyncio import AsyncConnection
+
 from app.database import get_db
+from app.repositories.user_repository import UserRepository
 from app.services.auth_service import decode_token
-from app.repositories import UserRepository, BookRepository, ReadingRepository
 from app.core.exceptions import AuthenticationError, EntityNotFoundError
-from app.services.book_resolution_service import BookService
-from app.services.reading_management_service import ReadingService
-import uuid
 
 security = HTTPBearer()
+
 
 async def get_db_connection():
     async for conn in get_db():
         yield conn
 
+
 def get_user_repository(conn: AsyncConnection = Depends(get_db_connection)) -> UserRepository:
     return UserRepository(conn)
 
-def get_book_repository(conn: AsyncConnection = Depends(get_db_connection)) -> BookRepository:
-    return BookRepository(conn)
-
-def get_reading_repository(conn: AsyncConnection = Depends(get_db_connection)) -> ReadingRepository:
-    return ReadingRepository(conn)
-
-def get_book_service(conn: AsyncConnection = Depends(get_db_connection)) -> BookService:
-    return BookService(conn)
-
-def get_reading_service(conn: AsyncConnection = Depends(get_db_connection)) -> ReadingService:
-    return ReadingService(conn)
 
 async def get_current_user(
     credentials: HTTPAuthorizationCredentials = Depends(security),

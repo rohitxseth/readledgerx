@@ -11,7 +11,7 @@ import uuid
 from app.core.exceptions import DomainException
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from app.schemas.intents import ChatRequest, MessageType
+from app.schemas.chat import ChatRequest, MessageType
 from app.chat.session_manager import (
     add_message,
     create_session,
@@ -21,7 +21,7 @@ from app.chat.session_manager import (
 )
 from app.chat.router_agent import RouterAgent
 from app.chat import ui
-from app.schemas.domain import User
+from app.schemas.models import User
 
 logger = logging.getLogger(__name__)
 

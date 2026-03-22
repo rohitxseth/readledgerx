@@ -1,8 +1,8 @@
 import logging
 from datetime import datetime, timedelta
 from app.chat import ui
-from app.services.book_resolution_service import BookService
-from app.services.reading_management_service import ReadingService
+from app.services.book_service import BookService
+from app.services.reading_service import ReadingService
 from app.integrations.google_books import GoogleBooksClient
 
 logger = logging.getLogger(__name__)

@@ -15,14 +15,14 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.core import get_db_connection, get_current_user
 from app.database import async_engine
-from app.schemas.intents import ChatRequest, ChatResponse
+from app.schemas.chat import ChatRequest, ChatResponse
 from app.chat.chat_service import process_message
 from app.chat.session_manager import (
     get_user_sessions,
     get_conversation_history,
     load_session,
 )
-from app.schemas.domain import User
+from app.schemas.models import User
 from app.repositories import UserRepository
 from app.services.auth_service import decode_token
 

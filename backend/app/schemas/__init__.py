@@ -1,3 +1,2 @@
-from .intents import ChatRequest, ChatResponse, MessageType, ChatActionData
-
-__all__ = ["ChatRequest", "ChatResponse", "MessageType", "ChatActionData"]
+from .chat import ChatRequest, ChatResponse, MessageType, ChatActionData
+from .models import User, Book, ReadingSession, BookProgress

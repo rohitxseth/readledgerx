@@ -1,6 +1,6 @@
 from sqlalchemy.ext.asyncio import AsyncConnection
 from app.repositories import ReadingRepository, BookRepository
-from app.schemas.domain import ReadingSession, BookProgress
+from app.schemas.models import ReadingSession, BookProgress
 from datetime import datetime
 import uuid as uuid_module
 import logging

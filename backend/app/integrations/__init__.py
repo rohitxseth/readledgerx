@@ -1,3 +1,1 @@
-from .google_books.client import GoogleBooksClient
-
-__all__ = ["GoogleBooksClient"]
+from .google_books import GoogleBooksClient

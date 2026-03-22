@@ -3,7 +3,7 @@ from httpx import AsyncClient
 from unittest.mock import AsyncMock
 import app.routers.chat
 import app.chat.session_manager
-from app.schemas.domain import User
+from app.schemas.models import User
 import uuid
 
 @pytest.fixture
