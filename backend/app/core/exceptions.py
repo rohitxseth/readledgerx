@@ -1,17 +1,35 @@
 class DomainException(Exception):
-    """Base class for domain exceptions."""
+    """Base for all application-level errors."""
     def __init__(self, message: str):
         self.message = message
         super().__init__(self.message)
 
+
 class EntityNotFoundError(DomainException):
-    """Raised when an entity is not found in the database/repository."""
     pass
+
 
 class AuthenticationError(DomainException):
-    """Raised during authentication failures (invalid credentials, expired token, etc)."""
     pass
 
+
 class BusinessLogicError(DomainException):
-    """Raised when a business rule is violated."""
+    """A business rule was violated (e.g. pages exceed book length)."""
     pass
+
+
+class BookResolutionError(DomainException):
+    """Could not resolve the book — title not found in DB or external APIs."""
+    pass
+
+
+class ReadingLimitError(BusinessLogicError):
+    """User tried to log/set more pages than the book contains."""
+    pass
+
+
+class ExternalServiceError(DomainException):
+    """An external dependency (Google Books, LLM) failed or timed out."""
+    def __init__(self, service: str, message: str):
+        self.service = service
+        super().__init__(f"{service}: {message}")

@@ -1,13 +1,8 @@
+"""Chat UI helpers — dict builders for Backend-Driven UI elements.
+
+All functions return plain dicts. The frontend's BduiRenderer
+switches on element["type"] and renders the appropriate widget.
 """
-Chat UI helpers — simple dict builders for Backend-Driven UI elements.
-
-All functions return plain dicts. The frontend renders them as UI widgets.
-"""
-
-
-# =====================================================================
-# Atomic UI Elements
-# =====================================================================
 
 
 def text(content: str, style: str = "default") -> dict:
@@ -16,14 +11,10 @@ def text(content: str, style: str = "default") -> dict:
 
 
 def action_buttons(buttons: list, layout: str = "horizontal") -> dict:
-    """Row of action buttons."""
     return {"type": "action_buttons", "layout": layout, "buttons": buttons}
 
 
-def button(
-    label: str, action: str, variant: str = "primary", payload: dict = None
-) -> dict:
-    """Single button dict (used inside action_buttons)."""
+def button(label: str, action: str, variant: str = "primary", payload: dict = None) -> dict:
     return {
         "label": label,
         "action": action,
@@ -33,29 +24,22 @@ def button(
 
 
 def progress(message: str, percent: int = None) -> dict:
-    """Progress indicator."""
     return {"type": "progress", "message": message, "percent": percent}
 
 
 def book_card(book: dict) -> dict:
-    """Book preview card (title, authors, thumbnail, page count)."""
     return {"type": "book_card", "data": book}
 
 
 def book_progress_card(progress_data: dict) -> dict:
-    """Book progress card (title, pages read, percentage, thumbnail)."""
     return {"type": "book_progress", "data": progress_data}
 
 
 def book_list(books: list) -> dict:
-    """A paginated list/grid of books."""
     return {"type": "book_list", "books": books}
 
 
-# =====================================================================
-# Composite Helpers
-# =====================================================================
-
+# Composite helpers
 
 def composite(elements: list) -> dict:
     """Bundle multiple UI elements into one response."""
@@ -63,22 +47,15 @@ def composite(elements: list) -> dict:
 
 
 def text_response(content: str, style: str = "default") -> dict:
-    """Shorthand: single text element wrapped in composite."""
     return composite([text(content, style)])
 
 
 def error_response(message: str) -> dict:
-    """Shorthand: error text wrapped in composite."""
     return composite([text(message, style="error")])
 
 
-# =====================================================================
-# Hardcoded Cards
-# =====================================================================
-
-
 def help_card() -> dict:
-    """A beautiful grid card showing available bot features."""
+    """Grid card showing available bot features."""
     return {
         "type": "help_card",
         "title": "Here's how I can assist you:",
@@ -111,45 +88,31 @@ def help_card() -> dict:
     }
 
 
-# =====================================================================
-# Domain Formatters
-# =====================================================================
-
-
 def single_book_progress(message: str, progress_data: dict) -> list:
-    """Format single book progress display."""
     elements = [text(message)]
     if progress_data:
         elements.append(book_progress_card(progress_data))
     return elements
 
 
-# =====================================================================
-# Element Summarizer
-# =====================================================================
-
-
 def summarize_elements(elements: list, include_text: bool = True) -> list[str]:
-    """Build a plain-text summary list from BDUI elements.
-
-    Used for DB storage and LLM context enrichment.
-    """
+    """Build a plain-text summary from BDUI elements (for DB storage / LLM context)."""
     parts: list[str] = []
     for el in elements:
-        el_type = el.get("type", "")
-        if el_type == "text":
+        t = el.get("type", "")
+        if t == "text":
             if include_text:
                 parts.append(el.get("content", ""))
-        elif el_type == "action_buttons":
+        elif t == "action_buttons":
             labels = [b.get("label", "") for b in el.get("buttons", [])]
             if labels:
                 parts.append(f"[Actions: {', '.join(labels)}]")
-        elif el_type == "progress":
+        elif t == "progress":
             parts.append(f"[Progress: {el.get('message', '')}]")
-        elif el_type == "book_card":
+        elif t == "book_card":
             data = el.get("data", {})
             parts.append(f"[Book: {data.get('title', 'Unknown')}]")
-        elif el_type == "book_progress":
+        elif t == "book_progress":
             data = el.get("data", {})
             parts.append(
                 f"[Progress: {data.get('title', 'Unknown')} — "

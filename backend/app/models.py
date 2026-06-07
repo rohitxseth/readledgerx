@@ -114,10 +114,7 @@ Index("idx_reading_sessions_book_id", reading_sessions.c.book_id)
 Index("idx_reading_sessions_read_on", reading_sessions.c.read_on)
 Index("idx_rs_user_book", reading_sessions.c.user_id, reading_sessions.c.book_id)
 
-
-# ==============================================================================
-# CHAT_SESSIONS TABLE: Conversation sessions for the router-agent chat
-# ==============================================================================
+# Chat tables
 
 chat_sessions = Table(
     "chat_sessions",
@@ -154,10 +151,6 @@ chat_sessions = Table(
 
 Index("idx_chat_sessions_user_id", chat_sessions.c.user_id)
 
-
-# ==============================================================================
-# CHAT_MESSAGES TABLE: Individual messages within a chat session
-# ==============================================================================
 
 chat_messages = Table(
     "chat_messages",

@@ -1,56 +1,41 @@
-"""Session Manager — conversation sessions backed by PostgreSQL.
+"""Session manager — chat session CRUD backed by SQLAlchemy Core.
 
-Uses SQLAlchemy async engine and Core table definitions.
+Manages conversation sessions and message persistence for the chat system.
 """
 
+import json
 import logging
 from datetime import datetime, timezone
 
-from sqlalchemy import select, insert, update
+from sqlalchemy import select, insert, update, desc
 
 from app.database import async_engine
 from app.models import chat_sessions, chat_messages
 
 logger = logging.getLogger(__name__)
 
-
-# --------------------------------------------------------------------
-# Session CRUD
-# --------------------------------------------------------------------
+_ALLOWED_SESSION_COLUMNS = frozenset({"metadata", "message_count", "is_active", "name"})
 
 
-async def create_session(
-    user_id: str,
-    session_name: str | None = None,
-) -> dict:
-    """Create a new conversation session."""
+async def create_session(user_id: str, session_name: str | None = None) -> dict:
+    now = datetime.now(timezone.utc)
+    if not session_name:
+        session_name = f"Chat — {now.strftime('%Y-%m-%d %H:%M')}"
+
     try:
-        now = datetime.now(timezone.utc)
-        if not session_name:
-            session_name = f"Chat — {now.strftime('%Y-%m-%d %H:%M')}"
-
         async with async_engine.begin() as conn:
             stmt = (
                 insert(chat_sessions)
                 .values(
                     user_id=user_id,
                     name=session_name,
-                    metadata={},
+                    metadata="{}",
                     message_count=0,
                     is_active=True,
                     created_at=now,
                     updated_at=now,
                 )
-                .returning(
-                    chat_sessions.c.id,
-                    chat_sessions.c.user_id,
-                    chat_sessions.c.name,
-                    chat_sessions.c.metadata,
-                    chat_sessions.c.message_count,
-                    chat_sessions.c.is_active,
-                    chat_sessions.c.created_at,
-                    chat_sessions.c.updated_at,
-                )
+                .returning(chat_sessions)
             )
             result = await conn.execute(stmt)
             row = result.first()
@@ -65,12 +50,12 @@ async def create_session(
 
 
 async def load_session(session_id: str) -> dict:
-    """Load an existing session by ID. Returns {} if not found."""
     try:
         async with async_engine.begin() as conn:
-            stmt = select(chat_sessions).where(
-                chat_sessions.c.id == session_id,
-                chat_sessions.c.is_active == True
+            stmt = (
+                select(chat_sessions)
+                .where(chat_sessions.c.id == session_id)
+                .where(chat_sessions.c.is_active == True)
             )
             result = await conn.execute(stmt)
             row = result.first()
@@ -80,26 +65,21 @@ async def load_session(session_id: str) -> dict:
         return {}
 
 
-_ALLOWED_SESSION_COLUMNS = frozenset({"metadata", "message_count", "is_active", "name"})
-
-
 async def update_session(session_id: str, updates: dict) -> bool:
-    """Update session fields. Automatically refreshes updated_at."""
     try:
-        safe_updates = {"updated_at": datetime.now(timezone.utc)}
-
+        values = {"updated_at": datetime.now(timezone.utc)}
         for key, value in updates.items():
             if key not in _ALLOWED_SESSION_COLUMNS:
                 logger.warning("Skipping unknown column in session update: %s", key)
                 continue
-            safe_updates[key] = value
+            values[key] = value
 
+        stmt = (
+            update(chat_sessions)
+            .where(chat_sessions.c.id == session_id)
+            .values(**values)
+        )
         async with async_engine.begin() as conn:
-            stmt = (
-                update(chat_sessions)
-                .where(chat_sessions.c.id == session_id)
-                .values(**safe_updates)
-            )
             await conn.execute(stmt)
         return True
     except Exception as e:
@@ -108,7 +88,6 @@ async def update_session(session_id: str, updates: dict) -> bool:
 
 
 async def get_user_sessions(user_id: str, limit: int = 50) -> list:
-    """Get a user's recent active sessions."""
     try:
         async with async_engine.begin() as conn:
             stmt = (
@@ -119,11 +98,9 @@ async def get_user_sessions(user_id: str, limit: int = 50) -> list:
                     chat_sessions.c.created_at,
                     chat_sessions.c.updated_at,
                 )
-                .where(
-                    chat_sessions.c.user_id == user_id,
-                    chat_sessions.c.is_active == True,
-                )
-                .order_by(chat_sessions.c.updated_at.desc())
+                .where(chat_sessions.c.user_id == user_id)
+                .where(chat_sessions.c.is_active == True)
+                .order_by(desc(chat_sessions.c.updated_at))
                 .limit(limit)
             )
             result = await conn.execute(stmt)
@@ -133,11 +110,6 @@ async def get_user_sessions(user_id: str, limit: int = 50) -> list:
         return []
 
 
-# --------------------------------------------------------------------
-# Message CRUD
-# --------------------------------------------------------------------
-
-
 async def add_message(
     session_id: str,
     role: str,
@@ -145,8 +117,8 @@ async def add_message(
     message_type: str = "text",
     ui_payload: dict | None = None,
 ) -> str:
-    """Add a message to a conversation session. Returns message ID."""
     try:
+        ui_json = json.dumps(ui_payload) if ui_payload else None
         now = datetime.now(timezone.utc)
 
         async with async_engine.begin() as conn:
@@ -157,7 +129,7 @@ async def add_message(
                     role=role,
                     content=content,
                     message_type=message_type,
-                    ui_payload=ui_payload,
+                    ui_payload=ui_json,
                     created_at=now,
                 )
                 .returning(chat_messages.c.id)
@@ -167,8 +139,8 @@ async def add_message(
             message_id = str(row[0]) if row else ""
 
             if message_id:
-                # Increment message count
-                update_stmt = (
+                # bump the message counter on the parent session
+                await conn.execute(
                     update(chat_sessions)
                     .where(chat_sessions.c.id == session_id)
                     .values(
@@ -176,12 +148,9 @@ async def add_message(
                         updated_at=now,
                     )
                 )
-                await conn.execute(update_stmt)
                 logger.info(
                     "session: added %s message %s to session %s",
-                    role,
-                    message_id,
-                    session_id,
+                    role, message_id, session_id,
                 )
             return message_id
 
@@ -191,28 +160,23 @@ async def add_message(
 
 
 async def get_conversation_history(session_id: str, limit: int = 50) -> list:
-    """Get ordered conversation history for a session (oldest first)."""
     try:
         async with async_engine.begin() as conn:
             stmt = (
-                select(
-                    chat_messages.c.id,
-                    chat_messages.c.session_id,
-                    chat_messages.c.role,
-                    chat_messages.c.content,
-                    chat_messages.c.message_type,
-                    chat_messages.c.ui_payload,
-                    chat_messages.c.created_at,
-                )
+                select(chat_messages)
                 .where(chat_messages.c.session_id == session_id)
-                .order_by(chat_messages.c.created_at.asc())
+                .order_by(chat_messages.c.created_at)
                 .limit(limit)
             )
             result = await conn.execute(stmt)
             rows = []
             for row in result:
                 data = dict(row._mapping)
-                # SQLAlchemy JSONB automatically parses the ui_payload dict, no need for json.loads
+                if data.get("ui_payload") and isinstance(data["ui_payload"], str):
+                    try:
+                        data["ui_payload"] = json.loads(data["ui_payload"])
+                    except (json.JSONDecodeError, TypeError):
+                        pass
                 rows.append(data)
             return rows
     except Exception as e:

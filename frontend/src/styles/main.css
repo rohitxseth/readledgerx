@@ -1028,3 +1028,40 @@ body {
   color: var(--text-primary);
   font-family: monospace;
 }
+
+/* Inline code in markdown text */
+.inline-code {
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+  padding: 0.15em 0.4em;
+  border-radius: 4px;
+  font-size: 0.88em;
+  font-family: "SF Mono", "Fira Code", monospace;
+  border: 1px solid var(--border-color);
+}
+
+/* Error boundary fallback */
+.error-boundary {
+  padding: 1rem;
+  background: var(--bg-secondary);
+  border: 1px solid var(--error);
+  border-radius: 8px;
+  text-align: center;
+  color: var(--text-secondary);
+  font-size: 0.9rem;
+}
+
+.error-boundary button {
+  margin-top: 0.5rem;
+  padding: 0.4rem 1rem;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  color: var(--text-primary);
+  cursor: pointer;
+  font-size: 0.85rem;
+}
+
+.error-boundary button:hover {
+  background: var(--border-color);
+}

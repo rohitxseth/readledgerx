@@ -2,6 +2,7 @@ import BookPreviewCard from "./BookPreviewCard";
 import BookProgressCard from "./BookProgressCard";
 import PaginatedBookList from "./PaginatedBookList";
 import HelpCard from "./HelpCard";
+import ErrorBoundary from "./ErrorBoundary";
 
 /**
  * Renders a single BDUI element dict returned by the backend.
@@ -18,7 +19,9 @@ function BduiRenderer({ element, onAction }) {
       return (
         <div className="bdui-composite">
           {(element.elements || []).map((child, i) => (
-            <BduiRenderer key={i} element={child} onAction={onAction} />
+            <ErrorBoundary key={i}>
+              <BduiRenderer element={child} onAction={onAction} />
+            </ErrorBoundary>
           ))}
         </div>
       );
@@ -159,25 +162,45 @@ function BduiRenderer({ element, onAction }) {
   }
 }
 
-// Simple markdown-ish renderer for bold text and newlines
+/**
+ * Lightweight inline-markdown renderer.
+ * Handles: **bold**, *italic*, `code`, and [links](url).
+ * We intentionally skip full markdown parsing — this is chat UI, not a docs page.
+ */
 function renderMarkdown(text) {
   if (!text) return null;
-  // Split on newlines first
+
   const lines = text.split("\n");
-  
+
   return lines.map((line, lineIdx) => {
-    // Split on **bold** patterns
-    const parts = line.split(/(\*\*[^*]+\*\*)/g);
-    const renderedLine = parts.map((part, i) => {
+    // tokenise on inline patterns: bold, italic, code, links
+    const tokenPattern = /(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`|\[[^\]]+\]\([^)]+\))/g;
+    const parts = line.split(tokenPattern);
+
+    const rendered = parts.map((part, i) => {
       if (part.startsWith("**") && part.endsWith("**")) {
         return <strong key={i}>{part.slice(2, -2)}</strong>;
+      }
+      if (part.startsWith("*") && part.endsWith("*") && part.length > 2) {
+        return <em key={i}>{part.slice(1, -1)}</em>;
+      }
+      if (part.startsWith("`") && part.endsWith("`")) {
+        return <code key={i} className="inline-code">{part.slice(1, -1)}</code>;
+      }
+      const linkMatch = part.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
+      if (linkMatch) {
+        return (
+          <a key={i} href={linkMatch[2]} target="_blank" rel="noopener noreferrer">
+            {linkMatch[1]}
+          </a>
+        );
       }
       return <span key={i}>{part}</span>;
     });
 
     return (
       <span key={lineIdx}>
-        {renderedLine}
+        {rendered}
         {lineIdx < lines.length - 1 && <br />}
       </span>
     );

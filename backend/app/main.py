@@ -7,7 +7,10 @@ from sqlalchemy import text as sa_text
 from app.routers import auth_router, chat_router
 from app.config.logging_config import setup_logging
 from app.config.settings import settings
-from app.core.exceptions import DomainException, EntityNotFoundError, AuthenticationError, BusinessLogicError
+from app.core.exceptions import (
+    DomainException, EntityNotFoundError, AuthenticationError,
+    BusinessLogicError, ExternalServiceError,
+)
 from app.database import async_engine
 from app.events.event_bus import event_bus
 from app.events.user_events import UserRegisteredEvent, UserLoggedInEvent
@@ -56,6 +59,11 @@ async def business_logic_handler(request: Request, exc: BusinessLogicError):
 @app.exception_handler(DomainException)
 async def domain_exception_handler(request: Request, exc: DomainException):
     return JSONResponse(status_code=400, content={"detail": exc.message})
+
+
+@app.exception_handler(ExternalServiceError)
+async def external_service_handler(request: Request, exc: ExternalServiceError):
+    return JSONResponse(status_code=502, content={"detail": exc.message})
 
 
 app.include_router(auth_router)
