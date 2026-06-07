@@ -63,9 +63,9 @@ async def get_current_user(
     credentials: HTTPAuthorizationCredentials = Depends(security),
     user_repo: UserRepository = Depends(get_user_repository),
 ):
-    from app.services.auth_service import AuthService
+    from app.services.auth_service import decode_token
     token = credentials.credentials
-    payload = AuthService.decode_token(token)
+    payload = decode_token(token)
 
     if not payload:
         raise AuthenticationError("Invalid authentication credentials")
