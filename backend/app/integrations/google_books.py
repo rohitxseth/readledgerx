@@ -99,5 +99,5 @@ class GoogleBooksClient:
 
                 return books
 
-        except Exception as e:
+        except Exception:
             return []
