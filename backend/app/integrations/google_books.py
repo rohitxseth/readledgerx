@@ -43,5 +43,9 @@ class GoogleBooksClient:
 
                 return books
 
-        except Exception:
-            return []
+        except httpx.HTTPStatusError as e:
+            if e.response.status_code == 429:
+                raise Exception("Google Books APIAPI Rate Limit Exceeded (429 Too Many Requests). Please try again later.")
+            raise Exception(f"Failed to fetch books: {e}")
+        except Exception as e:
+            raise Exception(f"An unexpected error occurred while searching for books: {e}")
