@@ -2,13 +2,11 @@ import logging
 from fastapi import APIRouter, HTTPException, Depends, status
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy.exc import IntegrityError
-from app.core.dependencies import get_user_repository
+from app.core.dependencies import get_user_repository, get_auth_service
 from app.repositories import UserRepository
-from app.services.auth_service import (
-    hash_password,
-    verify_password,
-    create_access_token,
-)
+from app.services.auth_service import AuthService
+from app.events.event_bus import event_bus
+from app.events.user_events import UserRegisteredEvent, UserLoggedInEvent
 
 logger = logging.getLogger(__name__)
 
@@ -35,7 +33,9 @@ class AuthResponse(BaseModel):
     "/register", response_model=AuthResponse, status_code=status.HTTP_201_CREATED
 )
 async def register(
-    request: RegisterRequest, user_repo: UserRepository = Depends(get_user_repository)
+    request: RegisterRequest,
+    user_repo: UserRepository = Depends(get_user_repository),
+    auth_service: AuthService = Depends(get_auth_service),
 ):
     logger.info(f"Registration attempt for: {request.email}")
 
@@ -47,7 +47,7 @@ async def register(
             detail="Email already registered",
         )
 
-    hashed = hash_password(request.password)
+    hashed = auth_service.hash_password(request.password)
 
     try:
         user = await user_repo.create(request.email, hashed)
@@ -59,13 +59,14 @@ async def register(
             detail="Email already registered",
         )
 
-    token = create_access_token({"sub": str(user.id)})
+    token = auth_service.create_access_token({"sub": str(user.id)})
+    await event_bus.publish(UserRegisteredEvent(user_id=str(user.id), email=user.email))
     return AuthResponse(token=token, user_id=str(user.id), user_email=user.email)
-
-
 @router.post("/login", response_model=AuthResponse)
 async def login(
-    request: LoginRequest, user_repo: UserRepository = Depends(get_user_repository)
+    request: LoginRequest,
+    user_repo: UserRepository = Depends(get_user_repository),
+    auth_service: AuthService = Depends(get_auth_service),
 ):
     logger.info(f"Login attempt for: {request.email}")
 
@@ -77,7 +78,7 @@ async def login(
             detail="Invalid email or password",
         )
 
-    if not user.hashed_password or not verify_password(
+    if not user.hashed_password or not auth_service.verify_password(
         request.password, user.hashed_password
     ):
         logger.warning(f"Login failed - invalid password: {request.email}")
@@ -88,5 +89,6 @@ async def login(
 
     await user_repo.update_last_login(user.id)
     logger.info(f"Login successful: {user.email}")
-    token = create_access_token({"sub": str(user.id)})
+    token = auth_service.create_access_token({"sub": str(user.id)})
+    await event_bus.publish(UserLoggedInEvent(user_id=str(user.id), email=user.email))
     return AuthResponse(token=token, user_id=str(user.id), user_email=user.email)

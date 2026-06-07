@@ -2,6 +2,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from sqlalchemy import select, insert, func
 from app.models import books
 from app.schemas.models import Book
+from app.domain.mappers import BookMapper
 import uuid as uuid_module
 
 
@@ -13,23 +14,21 @@ class BookRepository:
         stmt = select(books).where(books.c.id == book_id)
         result = await self.conn.execute(stmt)
         row = result.first()
-        return Book.from_db(dict(row._mapping)) if row else None
+        return BookMapper.from_db(dict(row._mapping)) if row else None
 
     async def get_by_title(self, title: str) -> Book | None:
         stmt = select(books).where(func.lower(books.c.title).like(f"%{title.lower()}%"))
         result = await self.conn.execute(stmt)
         row = result.first()
-        return Book.from_db(dict(row._mapping)) if row else None
+        return BookMapper.from_db(dict(row._mapping)) if row else None
 
     async def get_by_google_volume_id(self, google_volume_id: str) -> Book | None:
         stmt = select(books).where(books.c.google_volume_id == google_volume_id)
         result = await self.conn.execute(stmt)
         row = result.first()
-        return Book.from_db(dict(row._mapping)) if row else None
+        return BookMapper.from_db(dict(row._mapping)) if row else None
 
     async def create(self, book: Book) -> Book:
-        """Insert a new book into the database."""
-
         published_year = None
         if book.published_date:
             try:
@@ -57,4 +56,4 @@ class BookRepository:
         )
         result = await self.conn.execute(stmt)
         row = result.first()
-        return Book.from_db(dict(row._mapping))
+        return BookMapper.from_db(dict(row._mapping))

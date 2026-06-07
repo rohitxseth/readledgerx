@@ -2,6 +2,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from sqlalchemy import select, insert, func, desc, delete, update
 from app.models import reading_sessions, books
 from app.schemas.models import ReadingSession, BookProgress
+from app.domain.mappers import ReadingSessionMapper, BookProgressMapper
 from datetime import datetime
 import uuid as uuid_module
 
@@ -39,7 +40,7 @@ class ReadingRepository:
         )
         result = await self.conn.execute(stmt)
         row = result.first()
-        return ReadingSession.from_db(dict(row._mapping))
+        return ReadingSessionMapper.from_db(dict(row._mapping))
 
     async def get_book_progress(
         self, user_id: uuid_module.UUID, book_id: uuid_module.UUID
@@ -70,16 +71,10 @@ class ReadingRepository:
 
         result = await self.conn.execute(stmt)
         row = result.first()
-
         if not row:
             return None
 
-        data = dict(row._mapping)
-        pages_read = data["pages_read"] or 0
-        total_pages = data["total_pages"] or 1
-        data["progress_percentage"] = round((pages_read / total_pages) * 100, 2)
-
-        return BookProgress.from_db(data)
+        return BookProgressMapper.from_db(dict(row._mapping))
 
     async def get_all_progress(self, user_id: uuid_module.UUID) -> list[BookProgress]:
         stmt = (
@@ -107,16 +102,7 @@ class ReadingRepository:
         )
 
         result = await self.conn.execute(stmt)
-        progress_list = []
-
-        for row in result:
-            data = dict(row._mapping)
-            pages_read = data["pages_read"] or 0
-            total_pages = data["total_pages"] or 1
-            data["progress_percentage"] = round((pages_read / total_pages) * 100, 2)
-            progress_list.append(BookProgress.from_db(data))
-
-        return progress_list
+        return [BookProgressMapper.from_db(dict(row._mapping)) for row in result]
 
     async def reduce_reading_progress(
         self,
@@ -125,14 +111,12 @@ class ReadingRepository:
         pages_to_reduce: int,
         session_date: datetime | None = None,
     ) -> dict:
-        """Reduce reading progress by deleting most recent sessions"""
         if pages_to_reduce < 0:
             raise ValueError("Pages to reduce must be positive")
 
         if pages_to_reduce == 0:
             return {"pages_reduced": 0, "sessions_deleted": 0}
 
-        # Get all sessions for this book ordered by date (newest first)
         stmt = (
             select(reading_sessions)
             .where(
@@ -149,7 +133,6 @@ class ReadingRepository:
         if not sessions:
             raise ValueError("No reading sessions found for this book")
 
-        # Delete sessions from newest until we've reduced enough pages
         pages_reduced = 0
         sessions_to_delete = []
         remaining_pages_needed = pages_to_reduce
@@ -158,7 +141,6 @@ class ReadingRepository:
             session_pages = session_row.pages
 
             if session_pages <= remaining_pages_needed:
-                # Delete entire session
                 sessions_to_delete.append(session_row.id)
                 pages_reduced += session_pages
                 remaining_pages_needed -= session_pages
@@ -166,7 +148,6 @@ class ReadingRepository:
                 if remaining_pages_needed == 0:
                     break
             else:
-                # Partially reduce this session
                 new_pages = session_pages - remaining_pages_needed
                 update_stmt = (
                     update(reading_sessions)
@@ -178,7 +159,6 @@ class ReadingRepository:
                 remaining_pages_needed = 0
                 break
 
-        # Delete the marked sessions
         if sessions_to_delete:
             delete_stmt = delete(reading_sessions).where(
                 reading_sessions.c.id.in_(sessions_to_delete)
@@ -197,15 +177,11 @@ class ReadingRepository:
         target_pages: int,
         session_date: datetime | None = None,
     ) -> dict:
-        """Set reading progress to an absolute page number"""
         if target_pages < 0:
             raise ValueError("Target pages cannot be negative")
 
-        # Get current progress
         current_progress = await self.get_book_progress(user_id, book_id)
         current_pages = current_progress.pages_read if current_progress else 0
-
-        # Calculate difference
         pages_diff = target_pages - current_pages
 
         if pages_diff == 0:
@@ -219,7 +195,6 @@ class ReadingRepository:
         )
 
         if pages_diff > 0:
-            # Add pages
             stmt = (
                 insert(reading_sessions)
                 .values(
@@ -235,10 +210,9 @@ class ReadingRepository:
             return {
                 "action": "added",
                 "pages": pages_diff,
-                "session": ReadingSession.from_db(dict(row._mapping)),
+                "session": ReadingSessionMapper.from_db(dict(row._mapping)),
             }
         else:
-            # Reduce pages
             result = await self.reduce_reading_progress(
                 user_id, book_id, abs(pages_diff), session_date
             )
@@ -247,7 +221,6 @@ class ReadingRepository:
     async def remove_book_tracking(
         self, user_id: uuid_module.UUID, book_id: uuid_module.UUID
     ) -> int:
-        """Remove all reading sessions for a book (stop tracking)"""
         stmt = delete(reading_sessions).where(
             reading_sessions.c.user_id == user_id,
             reading_sessions.c.book_id == book_id,

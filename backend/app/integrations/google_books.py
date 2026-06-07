@@ -1,6 +1,7 @@
 import httpx
 import uuid
 from app.schemas.models import Book
+from app.domain.mappers import BookMapper
 
 
 class GoogleBooksClient:
@@ -8,7 +9,6 @@ class GoogleBooksClient:
     DEFAULT_PAGE_COUNT = 500
 
     def _is_valid_book(self, item: dict) -> bool:
-        """Check if a book has valid required fields."""
         volume_info = item.get("volumeInfo", {})
         page_count = volume_info.get("pageCount", 0)
         return page_count > 0
@@ -37,9 +37,9 @@ class GoogleBooksClient:
 
                 for item in english_books:
                     if self._is_valid_book(item):
-                        return Book.from_google_books(item, uuid.uuid4())
+                        return BookMapper.from_google_books(item, uuid.uuid4())
 
-                first_book = Book.from_google_books(english_books[0], uuid.uuid4())
+                first_book = BookMapper.from_google_books(english_books[0], uuid.uuid4())
                 if first_book.page_count <= 0:
                     first_book.page_count = self.DEFAULT_PAGE_COUNT
                 return first_book
@@ -50,19 +50,7 @@ class GoogleBooksClient:
     async def search_books(
         self, query: str, search_by: str | None = None, max_results: int = 10
     ) -> list[Book]:
-        """
-        Search for books by query string.
-
-        Args:
-            query: Search term (book title, author name, or general search)
-            search_by: Optional filter - "title" or "author"
-            max_results: Maximum number of results to return (default 10)
-
-        Returns:
-            List of Book objects matching the search
-        """
         try:
-            # Build search query based on search_by parameter
             if search_by == "author":
                 search_query = f"inauthor:{query}"
             elif search_by == "title":
@@ -84,17 +72,12 @@ class GoogleBooksClient:
                 books = []
                 for item in data.get("items", []):
                     volume_info = item.get("volumeInfo", {})
-
-                    # Only include English books
                     if volume_info.get("language") != "en":
                         continue
 
-                    book = Book.from_google_books(item, uuid.uuid4())
-
-                    # Set default page count if missing
+                    book = BookMapper.from_google_books(item, uuid.uuid4())
                     if book.page_count <= 0:
                         book.page_count = self.DEFAULT_PAGE_COUNT
-
                     books.append(book)
 
                 return books

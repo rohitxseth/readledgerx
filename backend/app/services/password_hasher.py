@@ -1,0 +1,20 @@
+from __future__ import annotations
+
+from typing import Protocol, runtime_checkable
+
+
+@runtime_checkable
+class IPasswordHasher(Protocol):
+    def hash(self, password: str) -> str: ...
+    def verify(self, plain: str, hashed: str) -> bool: ...
+
+
+class BcryptPasswordHasher:
+    def hash(self, password: str) -> str:
+        import bcrypt
+        salt = bcrypt.gensalt()
+        return bcrypt.hashpw(password.encode("utf-8"), salt).decode("utf-8")
+
+    def verify(self, plain: str, hashed: str) -> bool:
+        import bcrypt
+        return bcrypt.checkpw(plain.encode("utf-8"), hashed.encode("utf-8"))

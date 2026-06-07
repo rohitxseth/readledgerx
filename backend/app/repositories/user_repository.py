@@ -2,6 +2,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from sqlalchemy import select, insert, update
 from app.models import users
 from app.schemas.models import User
+from app.domain.mappers import UserMapper
 from datetime import datetime
 import uuid as uuid_module
 
@@ -14,13 +15,13 @@ class UserRepository:
         stmt = select(users).where(users.c.id == user_id)
         result = await self.conn.execute(stmt)
         row = result.first()
-        return User.from_db(dict(row._mapping)) if row else None
+        return UserMapper.from_db(dict(row._mapping)) if row else None
 
     async def get_by_email(self, email: str) -> User | None:
         stmt = select(users).where(users.c.email == email)
         result = await self.conn.execute(stmt)
         row = result.first()
-        return User.from_db(dict(row._mapping)) if row else None
+        return UserMapper.from_db(dict(row._mapping)) if row else None
 
     async def create(self, email: str, hashed_password: str) -> User:
         stmt = (
@@ -30,7 +31,7 @@ class UserRepository:
         )
         result = await self.conn.execute(stmt)
         row = result.first()
-        return User.from_db(dict(row._mapping))
+        return UserMapper.from_db(dict(row._mapping))
 
     async def update_last_login(self, user_id: uuid_module.UUID) -> None:
         stmt = (

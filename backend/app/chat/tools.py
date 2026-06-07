@@ -1,8 +1,7 @@
 import logging
 from datetime import datetime, timedelta
 from app.chat import ui
-from app.services.book_service import BookService
-from app.services.reading_service import ReadingService
+from app.core.dependencies import get_book_service, get_reading_service
 from app.integrations.google_books import GoogleBooksClient
 
 logger = logging.getLogger(__name__)
@@ -116,7 +115,7 @@ async def execute_log_reading(args: dict, context: dict) -> dict:
             "metadata_updates": {},
         }
 
-    book_service = BookService(conn)
+    book_service = get_book_service(conn)
     book = await book_service.resolve_book(book_title)
 
     if not book:
@@ -129,7 +128,7 @@ async def execute_log_reading(args: dict, context: dict) -> dict:
             "metadata_updates": {},
         }
 
-    reading_service = ReadingService(conn)
+    reading_service = get_reading_service(conn)
 
     if action == "remove":
         await reading_service.remove_book_tracking(user.id, book.id)
@@ -212,10 +211,10 @@ async def execute_show_progress(args: dict, context: dict) -> dict:
     filter_type = args.get("filter")
     conn = context.get("conn")
     user = context.get("user")
-    reading_service = ReadingService(conn)
+    reading_service = get_reading_service(conn)
 
     if book_title:
-        book_service = BookService(conn)
+        book_service = get_book_service(conn)
         book = await book_service.resolve_book(book_title)
         if not book:
             return {"elements": [ui.text(f"I couldn't find a book matching **'{book_title}'**.", style="warning"), ui.action_buttons([ui.button("Search Books", "search_books", "primary", {"query": book_title})])], "suggestions": ["Search books", "Show all progress"], "metadata_updates": {}}
@@ -266,13 +265,13 @@ async def execute_start_tracking(args: dict, context: dict) -> dict:
     if not book_title:
         return {"elements": [ui.text("Which book would you like to start tracking? Try: **track Atomic Habits**", style="warning")], "suggestions": ["Search for a book", "Help"], "metadata_updates": {}}
     
-    book_service = BookService(conn)
+    book_service = get_book_service(conn)
     book = await book_service.resolve_book(book_title)
 
     if not book:
         return {"elements": [ui.text(f"I couldn't find a book matching **'{book_title}'**. Please try a different title.", style="warning"), ui.action_buttons([ui.button("Search Books", "search_books", "primary", {"query": book_title})])], "suggestions": ["Search for a book", "Help"], "metadata_updates": {}}
 
-    reading_service = ReadingService(conn)
+    reading_service = get_reading_service(conn)
     existing_progress = await reading_service.get_book_progress(user.id, book.id)
 
     if existing_progress:

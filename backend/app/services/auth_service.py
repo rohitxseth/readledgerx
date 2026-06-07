@@ -1,37 +1,52 @@
-import bcrypt
-from jose import jwt, JWTError
-from datetime import datetime, timedelta
-from app.config.settings import settings
+from __future__ import annotations
+
+from app.services.password_hasher import IPasswordHasher, BcryptPasswordHasher
+from app.services.token_service import TokenService
+
+# Singletons used by the dependency injection layer
+_default_hasher: IPasswordHasher = BcryptPasswordHasher()
+_default_token_service: TokenService = TokenService()
 
 
-JWT_SECRET_KEY = settings.jwt_secret_key
+class AuthService:
+    def __init__(
+        self,
+        hasher: IPasswordHasher = _default_hasher,
+        token_service: TokenService = _default_token_service,
+    ):
+        self._hasher = hasher
+        self._token_service = token_service
 
+    def hash_password(self, password: str) -> str:
+        return self._hasher.hash(password)
+
+    def verify_password(self, plain: str, hashed: str) -> bool:
+        return self._hasher.verify(plain, hashed)
+
+    def create_access_token(self, data: dict) -> str:
+        return self._token_service.create_token(data)
+
+    @staticmethod
+    def decode_token(token: str) -> dict | None:
+        return _default_token_service.decode_token(token)
+
+
+# ---------------------------------------------------------------------------
+# Module-level helpers — kept for backward compatibility with any callers
+# that import these directly (e.g. routers, WebSocket auth)
+# ---------------------------------------------------------------------------
 
 def hash_password(password: str) -> str:
-    salt = bcrypt.gensalt()
-    hashed_bytes = bcrypt.hashpw(password.encode('utf-8'), salt)
-    return hashed_bytes.decode('utf-8')
+    return _default_hasher.hash(password)
 
 
-def verify_password(plain_password: str, hashed_password: str) -> bool:
-    return bcrypt.checkpw(plain_password.encode('utf-8'), hashed_password.encode('utf-8'))
+def verify_password(plain: str, hashed: str) -> bool:
+    return _default_hasher.verify(plain, hashed)
 
 
-def create_access_token(data: dict, expires_delta: timedelta | None = None) -> str:
-    to_encode = data.copy()
-
-    if expires_delta:
-        expire = datetime.utcnow() + expires_delta
-    else:
-        expire = datetime.utcnow() + timedelta(minutes=60*24*7) # 7 days default
-
-    to_encode.update({"exp": expire})
-    return jwt.encode(to_encode, JWT_SECRET_KEY, algorithm=settings.algorithm)
+def create_access_token(data: dict) -> str:
+    return _default_token_service.create_token(data)
 
 
 def decode_token(token: str) -> dict | None:
-    try:
-        payload = jwt.decode(token, JWT_SECRET_KEY, algorithms=[settings.algorithm])
-        return payload
-    except JWTError:
-        return None
+    return _default_token_service.decode_token(token)
