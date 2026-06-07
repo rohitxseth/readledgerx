@@ -178,7 +178,7 @@ async def execute_log_reading(args: dict, context: dict) -> dict:
     progress = await reading_service.get_book_progress(user.id, book.id)
     elements = [ui.text(message, style="success")]
     if progress:
-        elements.append(ui.book_progress_card(progress.to_dict()))
+        elements.append(ui.book_progress_card(progress.model_dump(mode="json")))
     elements.append(ui.action_buttons([ui.button("Log More Pages", "log_reading", "primary", {"book_title": book.title}), ui.button("Show All Progress", "show_progress", "secondary")]))
 
     return {"elements": elements, "suggestions": ["Log more pages", "Show progress", "Search books"], "metadata_updates": {"last_book_title": book.title}}
