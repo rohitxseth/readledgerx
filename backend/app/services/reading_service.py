@@ -1,23 +1,5 @@
 """
 ReadingService — orchestrates reading session and progress operations.
-
-SOLID: Dependency Inversion Principle (D) + Single Responsibility (S)
-----------------------------------------------------------------------
-1. DIP: Accepts IReadingRepository and IBookRepository interfaces instead of
-   concrete classes. The service never cares about SQL or DB connections.
-
-2. SRP: Business logic that previously lived in the repository
-   (progress_percentage calculation) now lives here — where it belongs.
-   Repositories are responsible for data access ONLY.
-
-Before refactoring (business logic leaked into repository):
-    # reading_repository.py
-    data["progress_percentage"] = round((pages_read / total_pages) * 100, 2)
-
-After refactoring (business logic in the service layer):
-    # reading_service.py
-    def _compute_progress_percentage(self, pages_read, total_pages) -> float:
-        ...
 """
 
 import uuid as uuid_module

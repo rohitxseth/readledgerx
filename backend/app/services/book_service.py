@@ -1,28 +1,5 @@
 """
 BookService — orchestrates book resolution.
-
-SOLID: Dependency Inversion Principle (D)
------------------------------------------
-This service accepts *interfaces* (IBookRepository, IBookSearchClient,
-BookIntelligenceService) via its constructor rather than instantiating
-concrete classes itself.
-
-Before refactoring:
-    class BookService:
-        def __init__(self, conn: AsyncConnection):
-            self.repo = BookRepository(conn)         # concrete — tightly coupled
-            self.google_client = GoogleBooksClient() # concrete — tightly coupled
-
-After refactoring:
-    class BookService:
-        def __init__(self, repo, search_client, intelligence):
-            ...  # receives abstractions — loosely coupled
-
-WHY THIS MATTERS:
-  - To test BookService, you can pass a FakeBookRepository and a
-    FakeSearchClient — no database, no HTTP calls needed.
-  - To swap Google Books for another API, you implement IBookSearchClient
-    and change one line in dependencies.py — zero changes inside BookService.
 """
 
 import logging
