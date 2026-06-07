@@ -1,8 +1,16 @@
 import logging
+import warnings
 from typing import Optional
 from pydantic import BaseModel, Field
 from app.config.llm_config import get_langchain_llm
 from app.schemas.models import Book
+
+warnings.filterwarnings(
+    "ignore", 
+    message=".*Expected `none` - serialized value may not be as expected.*", 
+    category=UserWarning,
+    module="pydantic.main"
+)
 
 logger = logging.getLogger(__name__)
 

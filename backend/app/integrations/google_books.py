@@ -2,6 +2,7 @@ import httpx
 import uuid
 from app.schemas.models import Book
 from app.domain.mappers import BookMapper
+from app.config.settings import settings
 
 
 class GoogleBooksClient:
@@ -20,9 +21,13 @@ class GoogleBooksClient:
                 search_query = query
 
             async with httpx.AsyncClient(timeout=5.0) as client:
+                params = {"q": search_query, "maxResults": max_results}
+                if settings.google_books_api_key:
+                    params["key"] = settings.google_books_api_key
+
                 response = await client.get(
                     self.BASE_URL,
-                    params={"q": search_query, "maxResults": max_results},
+                    params=params,
                 )
                 response.raise_for_status()
                 data = response.json()

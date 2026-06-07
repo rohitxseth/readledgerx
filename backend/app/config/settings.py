@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     openai_api_key: Optional[str] = None
     openai_model: str = Field(default="gpt-4")
     llm_temperature: float = Field(default=0.0)
+    google_books_api_key: Optional[str] = None
 
     model_config = SettingsConfigDict(
         env_file=".env",
