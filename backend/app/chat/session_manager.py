@@ -5,7 +5,7 @@ Uses SQLAlchemy async engine (same as the rest of ReadLedger).
 
 import json
 import logging
-from datetime import datetime
+from datetime import datetime, timezone
 
 from sqlalchemy import text as sa_text
 
@@ -25,7 +25,7 @@ async def create_session(
 ) -> dict:
     """Create a new conversation session."""
     try:
-        now = datetime.utcnow()
+        now = datetime.now(timezone.utc)
         if not session_name:
             session_name = f"Chat — {now.strftime('%Y-%m-%d %H:%M')}"
 
@@ -73,14 +73,19 @@ async def load_session(session_id: str) -> dict:
         return {}
 
 
+_ALLOWED_SESSION_COLUMNS = frozenset({"metadata", "message_count", "is_active", "name"})
+
+
 async def update_session(session_id: str, updates: dict) -> bool:
     """Update session fields. Automatically refreshes updated_at."""
     try:
-        # Build SET clause dynamically from updates
         set_parts = ["updated_at = :updated_at"]
-        params = {"id": session_id, "updated_at": datetime.utcnow()}
+        params = {"id": session_id, "updated_at": datetime.now(timezone.utc)}
 
         for key, value in updates.items():
+            if key not in _ALLOWED_SESSION_COLUMNS:
+                logger.warning("Skipping unknown column in session update: %s", key)
+                continue
             set_parts.append(f"{key} = :{key}")
             params[key] = value
 
@@ -131,7 +136,7 @@ async def add_message(
     """Add a message to a conversation session. Returns message ID."""
     try:
         ui_json = json.dumps(ui_payload) if ui_payload else None
-        now = datetime.utcnow()
+        now = datetime.now(timezone.utc)
 
         async with async_engine.begin() as conn:
             result = await conn.execute(

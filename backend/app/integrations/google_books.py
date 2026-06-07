@@ -8,45 +8,6 @@ class GoogleBooksClient:
     BASE_URL = "https://www.googleapis.com/books/v1/volumes"
     DEFAULT_PAGE_COUNT = 500
 
-    def _is_valid_book(self, item: dict) -> bool:
-        volume_info = item.get("volumeInfo", {})
-        page_count = volume_info.get("pageCount", 0)
-        return page_count > 0
-
-    async def search_by_title(self, title: str) -> Book | None:
-        try:
-            async with httpx.AsyncClient(timeout=5.0) as client:
-                response = await client.get(
-                    self.BASE_URL,
-                    params={"q": f"intitle:{title}", "maxResults": 5},
-                )
-                response.raise_for_status()
-                data = response.json()
-
-                if data.get("totalItems", 0) == 0:
-                    return None
-
-                english_books = [
-                    item
-                    for item in data.get("items", [])
-                    if item.get("volumeInfo", {}).get("language") == "en"
-                ]
-
-                if not english_books:
-                    return None
-
-                for item in english_books:
-                    if self._is_valid_book(item):
-                        return BookMapper.from_google_books(item, uuid.uuid4())
-
-                first_book = BookMapper.from_google_books(english_books[0], uuid.uuid4())
-                if first_book.page_count <= 0:
-                    first_book.page_count = self.DEFAULT_PAGE_COUNT
-                return first_book
-
-        except Exception:
-            return None
-
     async def search_books(
         self, query: str, search_by: str | None = None, max_results: int = 10
     ) -> list[Book]:

@@ -9,7 +9,7 @@ develop-eggs/
 dist/
 downloads/
 eggs/
-.flakes8
+.flake8
 .ipynb_checkpoints/
 *.egg-info/
 .installed.cfg
@@ -17,6 +17,7 @@ eggs/
 MANIFEST
 
 # Environments
+.env
 .venv
 venv/
 venv.bak/
@@ -25,10 +26,15 @@ venv.bak/
 node_modules/
 frontend/node_modules/
 frontend/dist/
+frontend/package-lock.json
 
 # OS
 .DS_Store
 Thumbs.db
-frontend/package-lock.json
-frontend/package-lock.json
-package-lock.json
+
+# IDE
+.vscode/
+.idea/
+
+# Internal reference docs (not part of the project)
+.docs/

@@ -2,7 +2,6 @@ import logging
 from datetime import datetime, timedelta
 from app.chat import ui
 from app.core.dependencies import get_book_service, get_reading_service
-from app.integrations.google_books import GoogleBooksClient
 
 logger = logging.getLogger(__name__)
 
@@ -188,12 +187,14 @@ async def execute_log_reading(args: dict, context: dict) -> dict:
 async def execute_search_books(args: dict, context: dict) -> dict:
     query = args.get("query", "")
     search_by = args.get("search_by")
+    conn = context.get("conn")
 
     if not query:
         return {"elements": [ui.text("Please provide a search term.", style="warning")], "suggestions": ["Help"], "metadata_updates": {}}
 
-    client = GoogleBooksClient()
-    books = await client.search_books(query, search_by)
+    # use the injected book_service rather than instantiating GoogleBooksClient directly
+    book_service = get_book_service(conn)
+    books = await book_service.search_client.search_books(query, search_by)
 
     if not books:
         return {"elements": [ui.text(f"No books found matching '{query}'. Try a different search term.", style="info")], "suggestions": ["Search for another book", "Help"], "metadata_updates": {}}

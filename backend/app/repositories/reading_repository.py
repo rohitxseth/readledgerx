@@ -3,7 +3,8 @@ from sqlalchemy import select, insert, func, desc, delete, update
 from app.models import reading_sessions, books
 from app.schemas.models import ReadingSession, BookProgress
 from app.domain.mappers import ReadingSessionMapper, BookProgressMapper
-from datetime import datetime
+from app.domain.value_objects import PageCount
+from datetime import datetime, timezone
 import uuid as uuid_module
 
 
@@ -18,11 +19,11 @@ class ReadingRepository:
         pages_read: int,
         session_date: datetime | None = None,
     ) -> ReadingSession:
-        if pages_read < 0:
-            raise ValueError("Pages read cannot be negative")
+        # validate through value object — fails fast on negatives or absurd values
+        PageCount(pages_read)
 
         if session_date is None:
-            session_date = datetime.utcnow()
+            session_date = datetime.now(timezone.utc)
 
         read_on_date = (
             session_date.date() if isinstance(session_date, datetime) else session_date
@@ -188,7 +189,7 @@ class ReadingRepository:
             return {"action": "none", "pages": target_pages}
 
         if session_date is None:
-            session_date = datetime.utcnow()
+            session_date = datetime.now(timezone.utc)
 
         read_on_date = (
             session_date.date() if isinstance(session_date, datetime) else session_date

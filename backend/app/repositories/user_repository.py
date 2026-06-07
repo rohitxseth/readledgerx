@@ -3,7 +3,7 @@ from sqlalchemy import select, insert, update
 from app.models import users
 from app.schemas.models import User
 from app.domain.mappers import UserMapper
-from datetime import datetime
+from datetime import datetime, timezone
 import uuid as uuid_module
 
 
@@ -37,6 +37,6 @@ class UserRepository:
         stmt = (
             update(users)
             .where(users.c.id == user_id)
-            .values(last_login_at=datetime.utcnow())
+            .values(last_login_at=datetime.now(timezone.utc))
         )
         await self.conn.execute(stmt)

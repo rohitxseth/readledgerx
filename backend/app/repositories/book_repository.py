@@ -17,7 +17,9 @@ class BookRepository:
         return BookMapper.from_db(dict(row._mapping)) if row else None
 
     async def get_by_title(self, title: str) -> Book | None:
-        stmt = select(books).where(func.lower(books.c.title).like(f"%{title.lower()}%"))
+        # escape any LIKE-special chars so user input is matched literally
+        safe = title.lower().replace("%", "\\%").replace("_", "\\_")
+        stmt = select(books).where(func.lower(books.c.title).like(f"%{safe}%"))
         result = await self.conn.execute(stmt)
         row = result.first()
         return BookMapper.from_db(dict(row._mapping)) if row else None
