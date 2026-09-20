@@ -13,7 +13,7 @@ from fastapi import (
 )
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from app.core import get_db_connection, get_current_user
+from app.core.dependencies import get_db_connection, get_current_user
 from app.database import async_engine
 from app.schemas.chat import ChatRequest, ChatResponse
 from app.chat.chat_service import process_message
