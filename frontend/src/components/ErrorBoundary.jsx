@@ -1,6 +1,5 @@
 import { Component } from "react";
 
-// A malformed BDUI element from the server should break one message, not the page.
 class ErrorBoundary extends Component {
   constructor(props) {
     super(props);

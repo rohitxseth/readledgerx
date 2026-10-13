@@ -23,9 +23,6 @@ async function authFetch(endpoint, email, password) {
   return data;
 }
 
-// FastAPI sends {detail: "..."} for errors it raises and {detail: [{msg}, ...]}
-// for validation failures; anything else (a proxy's HTML page, an empty body)
-// gets a generic message rather than a JSON parse error.
 export async function errorMessage(response) {
   const body = await response.json().catch(() => null);
   const detail = body?.detail;

@@ -1,8 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { login, register } from "./auth";
 
-// Node 25+ defines its own localStorage global (undefined unless started with
-// --localstorage-file), which hides jsdom's, so the tests supply one.
 function memoryStorage() {
   const items = new Map();
   return {

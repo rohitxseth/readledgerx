@@ -1,5 +1,4 @@
 function HelpCard({ data, onSend }) {
-  // Examples are sent exactly as if the user had typed them.
   const sendExample = (example) => onSend(example.replace(/^"|"$/g, ""));
 
   return (
