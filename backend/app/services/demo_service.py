@@ -3,7 +3,6 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 from app.core.exceptions import ExternalServiceError
-from app.domain.matching import is_same_work
 from app.interfaces.client_interfaces import IBookSearchClient
 from app.interfaces.repository_interfaces import (
     IBookRepository,
@@ -18,12 +17,10 @@ logger = logging.getLogger(__name__)
 GUEST_LIFETIME = timedelta(days=8)
 
 SAMPLE_READING = [
-    ("Atomic Habits", "Clear", {9: 0.18, 6: 0.2, 3: 0.14}),
-    ("The Hobbit", "Tolkien", {8: 0.25, 4: 0.3, 1: 0.25}),
-    ("Dune", "Herbert", {1: 0.1, 0: 0.05}),
+    ("Atomic Habits", "3kMB0QEACAAJ", {9: 0.18, 6: 0.2, 3: 0.14}),
+    ("The Hobbit", "U799AY3yfqcC", {8: 0.25, 4: 0.3, 1: 0.25}),
+    ("Dune", "saONEAAAQBAJ", {1: 0.1, 0: 0.05}),
 ]
-# Shorter results are usually summaries and study guides.
-_MIN_PAGES = 100
 
 
 class DemoService:
@@ -46,8 +43,8 @@ class DemoService:
         await self._users.delete_guests_created_before(now - GUEST_LIFETIME)
         guest = await self._users.create(f"guest-{uuid4().hex}@guest.readledger.in", None)
 
-        for title, author, fraction_by_days_ago in SAMPLE_READING:
-            book = await self._find(title, author)
+        for title, volume_id, fraction_by_days_ago in SAMPLE_READING:
+            book = await self._find(title, volume_id)
             if not book:
                 continue
             for days_ago, fraction in fraction_by_days_ago.items():
@@ -59,25 +56,16 @@ class DemoService:
                 )
         return guest
 
-    async def _find(self, title: str, author: str) -> Book | None:
+    async def _find(self, title: str, volume_id: str) -> Book | None:
         """The catalogue first; Google Books only until each title is stored once."""
-
-        def matches(book: Book) -> bool:
-            return is_same_work(book, title, author) and book.page_count >= _MIN_PAGES
-
-        stored = await self._books.get_by_title(title)
-        if stored and matches(stored):
+        stored = await self._books.get_by_google_volume_id(volume_id)
+        if stored:
             return stored
 
         try:
-            results = await self._search.search_books(f"{title} {author}")
+            book = await self._search.get_volume(volume_id)
         except ExternalServiceError:
             # A demo with fewer sample books beats no demo.
             logger.warning("Demo book %r could not be looked up", title, exc_info=True)
             return None
-
-        found = next((book for book in results if matches(book)), None)
-        if not found:
-            return None
-        existing = await self._books.get_by_google_volume_id(found.google_books_id)
-        return existing or await self._books.create(found)
+        return await self._books.create(book) if book else None
