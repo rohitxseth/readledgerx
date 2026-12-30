@@ -1,5 +1,7 @@
 # ReadLedger
 
+[![CI](https://github.com/rohitxseth/readledgerx/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/rohitxseth/readledgerx/actions/workflows/ci.yml)
+
 A reading tracker you talk to. An LLM decides which operation a message means; deterministic domain services, shared with a REST API, do the work.
 
 ![ReadLedger demo](docs/demo.gif)
@@ -240,6 +242,7 @@ The root `Dockerfile` builds one image that serves the API, the WebSocket and th
 
 - **Secrets to set:** `DATABASE_URL` (a plain `postgresql://` URL works; use the direct connection, not the pooled one), `OPENAI_API_KEY` and `GOOGLE_BOOKS_API_KEY`. Render generates `JWT_SECRET_KEY`.
 - **Daily caps:** `DAILY_REQUESTS_PER_USER`, `DAILY_REQUESTS_TOTAL` and `DAILY_SIGNUPS_TOTAL` bound what a public instance can spend. They reset at midnight UTC and default to 0 (unlimited). Over the limit, REST returns `429` and the chat replies with the reason.
+- **Releases:** pushing to `deploy-production` deploys once GitHub Actions passes. It runs both test suites, then builds the image and starts it against an empty PostgreSQL.
 - **Health checks:** point the host at `/livez`, which leaves the database idle. `/health` also checks the database.
 
 ## Known limitations
