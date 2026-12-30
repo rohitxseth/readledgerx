@@ -21,7 +21,8 @@ from app.database import get_db
 from app.main import app
 from app.routers import chat as chat_router
 from app.schemas.chat import ChatRequest
-from tests.conftest import make_user
+from app.services.reading_service import ReadingService
+from tests.conftest import FakeBookRepository, FakeReadingRepository, make_user
 
 USER = make_user()
 
@@ -119,6 +120,11 @@ def stored_turn(monkeypatch):
     monkeypatch.setattr(
         chat_service, "get_conversation_history", get_conversation_history
     )
+    monkeypatch.setattr(
+        chat_service,
+        "get_reading_service",
+        lambda conn: ReadingService(FakeReadingRepository(), FakeBookRepository()),
+    )
     return saved
 
 
@@ -129,6 +135,14 @@ async def test_the_reply_carries_the_real_message_id(stored_turn):
 
     assert reply["message_id"] == "msg-2"  # the assistant row, not a generated uuid
     assert [m["role"] for m in stored_turn] == ["user", "assistant"]
+
+
+async def test_the_stored_reply_is_what_was_said(stored_turn, monkeypatch):
+    monkeypatch.setattr(chat_service, "get_llm", lambda: _RecordingLLM())
+    await chat_service.process_message(ChatRequest(message="hi"), USER, conn=None)
+
+    assert stored_turn[1]["content"] == "Sure."
+    assert stored_turn[1]["ui_payload"]["elements"][0]["content"] == "Sure."
 
 
 async def test_a_storage_failure_fails_the_turn(stored_turn, monkeypatch):

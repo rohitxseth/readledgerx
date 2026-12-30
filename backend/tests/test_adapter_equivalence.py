@@ -14,6 +14,7 @@ Nothing here touches a database, the network, or the LLM.
 """
 
 import inspect
+from datetime import UTC, date, datetime, timedelta
 
 import httpx
 import pytest
@@ -229,6 +230,7 @@ async def test_tracking_twice_is_idempotent_in_both(monkeypatch):
 @pytest.mark.parametrize("amount, expected_pages", [
     ({"pages": 40}, 40),
     ({"percentage": 25}, 103),      # int(0.25 * 412) — the conversion now lives in the service
+    ({"pages_left": 40}, 372),
 ])
 async def test_log(monkeypatch, amount, expected_pages):
     rest_world, agent_world = World(), World()
@@ -240,11 +242,76 @@ async def test_log(monkeypatch, amount, expected_pages):
     assert rest_world.books.names == agent_world.books.names == ["resolve"]
     assert rest_world.reading.calls == agent_world.reading.calls == [(
         "log_reading", (USER.id, DUNE.id),
-        {"action": "add", "pages": amount.get("pages"), "percentage": amount.get("percentage"), "session_date": None},
+        {
+            "action": "add", "pages": amount.get("pages"), "percentage": amount.get("percentage"),
+            "pages_left": amount.get("pages_left"), "session_date": None,
+        },
     )]
     assert rest_world.state() == agent_world.state()
     assert r.json()["pages"] == expected_pages
     assert r.json()["progress"] == card(a)
+
+
+@pytest.mark.parametrize("book, state", [
+    (DUNE, [(DUNE, 40), (DUNE, 30)]),
+    (HOBBIT, [(DUNE, 40), (HOBBIT, 30)]),
+])
+async def test_replacing_the_last_entry(monkeypatch, book, state):
+    rest_world, agent_world = World(), World()
+    for world in (rest_world, agent_world):
+        await world.seed(DUNE, 40)
+        await world.seed(DUNE, 20)
+    entry = {"action": "replace", "pages": 30}
+
+    r = await via_rest(rest_world, "POST", "/reading/log", json={"title": book.title, **entry})
+    a = await via_agent(agent_world, monkeypatch, "log_reading", {"book_title": book.title, **entry})
+
+    assert rest_world.state() == agent_world.state()
+    assert rest_world.state()[0] == sorted((str(b.id), pages) for b, pages in state)
+    assert r.json()["progress"] == card(a)
+    assert text(a) == f"Changed your last entry to **30 pages** of **'{book.title}'**."
+
+
+async def test_a_replacement_that_does_not_fit_changes_nothing(monkeypatch):
+    rest_world, agent_world = World(), World()
+    for world in (rest_world, agent_world):
+        await world.seed(DUNE, 40)
+        await world.seed(DUNE, 20)
+    before = rest_world.state()
+    entry = {"action": "replace", "pages": 500}
+
+    r = await via_rest(rest_world, "POST", "/reading/log", json={"title": "Dune", **entry})
+    a = await via_agent(agent_world, monkeypatch, "log_reading", {"book_title": "Dune", **entry})
+
+    assert r.status_code == 400
+    assert r.json()["detail"] == text(a)
+    assert "only has 372 pages left" in text(a)
+    assert rest_world.state() == agent_world.state() == before
+
+
+async def test_a_dated_log_names_the_day(monkeypatch):
+    a = await via_agent(
+        World(), monkeypatch, "log_reading", {"book_title": "Dune", "pages": 12, "date": "2026-12-20"}
+    )
+    assert text(a) == "Logged **12 pages** of **'Dune'** for 20 December."
+
+
+@pytest.mark.parametrize("tool, basis, reply", [
+    ("log_reading", "plan_or_opinion", "you haven't said how far you read"),
+    ("log_reading", "someone_else", "only your own reading"),
+    ("start_tracking", "considering", "Do you want it on your list?"),
+    ("start_tracking", "not_listed", "which book?"),
+])
+async def test_the_agent_saves_only_what_they_read_or_asked_for(monkeypatch, tool, basis, reply):
+    world = World()
+    await world.seed(DUNE, 40)
+    before = world.state()
+
+    a = await via_agent(world, monkeypatch, tool, {"basis": basis, "book_title": "Dune", "pages": 100})
+
+    assert reply in text(a)
+    assert world.books.names == world.reading.names == []
+    assert world.state() == before
 
 
 @pytest.mark.parametrize("body, status, message", [
@@ -337,6 +404,77 @@ async def test_progress(monkeypatch, query):
     assert r.json() == agent_books
 
 
+async def test_stats(monkeypatch):
+    rest_world, agent_world = World(), World()
+    for world in (rest_world, agent_world):
+        await world.seed(DUNE, 40)
+        await world.seed(HOBBIT, 25)
+
+    r = await via_rest(rest_world, "GET", "/reading/stats", params={"period": "today"})
+    a = await via_agent(agent_world, monkeypatch, "reading_stats", {"period": "today"})
+
+    assert r.status_code == 200
+    assert rest_world.reading.calls == agent_world.reading.calls == [
+        ("get_stats", (USER.id,), {
+            "period": "today", "book_id": None, "pages_per_day": None, "finish_by": None,
+        })
+    ]
+    assert r.json()["pages"] == 65
+    assert "**65 pages** today" in text(a)
+
+
+async def test_stats_for_one_book(monkeypatch):
+    rest_world, agent_world = World(), World()
+    for world in (rest_world, agent_world):
+        await world.seed(DUNE, 40)
+        await world.seed(HOBBIT, 25)
+
+    r = await via_rest(rest_world, "GET", "/reading/stats", params={"book_id": str(DUNE.id)})
+    a = await via_agent(agent_world, monkeypatch, "reading_stats", {"book_title": "Dune"})
+
+    assert rest_world.reading.calls == agent_world.reading.calls == [
+        ("get_stats", (USER.id,), {
+            "period": "this_week", "book_id": DUNE.id, "pages_per_day": None, "finish_by": None,
+        })
+    ]
+    assert r.json()["progress"] == card(a)
+    assert r.json()["forecast"]["pages_left"] == 372
+    assert "the last 372" in text(a)
+
+
+@pytest.mark.parametrize("question", [
+    {"pages_per_day": 31},
+    {"finish_by": (datetime.now(UTC) + timedelta(days=12)).date().isoformat()},
+])
+async def test_a_pace_or_deadline_gives_the_same_estimate(monkeypatch, question):
+    rest_world, agent_world = World(), World()
+    for world in (rest_world, agent_world):
+        await world.seed(DUNE, 40)
+
+    r = await via_rest(
+        rest_world, "GET", "/reading/stats", params={"book_id": str(DUNE.id), **question}
+    )
+    a = await via_agent(
+        agent_world, monkeypatch, "reading_stats", {"book_title": "Dune", **question}
+    )
+
+    assert rest_world.reading.calls == agent_world.reading.calls
+    finish = date.fromisoformat(r.json()["forecast"]["finish_on"])
+    assert finish == datetime.now(UTC).date() + timedelta(days=12)
+    assert r.json()["forecast"]["pages_per_day"] == 31
+    assert f"**{finish.day} {finish:%B %Y}**" in text(a)
+
+
+async def test_stats_for_an_unread_book_give_the_same_message(monkeypatch):
+    rest_world, agent_world = World(), World()
+
+    r = await via_rest(rest_world, "GET", "/reading/stats", params={"book_id": str(DUNE.id)})
+    a = await via_agent(agent_world, monkeypatch, "reading_stats", {"book_title": "Dune"})
+
+    assert r.status_code == 400
+    assert r.json()["detail"] == text(a) == "No pages have been logged for 'Dune' yet."
+
+
 # ---------------------------------------------------------------------------
 # The REST routes enforce JWT auth, like the chat endpoints
 # ---------------------------------------------------------------------------
@@ -346,6 +484,7 @@ async def test_progress(monkeypatch, query):
     ("POST", "/books/track", {"json": {"title": "Dune"}}),
     ("POST", "/reading/log", {"json": {"title": "Dune", "pages": 5}}),
     ("DELETE", "/reading/last", {}),
+    ("GET", "/reading/stats", {}),
     ("GET", "/progress", {}),
 ])
 async def test_routes_require_a_token(method, url, kwargs):

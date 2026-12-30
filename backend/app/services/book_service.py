@@ -1,6 +1,7 @@
 from pydantic import ValidationError
 
 from app.core.exceptions import BookResolutionError, BusinessLogicError
+from app.domain.matching import is_same_work
 from app.interfaces.client_interfaces import IBookIntelligence, IBookSearchClient
 from app.interfaces.repository_interfaces import IBookRepository
 from app.schemas.models import Book
@@ -28,6 +29,12 @@ class BookService:
             raise BusinessLogicError("Give something to search for.")
         return await self.search_client.search_books(
             query.strip(), search_by=search_by, max_results=max_results
+        )
+
+    async def find(self, title: str, author: str) -> Book | None:
+        results = await self.search_client.search_books(f"{title} {author}")
+        return next(
+            (book for book in results if is_same_work(book, title, author)), None
         )
 
     async def resolve(
