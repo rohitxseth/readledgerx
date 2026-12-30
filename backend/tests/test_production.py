@@ -13,7 +13,7 @@ from app.core import usage_limits
 from app.core.dependencies import get_current_user
 from app.core.exceptions import UsageLimitError
 from app.domain.mappers import BookMapper
-from app.main import app
+from app.main import Frontend, app
 from app.routers import chat as chat_router
 from app.schemas.chat import MAX_MESSAGE_CHARS, ChatRequest
 from tests.conftest import make_user
@@ -142,3 +142,17 @@ def test_cover_images_use_https():
     assert BookMapper.from_google_books(data, USER.id).thumbnail_url == (
         "https://books.google.com/x"
     )
+
+
+def test_browsers_recheck_every_file_without_a_hashed_name(tmp_path):
+    (tmp_path / "assets").mkdir()
+    (tmp_path / "index.html").write_text("ReadLedger")
+    (tmp_path / "assets" / "index-Ab12.js").write_text("1")
+    site = TestClient(Frontend(directory=tmp_path, html=True))
+
+    page = site.get("/")
+    again = site.get("/", headers={"If-None-Match": page.headers["etag"]})
+
+    assert page.headers["cache-control"] == again.headers["cache-control"] == "no-cache"
+    assert again.status_code == 304
+    assert "immutable" in site.get("/assets/index-Ab12.js").headers["cache-control"]

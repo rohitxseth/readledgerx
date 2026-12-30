@@ -1,7 +1,7 @@
 import logging
 from pathlib import Path
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -100,8 +100,18 @@ async def health():
     return {"status": "healthy", "database": "connected"}
 
 
+class Frontend(StaticFiles):
+    def file_response(self, full_path, *args, **kwargs) -> Response:
+        response = super().file_response(full_path, *args, **kwargs)
+        has_hashed_name = Path(full_path).parent.name == "assets"
+        response.headers["Cache-Control"] = (
+            "public, max-age=31536000, immutable" if has_hashed_name else "no-cache"
+        )
+        return response
+
+
 # The production image puts the built frontend here; in development Vite serves
 # it. Mounted last so that every API route takes precedence.
 STATIC_DIR = Path(__file__).resolve().parents[1] / "static"
 if STATIC_DIR.is_dir():
-    app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="frontend")
+    app.mount("/", Frontend(directory=STATIC_DIR, html=True), name="frontend")
