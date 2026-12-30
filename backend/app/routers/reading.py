@@ -1,4 +1,5 @@
 import datetime as dt
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
 
@@ -15,6 +16,8 @@ from app.schemas.models import (
     ProgressFilter,
     ProgressSort,
     ReadingLogResult,
+    ReadingStats,
+    StatsPeriod,
     UndoResult,
     User,
 )
@@ -29,6 +32,7 @@ class LogReadingRequest(BookReference):
     action: LogAction = "add"
     pages: int | None = None
     percentage: float | None = None
+    pages_left: int | None = None
     date: dt.date | None = None
 
 
@@ -50,6 +54,7 @@ async def log_reading(
         action=body.action,
         pages=body.pages,
         percentage=body.percentage,
+        pages_left=body.pages_left,
         session_date=body.date,
     )
 
@@ -60,6 +65,30 @@ async def undo_last_log(
     reading_service: ReadingService = Depends(get_reading_service),
 ):
     return await reading_service.undo_last_log(current_user.id)
+
+
+@router.get("/stats", response_model=ReadingStats)
+async def get_stats(
+    period: StatsPeriod = Query("this_week"),
+    book_id: UUID | None = Query(
+        None, description="Only this book, with an estimate of when it's finished."
+    ),
+    pages_per_day: int | None = Query(
+        None, ge=1, description="Estimate from this pace instead of the recent one."
+    ),
+    finish_by: dt.date | None = Query(
+        None, description="Estimate the pace needed to finish by this day."
+    ),
+    current_user: User = Depends(get_current_user),
+    reading_service: ReadingService = Depends(get_reading_service),
+):
+    return await reading_service.get_stats(
+        current_user.id,
+        period=period,
+        book_id=book_id,
+        pages_per_day=pages_per_day,
+        finish_by=finish_by,
+    )
 
 
 @progress_router.get("", response_model=list[BookProgress])

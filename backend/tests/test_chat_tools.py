@@ -6,16 +6,24 @@ survive into the next turn, and action buttons have to name the volume they
 refer to rather than just its title.
 """
 
+import uuid
+from datetime import UTC, date, datetime, timedelta
+
 import pytest
 
 from app.chat import tools
 from app.chat.tools import (
     _book_ref,
     _compact_search_results,
-    _is_non_specific_query,
+    _describe_stats,
+    _listed_volume_id,
+    _parse_date,
     _preferred_volume_id,
     _recent_results,
+    _refusal,
 )
+from app.core.exceptions import BusinessLogicError, ExternalServiceError
+from app.schemas.models import BookPages, BookProgress, Forecast, ReadingStats
 from app.services.book_service import BookService
 from tests.conftest import FakeBookRepository, FakeSearchClient, make_book
 
@@ -151,34 +159,40 @@ def test_button_payload_feeds_preferred_volume_id():
     assert _preferred_volume_id(clicked) == "vol_dune"
 
 
-# ---------------------------------------------------------------------------
-# search_books guard — the backstop behind the router's recommendation intercept
-# ---------------------------------------------------------------------------
-
-@pytest.mark.parametrize("query", [
-    "recommended",            # the literal query the agent was seen sending
-    "bestsellers",            # what it sent for "any good books?"
-    "good books",
-    "something to read",
-    "Best Books",
-    "recommended books for me",
-])
-def test_filler_only_queries_are_non_specific(query):
-    assert _is_non_specific_query(query)
+SHOWN = {"metadata": {"recent_search_results": [{"google_books_id": "vol_2"}]}}
 
 
-@pytest.mark.parametrize("query", [
-    "sci-fi",
-    "fiction",                # a genre is a real search, even though the agent
-    "science fiction",        # also invents it for recommendations
-    "Ayn Rand",
-    "stoicism",
-    "best sci-fi books",      # one real word is enough
-    "harry potter",
-    "books recommended by Bill Gates",
-])
-def test_queries_that_name_something_are_specific(query):
-    assert not _is_non_specific_query(query)
+def test_an_id_from_the_list_on_screen_is_used():
+    assert _listed_volume_id({"google_books_id": "vol_2"}, SHOWN) == "vol_2"
+
+
+@pytest.mark.parametrize("args", [{"google_books_id": "made_up"}, {}])
+def test_an_id_that_was_never_shown_is_ignored(args):
+    assert _listed_volume_id(args, SHOWN) is None
+
+
+@pytest.mark.parametrize("volume_id, refused", [("vol_2", False), ("made_up", True), (None, True)])
+def test_a_pick_past_the_list_is_refused_unless_the_book_is_on_it(volume_id, refused):
+    args = {"basis": "not_listed", "google_books_id": volume_id}
+    assert bool(_refusal(args, SHOWN)) is refused
+
+
+def test_dates_the_llm_works_out_are_kept():
+    assert _parse_date("2026-12-20").date() == date(2026, 12, 20)
+
+
+def test_yesterday_is_understood():
+    assert _parse_date("yesterday").date() == (datetime.now(UTC) - timedelta(days=1)).date()
+
+
+@pytest.mark.parametrize("missing", [None, ""])
+def test_no_date_means_today_by_default(missing):
+    assert _parse_date(missing) is None
+
+
+def test_a_date_it_cannot_read_is_never_saved_as_today():
+    with pytest.raises(BusinessLogicError, match="YYYY-MM-DD"):
+        _parse_date("last Monday")
 
 
 def _patch_search(monkeypatch, results):
@@ -189,17 +203,6 @@ def _patch_search(monkeypatch, results):
     )
     monkeypatch.setattr(tools, "get_book_service", lambda conn: service)
     return client
-
-
-async def test_non_specific_search_declines_without_hitting_the_catalogue(monkeypatch):
-    client = _patch_search(monkeypatch, results=[make_book(title="WHO Guidelines")])
-
-    result = await tools.execute_search_books({"query": "recommended"}, {"conn": None})
-
-    assert client.last_query is None  # Google Books never called
-    assert [el["type"] for el in result["elements"]] == ["text", "action_buttons"]
-    assert "can't recommend" in result["elements"][0]["content"]
-    assert result["metadata_updates"] == {}  # nothing remembered as "shown"
 
 
 @pytest.mark.parametrize("query, search_by", [
@@ -221,7 +224,124 @@ async def test_genuine_searches_still_return_results(monkeypatch, query, search_
     assert result["metadata_updates"]["recent_search_results"]
 
 
-@pytest.mark.parametrize("query", ["", "   ", "??"])
-def test_queries_without_words_are_not_treated_as_filler(query):
-    """Blank isn't a recommendation request; the service rejects it instead."""
-    assert not _is_non_specific_query(query)
+def _pick(title, author, reason="It fits.") -> dict:
+    return {"title": title, "author": author, "reason": reason}
+
+
+def _shown(result: dict) -> list[str]:
+    lists = [el for el in result["elements"] if el["type"] == "book_list"]
+    return [book["title"] for book in lists[0]["books"]] if lists else []
+
+
+HYPERION = make_book(title="Hyperion", authors=["Dan Simmons"], description="Google's blurb")
+
+
+async def test_a_recommendation_is_shown_with_its_reason(monkeypatch):
+    _patch_search(monkeypatch, results=[HYPERION])
+    result = await tools.execute_recommend_books(
+        {"books": [_pick("Hyperion", "Dan Simmons", "Epic like Dune.")]}, {"conn": None}
+    )
+
+    assert _shown(result) == ["Hyperion"]
+    assert result["elements"][1]["books"][0]["description"] == "Epic like Dune."
+    [remembered] = result["metadata_updates"]["recent_search_results"]
+    assert remembered["description"] == "Google's blurb"
+
+
+async def test_an_invented_book_is_dropped(monkeypatch):
+    _patch_search(monkeypatch, results=[HYPERION])
+    result = await tools.execute_recommend_books(
+        {"books": [_pick("The Sand Kings of Mars", "Dan Simmons"), _pick("Hyperion", "Dan Simmons")]},
+        {"conn": None},
+    )
+    assert _shown(result) == ["Hyperion"]
+
+
+async def test_a_book_they_already_track_is_dropped(monkeypatch):
+    _patch_search(monkeypatch, results=[HYPERION])
+    result = await tools.execute_recommend_books(
+        {"books": [_pick("Hyperion", "Dan Simmons")]},
+        {"conn": None, "reading": [_progress(title="Hyperion")]},
+    )
+    assert _shown(result) == []
+    assert result["metadata_updates"] == {}
+
+
+async def test_at_most_three_are_shown(monkeypatch):
+    books = [make_book(title=f"Book {word}", authors=["A. Writer"]) for word in ["One", "Two", "Three", "Four"]]
+    _patch_search(monkeypatch, results=books)
+    result = await tools.execute_recommend_books(
+        {"books": [_pick(book.title, "A. Writer") for book in books]}, {"conn": None}
+    )
+    assert _shown(result) == ["Book One", "Book Two", "Book Three"]
+    assert len(result["metadata_updates"]["recent_search_results"]) == 3
+
+
+async def test_recommending_survives_google_books_being_down(monkeypatch):
+    client = _patch_search(monkeypatch, results=[])
+
+    async def down(*args, **kwargs):
+        raise ExternalServiceError("Google Books", "Rate limit exceeded.")
+
+    monkeypatch.setattr(client, "search_books", down)
+    result = await tools.execute_recommend_books(
+        {"books": [_pick("Hyperion", "Dan Simmons")]}, {"conn": None}
+    )
+    assert _shown(result) == []
+    assert "couldn't confirm" in result["elements"][0]["content"]
+
+
+def _progress(title="Dune", pages_read=60, total_pages=412) -> BookProgress:
+    return BookProgress(
+        book_id=uuid.uuid4(),
+        title=title,
+        authors=["Frank Herbert"],
+        total_pages=total_pages,
+        pages_read=pages_read,
+        progress_percentage=round(pages_read / total_pages * 100, 2),
+        last_read_date=datetime.now(UTC),
+    )
+
+
+def _stats(**overrides) -> ReadingStats:
+    fields = {
+        "period": "this_week",
+        "pages": 107,
+        "days_read": 2,
+        "pages_per_day": 36,
+        "books": [BookPages(title="The Hobbit", pages=73), BookPages(title="Dune", pages=34)],
+    }
+    return ReadingStats(**{**fields, **overrides})
+
+
+def test_stats_name_the_period_the_total_and_each_book():
+    assert _describe_stats(_stats(), {}) == (
+        "**107 pages** this week, read on 2 days: The Hobbit 73, Dune 34. "
+        "That averages 36 a day."
+    )
+
+
+def test_an_empty_period_says_so():
+    empty = _stats(period="last_month", pages=0, days_read=0, pages_per_day=0, books=[])
+    assert _describe_stats(empty, {}) == "No pages logged last month."
+
+
+@pytest.mark.parametrize("args, sentence", [
+    ({}, "At your recent pace of about 27 pages a day, the last 134 would take about 5 days, until around **{}**."),
+    ({"pages_per_day": 27}, "At 27 pages a day, the last 134 would take about 5 days, until around **{}**."),
+    ({"finish_by": "a date"}, "Finishing the last 134 by **{}** takes about 27 pages a day."),
+])
+def test_a_forecast_says_what_it_is_based_on(args, sentence):
+    finish = datetime.now(UTC).date() + timedelta(days=5)
+    forecast = Forecast(pages_left=134, pages_per_day=27, finish_on=finish)
+    described = _describe_stats(_stats(progress=_progress(), forecast=forecast), args)
+    assert described.endswith(sentence.format(f"{finish.day} {finish:%B %Y}"))
+
+
+def test_no_recent_reading_means_no_guess():
+    assert "no pace to go on" in _describe_stats(_stats(progress=_progress()), {})
+
+
+def test_a_finished_book_needs_no_forecast():
+    finished = _progress(pages_read=412)
+    assert "pace" not in _describe_stats(_stats(progress=finished), {})

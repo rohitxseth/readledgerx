@@ -70,60 +70,56 @@ def help_card() -> dict:
             {
                 "icon": "trending-up",
                 "title": "View your reading progress",
-                "description": "See stats and progress for books you're reading.",
+                "description": "See how far you are in each book.",
                 "example": '"Show my progress"',
+            },
+            {
+                "icon": "calendar",
+                "title": "Ask about your reading",
+                "description": "Get your pace, totals and likely finish dates.",
+                "example": '"How many pages did I read this week?"',
+            },
+            {
+                "icon": "compass",
+                "title": "Find your next book",
+                "description": "Get picks based on what you've read.",
+                "example": '"What should I read next?"',
             },
         ],
     }
-
-
-def recommendation_decline() -> list[dict]:
-    return [
-        text(
-            "I can't recommend books yet — that isn't supported. "
-            "Here's what I can do instead:\n\n"
-            "- **Search by author** — *books by Ayn Rand*\n"
-            "- **Search by genre** — *sci-fi books*\n"
-            "- **Search by topic** — *books about stoicism*\n"
-            "- **Track a book you already have in mind** — *start tracking Dune*",
-            style="info",
-        ),
-        action_buttons(
-            [
-                button(
-                    "Search by genre", "search_prompt", "secondary", {"by": "genre"}
-                ),
-                button(
-                    "Search by author", "search_prompt", "secondary", {"by": "author"}
-                ),
-                button(
-                    "Search by topic", "search_prompt", "secondary", {"by": "topic"}
-                ),
-            ]
-        ),
-    ]
 
 
 def single_book_progress(message: str, progress_data: dict) -> list[dict]:
     return [text(message), book_progress_card(progress_data)]
 
 
-def summarize_elements(elements: list[dict]) -> list[str]:
-    parts = []
+def spoken(elements: list[dict]) -> str:
+    return "\n".join(el["content"] for el in elements if el["type"] == "text")
+
+
+def on_screen(elements: list[dict]) -> str:
+    lines = []
     for element in elements:
-        kind = element.get("type", "")
-        if kind == "text":
-            parts.append(element.get("content", ""))
-        elif kind == "action_buttons":
-            labels = [b.get("label", "") for b in element.get("buttons", [])]
-            if labels:
-                parts.append(f"[Actions: {', '.join(labels)}]")
-        elif kind == "progress":
-            parts.append(f"[Progress: {element.get('message', '')}]")
-        elif kind == "book_progress":
-            data = element.get("data", {})
-            parts.append(
-                f"[Progress: {data.get('title', 'Unknown')} — "
-                f"{data.get('progress_percentage', 0)}%]"
-            )
-    return parts
+        if element["type"] == "book_progress":
+            lines.append(describe_book(element["data"]))
+        elif element["type"] == "book_list":
+            lines.append(f"A list of {len(element['books'])}:")
+            lines += [
+                f"{number}. {describe_book(book)}"
+                for number, book in enumerate(element["books"], start=1)
+            ]
+    return "\n".join(lines)
+
+
+def describe_book(book: dict) -> str:
+    byline = f"{book['title']} by {', '.join(book.get('authors') or ['unknown'])}"
+    if "pages_read" not in book:
+        return f"{byline}, {book['page_count']} pages [id {book['google_books_id']}]"
+    if not book["pages_read"]:
+        return f"{byline}: not started, {book['total_pages']} pages"
+    return (
+        f"{byline}: {book['pages_read']} of {book['total_pages']} pages "
+        f"({int(book['progress_percentage'])}%), "
+        f"{book['total_pages'] - book['pages_read']} left, "
+        f"last read {str(book['last_read_date'])[:10]}"
+    )

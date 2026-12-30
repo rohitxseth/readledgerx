@@ -2,7 +2,7 @@ from datetime import date, datetime
 from typing import Protocol, runtime_checkable
 from uuid import UUID
 
-from app.schemas.models import Book, BookProgress, ReadingSession, User
+from app.schemas.models import Book, BookProgress, DailyPages, ReadingSession, User
 
 
 @runtime_checkable
@@ -42,6 +42,14 @@ class IReadingRepository(Protocol):
     ) -> BookProgress | None: ...
 
     async def get_all_progress(self, user_id: UUID) -> list[BookProgress]: ...
+
+    async def get_daily_pages(
+        self,
+        user_id: UUID,
+        start: date | None,
+        end: date,
+        book_id: UUID | None = None,
+    ) -> list[DailyPages]: ...
 
     async def reduce_reading_progress(
         self, user_id: UUID, book_id: UUID, pages_to_reduce: int

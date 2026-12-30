@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 from uuid import UUID
 
@@ -61,9 +61,25 @@ class NormalizedQuery(BaseModel):
     )
 
 
-LogAction = Literal["add", "set", "reduce", "remove"]
+LogAction = Literal["add", "set", "reduce", "remove", "replace"]
 ProgressFilter = Literal["completed", "in_progress", "not_started"]
 ProgressSort = Literal["pages_read", "percent_complete", "last_read"]
+StatsPeriod = Literal[
+    "today",
+    "yesterday",
+    "this_week",
+    "last_week",
+    "this_month",
+    "last_month",
+    "this_year",
+    "all_time",
+]
+
+
+class DailyPages(BaseModel):
+    title: str
+    read_on: date
+    pages: int
 
 
 # The outcomes below are returned by ReadingService and serialised as-is by the
@@ -85,6 +101,27 @@ class ReadingLogResult(BaseModel):
     pages_reduced: int | None = None  # can be less than asked for
     sessions_removed: int | None = None
     progress: BookProgress | None = None  # None once the book is untracked
+
+
+class BookPages(BaseModel):
+    title: str
+    pages: int
+
+
+class Forecast(BaseModel):
+    pages_left: int
+    pages_per_day: int
+    finish_on: date
+
+
+class ReadingStats(BaseModel):
+    period: StatsPeriod
+    pages: int
+    days_read: int
+    pages_per_day: int
+    books: list[BookPages]
+    progress: BookProgress | None = None
+    forecast: Forecast | None = None
 
 
 class UndoResult(BaseModel):

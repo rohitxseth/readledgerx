@@ -210,13 +210,13 @@ export function useChatWebSocket(
     return true;
   }, [isLoading, connected, sessionId, sendPayload]);
 
-  const sendAction = useCallback((action, payload) => {
+  const sendAction = useCallback((action, payload, label) => {
     if (isLoading || !connected) return false;
 
     streamingRef.current = { text: "", elements: [] };
     setMessages((prev) => [
       ...prev,
-      { role: "user", content: payload?.label || action.replace(/_/g, " ") },
+      { role: "user", content: label },
       { role: "assistant", _streaming: true, streamText: "", elements: [], progressMsg: null },
     ]);
     setIsLoading(true);

@@ -1,26 +1,34 @@
-from datetime import date
+from collections import Counter
+from datetime import UTC, date, datetime, timedelta
+from math import ceil
 from typing import get_args
 from uuid import UUID
 
 from app.core.exceptions import (
     BusinessLogicError,
+    DomainException,
     EntityNotFoundError,
     ReadingLimitError,
 )
 from app.interfaces.repository_interfaces import IBookRepository, IReadingRepository
 from app.schemas.models import (
     Book,
+    BookPages,
     BookProgress,
+    Forecast,
     LogAction,
     ProgressFilter,
     ProgressSort,
     ReadingLogResult,
     ReadingSession,
+    ReadingStats,
+    StatsPeriod,
     TrackingResult,
     UndoResult,
 )
 
 _MAX_PAGES = 100_000
+_PACE_DAYS = 14
 
 
 class ReadingService:
@@ -140,11 +148,18 @@ class ReadingService:
         action: LogAction = "add",
         pages: int | None = None,
         percentage: float | None = None,
+        pages_left: int | None = None,
         session_date: date | None = None,
     ) -> ReadingLogResult:
         if action not in get_args(LogAction):
             raise BusinessLogicError(f"Unknown action '{action}'.")
+        if action == "replace":
+            return await self._replace_last_log(
+                user_id, book_id, pages, percentage, pages_left, session_date
+            )
         book = await self._require_book(book_id)
+        if pages_left is not None:
+            action, pages = "set", self._page_reached(book, pages_left)
 
         if action == "remove":
             removed = await self.reading_repo.remove_book_tracking(user_id, book_id)
@@ -160,10 +175,7 @@ class ReadingService:
         elif action == "set":
             await self.set_reading_progress(user_id, book_id, amount, session_date)
         else:
-            if not await self.reading_repo.get_book_progress(user_id, book_id):
-                raise BusinessLogicError(
-                    f"No pages have been logged for '{book.title}' yet."
-                )
+            await self._require_progress(user_id, book)
             reduced = await self.reading_repo.reduce_reading_progress(
                 user_id, book_id, amount
             )
@@ -176,6 +188,33 @@ class ReadingService:
             pages_reduced=pages_reduced,
             progress=await self.reading_repo.get_book_progress(user_id, book_id),
         )
+
+    async def _replace_last_log(
+        self,
+        user_id: UUID,
+        book_id: UUID,
+        pages: int | None,
+        percentage: float | None,
+        pages_left: int | None,
+        session_date: date | None,
+    ) -> ReadingLogResult:
+        last = (await self.undo_last_log(user_id)).session
+        try:
+            result = await self.log_reading(
+                user_id,
+                book_id,
+                action="add" if percentage is None else "set",
+                pages=pages,
+                percentage=percentage,
+                pages_left=pages_left,
+                session_date=session_date or last.session_date,
+            )
+        except DomainException:
+            await self.reading_repo.create_session(
+                user_id, last.book_id, last.pages_read, last.session_date
+            )
+            raise
+        return result.model_copy(update={"action": "replace"})
 
     async def undo_last_log(self, user_id: UUID) -> UndoResult:
         session = await self.reading_repo.delete_latest_session(user_id)
@@ -191,11 +230,106 @@ class ReadingService:
             ),
         )
 
+    async def get_stats(
+        self,
+        user_id: UUID,
+        period: StatsPeriod = "this_week",
+        book_id: UUID | None = None,
+        pages_per_day: int | None = None,
+        finish_by: date | None = None,
+    ) -> ReadingStats:
+        today = datetime.now(UTC).date()
+        if period not in get_args(StatsPeriod):
+            raise BusinessLogicError(f"Unknown period '{period}'.")
+        if pages_per_day:
+            self._validate_pages(pages_per_day)
+        if finish_by and finish_by < today:
+            raise BusinessLogicError("A finish date can't be in the past.")
+
+        progress = None
+        if book_id:
+            book = await self._require_book(book_id)
+            progress = await self._require_progress(user_id, book)
+
+        start, end = self._period_bounds(period, today)
+        daily = await self.reading_repo.get_daily_pages(user_id, start, end, book_id)
+
+        pages_by_book = Counter()
+        for day in daily:
+            pages_by_book[day.title] += day.pages
+        pages = pages_by_book.total()
+        first_day = start or min((day.read_on for day in daily), default=end)
+
+        forecast = None
+        if progress:
+            pace = pages_per_day or await self._recent_pace(user_id, book_id, today)
+            forecast = self._forecast(progress, today, pace, finish_by)
+
+        return ReadingStats(
+            period=period,
+            pages=pages,
+            days_read=len({day.read_on for day in daily}),
+            pages_per_day=round(pages / ((end - first_day).days + 1)),
+            books=[
+                BookPages(title=title, pages=total)
+                for title, total in pages_by_book.most_common()
+            ],
+            progress=progress,
+            forecast=forecast,
+        )
+
     async def _require_book(self, book_id: UUID) -> Book:
         book = await self.book_repo.get_by_id(book_id)
         if book is None:
             raise EntityNotFoundError("Book not found.")
         return book
+
+    async def _require_progress(self, user_id: UUID, book: Book) -> BookProgress:
+        progress = await self.reading_repo.get_book_progress(user_id, book.id)
+        if progress is None:
+            raise BusinessLogicError(
+                f"No pages have been logged for '{book.title}' yet."
+            )
+        return progress
+
+    @staticmethod
+    def _period_bounds(period: StatsPeriod, today: date) -> tuple[date | None, date]:
+        day = timedelta(days=1)
+        monday = today - today.weekday() * day
+        month = today.replace(day=1)
+        return {
+            "today": (today, today),
+            "yesterday": (today - day, today - day),
+            "this_week": (monday, today),
+            "last_week": (monday - 7 * day, monday - day),
+            "this_month": (month, today),
+            "last_month": ((month - day).replace(day=1), month - day),
+            "this_year": (month.replace(month=1), today),
+            "all_time": (None, today),
+        }[period]
+
+    async def _recent_pace(self, user_id: UUID, book_id: UUID, today: date) -> float:
+        since = today - timedelta(days=_PACE_DAYS - 1)
+        recent = await self.reading_repo.get_daily_pages(user_id, since, today, book_id)
+        if not recent:
+            return 0
+        days = (today - min(day.read_on for day in recent)).days + 1
+        return sum(day.pages for day in recent) / days
+
+    @staticmethod
+    def _forecast(
+        progress: BookProgress, today: date, pace: float, finish_by: date | None
+    ) -> Forecast | None:
+        pages_left = progress.total_pages - progress.pages_read
+        if finish_by:
+            pace = pages_left / max(1, (finish_by - today).days)
+        if pages_left <= 0 or not pace:
+            return None
+        return Forecast(
+            pages_left=pages_left,
+            pages_per_day=ceil(pace) if finish_by else max(1, round(pace)),
+            finish_on=finish_by or today + timedelta(days=ceil(pages_left / pace)),
+        )
 
     @staticmethod
     def _validate_pages(pages: int) -> None:
@@ -208,6 +342,15 @@ class ReadingService:
             raise BusinessLogicError(
                 f"The number of pages can't be more than {_MAX_PAGES:,}."
             )
+
+    @classmethod
+    def _page_reached(cls, book: Book, pages_left: int) -> int:
+        cls._validate_pages(pages_left)
+        if pages_left > book.page_count:
+            raise ReadingLimitError(
+                f"'{book.title}' only has {book.page_count} pages in total."
+            )
+        return book.page_count - pages_left
 
     @classmethod
     def _amount(
