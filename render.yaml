@@ -1,0 +1,32 @@
+# Render Blueprint: https://render.com/docs/blueprint-spec
+services:
+  - type: web
+    name: readledger
+    runtime: docker
+    region: singapore
+    # The smallest paid plan. The free plan sleeps after 15 idle minutes.
+    plan: 0.5c-512mb
+    # Must not touch the database: frequent checks would keep Neon awake and
+    # use up its free compute hours. /health is the one that checks the database.
+    healthCheckPath: /livez
+    domains:
+      - readledger.in
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: GOOGLE_BOOKS_API_KEY
+        sync: false
+      - key: JWT_SECRET_KEY
+        generateValue: true
+      - key: OPENAI_MODEL
+        value: gpt-6-luna
+      - key: OPENAI_REASONING_EFFORT
+        value: none
+      - key: DAILY_REQUESTS_PER_USER
+        value: 20
+      - key: DAILY_REQUESTS_TOTAL
+        value: 50
+      - key: DAILY_SIGNUPS_TOTAL
+        value: 50

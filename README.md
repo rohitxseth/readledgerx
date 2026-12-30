@@ -234,6 +234,14 @@ WebSocket frames for one turn:
 - **One error boundary per chat turn.** `ws_chat` runs each turn in one transaction. Tools turn expected domain errors, such as an unknown book or too many pages, into ordinary replies. Anything unexpected propagates to one `try/except` in `ws_chat`, which rolls back the whole turn (user message, tool writes, assistant reply) and sends an error frame. LLM calls are the exception: the agent retries once if nothing has streamed yet, and the resolution pipeline falls back as described above. Over REST, `main.py` maps the same domain exceptions to 400, 401, 404 and 502. ([Other decisions](./DESIGN.md#other-decisions-worth-naming))
 - **Single-pass agent.** The model routes each message once, with no agent loop. Tool results go straight to the user as UI elements and are never fed back to the model. Cost and latency per message don't grow with tool output, and the numbers in cards come from services, never from the model. ([§4](./DESIGN.md#4-langchain-router-agent))
 
+## Deployment
+
+The root `Dockerfile` builds one image that serves the API, the WebSocket and the built frontend from one origin. `render.yaml` runs it on Render with a hosted PostgreSQL such as Neon; the container applies `init_db.sql` each time it starts.
+
+- **Secrets to set:** `DATABASE_URL` (a plain `postgresql://` URL works; use the direct connection, not the pooled one), `OPENAI_API_KEY` and `GOOGLE_BOOKS_API_KEY`. Render generates `JWT_SECRET_KEY`.
+- **Daily caps:** `DAILY_REQUESTS_PER_USER`, `DAILY_REQUESTS_TOTAL` and `DAILY_SIGNUPS_TOTAL` bound what a public instance can spend. They reset at midnight UTC and default to 0 (unlimited). Over the limit, REST returns `429` and the chat replies with the reason.
+- **Health checks:** point the host at `/livez`, which leaves the database idle. `/health` also checks the database.
+
 ## Known limitations
 
 - **No recommendations.** *"What should I read?"* gets a fixed decline with search suggestions. It is matched before the LLM is called, and `search_books` refuses queries made only of filler words like *"good books"*.
@@ -241,13 +249,13 @@ WebSocket frames for one turn:
 - **Book data follows Google Books.** Search keeps English-language results only, and a volume with no page count is stored as 500 pages, so progress on it is approximate.
 - **Past conversations aren't shown in the UI.** A page reload starts a new chat session. `/chat/sessions` and `/chat/history` exist, but the frontend doesn't call them.
 - **No token revocation.** JWTs expire after 7 days; logout only removes the token from the browser.
-- **Set up for local development only.** The frontend's API URL and the CORS allow-list are hard-coded to localhost, and both containers run dev servers. There are no migrations: `init_db.sql` runs only when the database volume is created.
+- **No migrations.** `init_db.sql` only creates what is missing, so changing an existing table needs a manual step.
 
 ## Tests
 
 ```bash
 cd backend
-uv run pytest        # 203 tests, about 3 s
+uv run pytest        # 211 tests, about 3 s
 
 cd ../frontend
 npm install
@@ -263,6 +271,7 @@ The backend suite needs no database, network, LLM or `.env`. Repositories, the G
 | REST and chat adapter equivalence | 24 |
 | Auth (service and routes) | 20 |
 | Mappers | 9 |
+| Public deployment (caps, input sizes, config) | 8 |
 | Architecture (import and construction rules) | 3 |
 
 ## Tech stack

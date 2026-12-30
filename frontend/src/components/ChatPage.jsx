@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect, useCallback } from "react";
+import { MAX_MESSAGE_CHARS } from "../config/constants";
 import { getToken } from "../services/auth";
 import { useChatWebSocket } from "../hooks/useChatWebSocket";
 import BduiRenderer from "./BduiRenderer";
@@ -177,6 +178,7 @@ function ChatPage({ onLogout }) {
           ref={inputRef}
           type="text"
           value={input}
+          maxLength={MAX_MESSAGE_CHARS}
           onChange={(e) => setInput(e.target.value)}
           placeholder={connected ? "Message Ria..." : "Connecting..."}
           disabled={isLoading || !connected}
