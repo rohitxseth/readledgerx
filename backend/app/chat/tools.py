@@ -401,7 +401,10 @@ async def _resolve_book(
 
     try:
         book = await get_book_service(context["conn"]).resolve(
-            title, volume_id=volume_id, recent_results=_recent_results(context)
+            title,
+            volume_id=volume_id,
+            recent_results=_recent_results(context),
+            reader_id=context["user"].id,
         )
     except ExternalServiceError as e:
         return None, _reply(

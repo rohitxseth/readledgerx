@@ -1,4 +1,6 @@
 
+import uuid
+
 import pytest
 
 from app.services.book_service import BookService
@@ -293,6 +295,30 @@ async def test_resolve_prefers_an_explicit_volume_id_over_the_title():
 
     assert result.google_books_id == "vol_740"
     assert search.last_query is None  # no title search happened
+
+
+READER = uuid.uuid4()
+
+
+@pytest.mark.parametrize("title", ["The Hobbit", "the hobbit"])
+async def test_a_title_the_reader_tracks_means_their_edition(title):
+    stored = make_book(title="The Hobbit", google_books_id="vol_292", page_count=292)
+    tracked = make_book(title="The Hobbit", google_books_id="vol_329", page_count=329)
+    repo = FakeBookRepository([tracked, stored])
+    repo.tracked = {READER: [tracked]}
+    service = _make_service(repo=repo)
+
+    assert await service.resolve(title, reader_id=READER) is tracked
+    assert await service.resolve(title, reader_id=uuid.uuid4()) is stored
+    assert await service.resolve(title, volume_id="vol_292", reader_id=READER) is stored
+
+
+async def test_tracking_a_sequel_does_not_capture_the_first_book():
+    first, sequel = make_book(title="Dune"), make_book(title="Dune Messiah")
+    repo = FakeBookRepository([first, sequel])
+    repo.tracked = {READER: [sequel]}
+
+    assert await _make_service(repo=repo).resolve("Dune", reader_id=READER) is first
 
 
 async def test_a_book_picked_from_a_list_keeps_the_page_count_it_was_shown_with():

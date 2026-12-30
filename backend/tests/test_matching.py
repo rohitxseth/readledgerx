@@ -1,6 +1,6 @@
 import pytest
 
-from app.domain.matching import is_same_work
+from app.domain.matching import is_same_title, is_same_work
 from app.services.book_service import BookService
 from tests.conftest import FakeBookRepository, FakeSearchClient, make_book
 
@@ -29,6 +29,26 @@ def test_the_same_work_matches_across_editions(title, authors, wanted, author):
 ])
 def test_a_different_work_does_not(title, authors, wanted, author):
     assert not is_same_work(make_book(title=title, authors=authors), wanted, author)
+
+
+@pytest.mark.parametrize("one, other", [
+    ("The Hobbit", "the hobbit"),
+    ("Sapiens", "Sapiens: A Brief History of Humankind"),
+    ("The Fellowship of the Ring", "The Fellowship of the Ring (The Lord of the Rings, Book 1)"),
+    ("Harry Potter and the Sorcerer’s Stone", "Harry Potter and the Sorcerer's Stone"),
+])
+def test_the_same_title_matches_with_or_without_its_subtitle(one, other):
+    assert is_same_title(one, other) and is_same_title(other, one)
+
+
+@pytest.mark.parametrize("one, other", [
+    ("Dune", "Dune Messiah"),
+    ("Foundation", "Foundation and Empire"),
+    ("The Lord of the Rings: The Two Towers", "The Lord of the Rings: The Return of the King"),
+    ("", ""),
+])
+def test_different_titles_do_not(one, other):
+    assert not is_same_title(one, other) and not is_same_title(other, one)
 
 
 async def test_find_skips_results_that_are_another_work():

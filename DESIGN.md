@@ -465,6 +465,12 @@ way: the lists on screen are part of the model's input with their ids, and an id
 only if it belongs to a book that was actually shown. The book keeps the page count it was
 shown with, because Google can report a different one when asked for the volume itself.
 
+A title can also belong to several stored editions, and stage 1 would return the oldest
+one. A reader who picked the 329-page *Hobbit* and later said *"10 pages of The Hobbit"*
+would have started a second one. `resolve` therefore looks through the reader's own books
+first, comparing whole titles with or without the subtitle, so *"Sapiens"* finds
+*"Sapiens: A Brief History of Humankind"* and *"Dune"* does not find *"Dune Messiah"*.
+
 Stage 1 has the same hazard and gets the same treatment. `get_by_title` is a substring
 `LIKE`, so *"Dune"* also matches *"Dune Messiah"*; it now ranks exact titles first,
 then prefixes, then the shortest remaining title, and takes one row. Previously it
