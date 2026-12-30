@@ -33,9 +33,8 @@ class BookService:
 
     async def find(self, title: str, author: str) -> Book | None:
         results = await self.search_client.search_books(f"{title} {author}")
-        return next(
-            (book for book in results if is_same_work(book, title, author)), None
-        )
+        matches = [book for book in results if is_same_work(book, title, author)]
+        return min(matches, key=lambda book: not book.thumbnail_url, default=None)
 
     async def resolve(
         self,
@@ -45,7 +44,7 @@ class BookService:
         recent_results: list[dict] | None = None,
     ) -> Book:
         if volume_id:
-            book = await self.resolve_by_volume_id(volume_id)
+            book = await self.resolve_by_volume_id(volume_id, recent_results)
             if book:
                 return book
             if not title:
@@ -59,7 +58,15 @@ class BookService:
             raise BookResolutionError(f"Couldn't find a book matching '{title}'.")
         raise BookResolutionError("Name a book by title or volume id.")
 
-    async def resolve_by_volume_id(self, volume_id: str) -> Book | None:
+    async def resolve_by_volume_id(
+        self, volume_id: str, recent_results: list[dict] | None = None
+    ) -> Book | None:
+        for shown in recent_results or []:
+            if shown.get("google_books_id") == volume_id:
+                book = await self._book_from_recent_result(shown)
+                if book:
+                    return book
+
         existing = await self.repo.get_by_google_volume_id(volume_id)
         if existing:
             return existing

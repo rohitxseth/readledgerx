@@ -295,6 +295,16 @@ async def test_resolve_prefers_an_explicit_volume_id_over_the_title():
     assert search.last_query is None  # no title search happened
 
 
+async def test_a_book_picked_from_a_list_keeps_the_page_count_it_was_shown_with():
+    shown = make_book(title="Hyperion", google_books_id="vol_1", page_count=532)
+    fetched = make_book(title="Hyperion", google_books_id="vol_1", page_count=496)
+    service = _make_service(search=FakeSearchClient(results=[fetched]))
+
+    result = await service.resolve("Hyperion", volume_id="vol_1", recent_results=[_as_shown(shown)])
+
+    assert result.page_count == 532
+
+
 async def test_resolve_by_volume_id_stores_a_fetched_volume_once():
     wanted = make_book(title="Anthem", google_books_id="vol_anthem")
     repo = FakeBookRepository()
