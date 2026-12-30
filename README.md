@@ -205,6 +205,7 @@ flowchart TD
 - Stages 1 and 3 check the shared catalogue before going to Google. A title that matches a stored book at stage 1 costs one database query, with no LLM or HTTP call. Stage 3 catches titles that match only after normalization.
 - Stage 6 deduplicates on `google_volume_id` (a `UNIQUE` column), not on title, so different phrasings of the same book converge on one row.
 - The two LLM stages (highlighted) degrade instead of failing. With no credentials, or if the call errors, stage 2 uses the raw query and stage 5 takes the first result.
+- A title the reader already tracks means the edition they track, whatever else the catalogue holds under that name. This is checked before any stage runs.
 - A request that carries a volume id skips the pipeline: `BookService.resolve` looks the id up directly. The id comes from the REST `google_volume_id` field, from a chat button for a specific book, or from the list on screen when someone says *"track the second one"*.
 
 ### BDUI protocol
@@ -275,7 +276,7 @@ The root `Dockerfile` builds one image that serves the API, the WebSocket and th
 
 ```bash
 cd backend
-uv run pytest        # 294 tests, about 5 s
+uv run pytest        # 306 tests, about 5 s
 
 cd ../frontend
 npm install
@@ -287,10 +288,10 @@ The backend suite needs no database, network, LLM or `.env`. Repositories, the G
 | Area | Tests |
 |------|------:|
 | Chat agent, tools and turn handling | 105 |
-| Domain services (`BookService`, `ReadingService`) | 86 |
-| REST and chat adapter equivalence | 39 |
+| Domain services (`BookService`, `ReadingService`) | 89 |
+| REST and chat adapter equivalence | 40 |
 | Auth (service and routes) | 20 |
-| Matching suggestions to real books | 16 |
+| Matching titles, authors and editions | 24 |
 | Mappers | 9 |
 | Public deployment (caps, input sizes, config) | 9 |
 | Demo guests and the Google Books key | 7 |

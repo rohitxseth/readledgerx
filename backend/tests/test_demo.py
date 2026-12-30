@@ -10,7 +10,7 @@ from app.core.dependencies import get_demo_service
 from app.core.exceptions import ExternalServiceError
 from app.integrations.google_books import GoogleBooksClient
 from app.main import app
-from app.services.demo_service import DemoService
+from app.services.demo_service import SAMPLE_READING, DemoService
 from tests.conftest import (
     FakeBookRepository,
     FakeReadingRepository,
@@ -20,14 +20,15 @@ from tests.conftest import (
     make_user,
 )
 
-DUNE = make_book(title="Dune", authors=["Frank Herbert"], page_count=400)
-HOBBIT = make_book(title="The Hobbit", authors=["J.R.R. Tolkien"], page_count=300)
-HABITS = make_book(title="Atomic Habits", authors=["James Clear"], page_count=200)
-STUDY_GUIDE = make_book(title="Dune Study Guide", authors=["SuperSummary"])
+VOLUME_IDS = {title: volume_id for title, volume_id, _ in SAMPLE_READING}
+DUNE = make_book(title="Dune", google_books_id=VOLUME_IDS["Dune"], page_count=400)
+HOBBIT = make_book(title="The Hobbit", google_books_id=VOLUME_IDS["The Hobbit"], page_count=300)
+HABITS = make_book(title="Atomic Habits", google_books_id=VOLUME_IDS["Atomic Habits"], page_count=200)
+OTHER_DUNE = make_book(title="Dune", google_books_id="another_edition")
 
 
 class _Down:
-    async def search_books(self, *args, **kwargs):
+    async def get_volume(self, volume_id):
         raise ExternalServiceError("Google Books", "Rate limit exceeded.")
 
 
@@ -48,14 +49,14 @@ async def test_a_guest_starts_with_reading_in_progress():
         pages[session.book_id] += session.pages_read
     assert pages == {DUNE.id: 60, HOBBIT.id: 240, HABITS.id: 104}
     assert {s.user_id for s in reading._sessions} == {guest.id}
-    assert search.last_query is None  # stored books cost no Google quota
+    assert search.last_volume_id is None  # stored books cost no Google quota
 
 
 async def test_missing_books_are_found_once_and_kept():
-    service, _, books, reading, _ = _service(found=[STUDY_GUIDE, DUNE])
+    service, _, books, reading, _ = _service(found=[OTHER_DUNE, DUNE])
     await service.create_guest()
 
-    assert list(books._books) == [DUNE.id]  # not the study guide
+    assert list(books._books) == [DUNE.id]
     assert {s.book_id for s in reading._sessions} == {DUNE.id}
 
 

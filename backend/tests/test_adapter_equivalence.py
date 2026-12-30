@@ -252,6 +252,21 @@ async def test_log(monkeypatch, amount, expected_pages):
     assert r.json()["progress"] == card(a)
 
 
+async def test_both_log_to_the_edition_the_reader_tracks(monkeypatch):
+    edition = make_book(title="The Hobbit", google_books_id="vol_hobbit_2", page_count=329)
+    stored = catalogue = (edition, DUNE, HOBBIT, SAPIENS)
+    rest_world, agent_world = World(stored, catalogue), World(stored, catalogue)
+    for world in (rest_world, agent_world):
+        world.book_repo.tracked = {USER.id: [edition]}
+        await world.seed(edition, 100)
+
+    r = await via_rest(rest_world, "POST", "/reading/log", json={"title": "The Hobbit", "pages": 10})
+    a = await via_agent(agent_world, monkeypatch, "log_reading", {"book_title": "The Hobbit", "pages": 10})
+
+    assert r.json()["progress"] == card(a)
+    assert (card(a)["pages_read"], card(a)["total_pages"]) == (110, 329)
+
+
 @pytest.mark.parametrize("book, state", [
     (DUNE, [(DUNE, 40), (DUNE, 30)]),
     (HOBBIT, [(DUNE, 40), (HOBBIT, 30)]),

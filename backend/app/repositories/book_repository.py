@@ -4,7 +4,7 @@ from sqlalchemy import case, func, insert, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.domain.mappers import BookMapper
-from app.models import books
+from app.models import books, reading_sessions
 from app.schemas.models import Book
 
 
@@ -38,6 +38,17 @@ class BookRepository:
         )
         row = (await self.conn.execute(stmt)).first()
         return BookMapper.from_db(dict(row._mapping)) if row else None
+
+    async def get_tracked(self, user_id: UUID) -> list[Book]:
+        stmt = (
+            select(books)
+            .join(reading_sessions, reading_sessions.c.book_id == books.c.id)
+            .where(reading_sessions.c.user_id == user_id)
+            .group_by(books.c.id)
+            .order_by(func.max(reading_sessions.c.created_at).desc())
+        )
+        rows = await self.conn.execute(stmt)
+        return [BookMapper.from_db(dict(row._mapping)) for row in rows]
 
     async def get_by_google_volume_id(self, google_volume_id: str) -> Book | None:
         stmt = select(books).where(books.c.google_volume_id == google_volume_id)
