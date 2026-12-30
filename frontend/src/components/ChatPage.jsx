@@ -26,17 +26,9 @@ function ChatPage({ onLogout }) {
   );
 
   const [input, setInput] = useState("");
-  const [isDark, setIsDark] = useState(
-    localStorage.getItem("theme") === "dark",
-  );
 
   const inputRef = useRef(null);
   const messagesEndRef = useRef(null);
-
-  useEffect(() => {
-    document.body.className = isDark ? "dark" : "";
-    localStorage.setItem("theme", isDark ? "dark" : "light");
-  }, [isDark]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -74,18 +66,11 @@ function ChatPage({ onLogout }) {
           <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path>
           <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path>
         </svg>
-        <h1 className="logo-text">Readledger</h1>
+        <h1 className="logo-text">ReadLedger</h1>
         <div
           className={`connection-dot ${connected ? "connected" : "disconnected"}`}
           title={connected ? "Connected" : "Reconnecting…"}
         />
-        <button
-          onClick={() => setIsDark(!isDark)}
-          className="theme-btn"
-          title="Toggle theme"
-        >
-          {isDark ? "Light" : "Dark"}
-        </button>
         <button onClick={onLogout} className="logout-btn">
           {demo ? "Exit demo" : "Logout"}
         </button>
@@ -124,10 +109,20 @@ function ChatPage({ onLogout }) {
 
             {msg.role === "assistant" && (
               <div className="assistant-bubble">
+                {msg._streaming &&
+                  msg.elements?.map((el, i) => (
+                    <BduiRenderer
+                      key={i}
+                      element={el}
+                      onAction={sendAction}
+                      onSend={handleSend}
+                    />
+                  ))}
+
                 {msg._streaming && msg.streamText && (
-                  <div className="bdui-text bdui-text--default">
-                    {msg.streamText}
-                  </div>
+                  <BduiRenderer
+                    element={{ type: "text", content: msg.streamText }}
+                  />
                 )}
 
                 {msg._streaming && msg.progressMsg && (
@@ -139,16 +134,6 @@ function ChatPage({ onLogout }) {
                   </div>
                 )}
 
-                {msg._streaming &&
-                  msg.elements?.map((el, i) => (
-                    <BduiRenderer
-                      key={i}
-                      element={el}
-                      onAction={sendAction}
-                      onSend={handleSend}
-                    />
-                  ))}
-
                 {!msg._streaming && msg.response && (
                   <BduiRenderer
                     element={msg.response}
@@ -157,16 +142,13 @@ function ChatPage({ onLogout }) {
                   />
                 )}
 
-                {msg._streaming &&
-                  !msg.streamText &&
-                  !msg.elements?.length &&
-                  !msg.progressMsg && (
-                    <div className="typing-indicator">
-                      <span></span>
-                      <span></span>
-                      <span></span>
-                    </div>
-                  )}
+                {msg._streaming && !msg.streamText && !msg.progressMsg && (
+                  <div className="typing-indicator">
+                    <span></span>
+                    <span></span>
+                    <span></span>
+                  </div>
+                )}
               </div>
             )}
           </div>
