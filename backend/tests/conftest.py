@@ -32,6 +32,7 @@ class FakeBookRepository:
         self._books: dict[uuid.UUID, Book] = {}
         self._by_title: dict[str, Book] = {}
         self._by_volume_id: dict[str, Book] = {}
+        self.tracked: dict[uuid.UUID, list[Book]] = {}
         for b in (books or []):
             self._index(b)
 
@@ -61,6 +62,9 @@ class FakeBookRepository:
             return (2, len(book.title))
 
         return min(matches, key=rank)[1]
+
+    async def get_tracked(self, user_id: uuid.UUID) -> list[Book]:
+        return self.tracked.get(user_id, [])
 
     async def get_by_google_volume_id(self, google_volume_id: str) -> Book | None:
         return self._by_volume_id.get(google_volume_id)

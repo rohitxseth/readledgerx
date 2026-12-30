@@ -1,7 +1,9 @@
+from uuid import UUID
+
 from pydantic import ValidationError
 
 from app.core.exceptions import BookResolutionError, BusinessLogicError
-from app.domain.matching import is_same_work
+from app.domain.matching import is_same_title, is_same_work
 from app.interfaces.client_interfaces import IBookIntelligence, IBookSearchClient
 from app.interfaces.repository_interfaces import IBookRepository
 from app.schemas.models import Book
@@ -42,6 +44,7 @@ class BookService:
         *,
         volume_id: str | None = None,
         recent_results: list[dict] | None = None,
+        reader_id: UUID | None = None,
     ) -> Book:
         if volume_id:
             book = await self.resolve_by_volume_id(volume_id, recent_results)
@@ -52,6 +55,10 @@ class BookService:
                     f"No book found with volume id '{volume_id}'."
                 )
         if title:
+            tracked = await self.repo.get_tracked(reader_id) if reader_id else []
+            for book in tracked:
+                if is_same_title(book.title, title):
+                    return book
             book = await self.resolve_book(title, recent_results=recent_results)
             if book:
                 return book

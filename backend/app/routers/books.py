@@ -59,7 +59,9 @@ async def track_book(
     book_service: BookService = Depends(get_book_service),
     reading_service: ReadingService = Depends(get_reading_service),
 ):
-    book = await book_service.resolve(body.title, volume_id=body.google_volume_id)
+    book = await book_service.resolve(
+        body.title, volume_id=body.google_volume_id, reader_id=current_user.id
+    )
     return await reading_service.start_tracking(
         current_user.id, book.id, pages=body.pages
     )
