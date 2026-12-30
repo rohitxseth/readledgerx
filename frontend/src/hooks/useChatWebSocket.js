@@ -7,11 +7,15 @@ import {
   DEFAULT_SUGGESTIONS,
 } from "../config/constants";
 
-export function useChatWebSocket(token, onLogout) {
+export function useChatWebSocket(
+  token,
+  onLogout,
+  initialSuggestions = DEFAULT_SUGGESTIONS,
+) {
   const [messages, setMessages] = useState([]);
   const [connected, setConnected] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
-  const [suggestions, setSuggestions] = useState(DEFAULT_SUGGESTIONS);
+  const [suggestions, setSuggestions] = useState(initialSuggestions);
   const [sessionId, setSessionId] = useState(null);
 
   const wsRef = useRef(null);

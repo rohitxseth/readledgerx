@@ -12,6 +12,15 @@ export const RECONNECT_BASE_DELAY = 1000;
 export const RECONNECT_MAX_DELAY = 30000;
 export const PING_INTERVAL = 25000;
 
+export const REPO_URL = "https://github.com/rohitxseth/readledgerx";
+
+export const DEMO_SUGGESTIONS = [
+  "Show my progress",
+  "I read 20 pages of Dune",
+  "Which book am I closest to finishing?",
+  "Books about stoicism",
+];
+
 export const DEFAULT_SUGGESTIONS = [
   "Search for a book",
   "Show my progress",

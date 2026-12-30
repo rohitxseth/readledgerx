@@ -45,7 +45,7 @@ class GoogleBooksClient:
         with _as_external_service_error():
             async with httpx.AsyncClient(timeout=5.0) as client:
                 response = await client.get(
-                    self.BASE_URL, params=self._with_key(params)
+                    self.BASE_URL, params=params, headers=self._auth_headers()
                 )
                 response.raise_for_status()
                 items = response.json().get("items", [])
@@ -60,7 +60,7 @@ class GoogleBooksClient:
         with _as_external_service_error():
             async with httpx.AsyncClient(timeout=5.0) as client:
                 response = await client.get(
-                    f"{self.BASE_URL}/{volume_id}", params=self._with_key({})
+                    f"{self.BASE_URL}/{volume_id}", headers=self._auth_headers()
                 )
                 if response.status_code == 404:
                     return None
@@ -68,10 +68,11 @@ class GoogleBooksClient:
                 return self._to_book(response.json())
 
     @staticmethod
-    def _with_key(params: dict) -> dict:
+    def _auth_headers() -> dict[str, str]:
+        # A header, not ?key=, because httpx logs every request URL.
         if settings.google_books_api_key:
-            return {**params, "key": settings.google_books_api_key}
-        return params
+            return {"X-Goog-Api-Key": settings.google_books_api_key}
+        return {}
 
     def _to_book(self, item: dict) -> Book:
         # One normalisation for both paths, so a volume gets the same page count

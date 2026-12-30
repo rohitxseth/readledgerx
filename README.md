@@ -2,6 +2,8 @@
 
 [![CI](https://github.com/rohitxseth/readledgerx/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/rohitxseth/readledgerx/actions/workflows/ci.yml)
 
+**[Try it live at readledger.in](https://readledger.in)**: click "Try the demo", no sign-up needed.
+
 A reading tracker you talk to. An LLM decides which operation a message means; deterministic domain services, shared with a REST API, do the work.
 
 ![ReadLedger demo](docs/demo.gif)
@@ -116,7 +118,7 @@ The two adapters map onto the same service calls:
 
 A rule violation reads the same through both. Logging 500 pages of a 412-page book returns `400` with *"'Dune' only has 412 pages left (0/412 read). Try logging 412 pages instead."* over REST, and that sentence as the chat reply. `tests/test_adapter_equivalence.py` runs every operation through both adapters against identical fakes and asserts the same service calls, the same resulting state and the same result or error message.
 
-The API also has `/auth/register`, `/auth/login`, `/chat/sessions`, `/chat/history`, and `POST /chat/message`, which runs one chat turn without streaming. Every API route except `/auth/*` and `/health` requires `Authorization: Bearer <JWT>`; the WebSocket takes the token in its first frame.
+The API also has `/auth/register`, `/auth/login`, `/auth/demo` (a guest account with sample books, deleted after 8 days), `/chat/sessions`, `/chat/history`, and `POST /chat/message`, which runs one chat turn without streaming. Every API route except `/auth/*` and `/health` requires `Authorization: Bearer <JWT>`; the WebSocket takes the token in its first frame.
 
 ### One chat turn
 
@@ -241,7 +243,8 @@ WebSocket frames for one turn:
 The root `Dockerfile` builds one image that serves the API, the WebSocket and the built frontend from one origin. `render.yaml` runs it on Render with a hosted PostgreSQL such as Neon; the container applies `init_db.sql` each time it starts.
 
 - **Secrets to set:** `DATABASE_URL` (a plain `postgresql://` URL works; use the direct connection, not the pooled one), `OPENAI_API_KEY` and `GOOGLE_BOOKS_API_KEY`. Render generates `JWT_SECRET_KEY`.
-- **Daily caps:** `DAILY_REQUESTS_PER_USER`, `DAILY_REQUESTS_TOTAL` and `DAILY_SIGNUPS_TOTAL` bound what a public instance can spend. They reset at midnight UTC and default to 0 (unlimited). Over the limit, REST returns `429` and the chat replies with the reason.
+- **Daily caps:** `DAILY_REQUESTS_PER_USER`, `DAILY_REQUESTS_TOTAL`, `DAILY_SIGNUPS_TOTAL` and `DAILY_DEMOS_TOTAL` bound what a public instance can spend. They reset at midnight UTC and default to 0 (unlimited). Over the limit, REST returns `429` and the chat replies with the reason.
+- **Demo guests:** each visitor gets their own account, so nobody sees anyone else's changes. Expired guests are deleted when the next one starts.
 - **Releases:** pushing to `deploy-production` deploys once GitHub Actions passes. It runs both test suites, then builds the image and starts it against an empty PostgreSQL.
 - **Health checks:** point the host at `/livez`, which leaves the database idle. `/health` also checks the database.
 
@@ -258,11 +261,11 @@ The root `Dockerfile` builds one image that serves the API, the WebSocket and th
 
 ```bash
 cd backend
-uv run pytest        # 211 tests, about 3 s
+uv run pytest        # 217 tests, about 3 s
 
 cd ../frontend
 npm install
-npm test             # 8 tests (Vitest + Testing Library)
+npm test             # 11 tests (Vitest + Testing Library)
 ```
 
 The backend suite needs no database, network, LLM or `.env`. Repositories, the Google Books client and the LLM are in-memory fakes, and the REST routes and the WebSocket handler run in-process.
@@ -275,6 +278,7 @@ The backend suite needs no database, network, LLM or `.env`. Repositories, the G
 | Auth (service and routes) | 20 |
 | Mappers | 9 |
 | Public deployment (caps, input sizes, config) | 8 |
+| Demo guests and the Google Books key | 6 |
 | Architecture (import and construction rules) | 3 |
 
 ## Tech stack
