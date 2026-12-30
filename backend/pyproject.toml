@@ -46,3 +46,4 @@ ignore = ["E501"]  # line-length handled by formatter
 [tool.ruff.lint.per-file-ignores]
 "app/routers/*" = ["B008"]  # FastAPI Depends()/Query() in defaults is idiomatic
 "app/core/dependencies.py" = ["B008"]
+"app/core/usage_limits.py" = ["B008"]

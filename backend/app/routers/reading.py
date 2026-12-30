@@ -7,6 +7,7 @@ from app.core.dependencies import (
     get_current_user,
     get_reading_service,
 )
+from app.core.usage_limits import charge_current_user
 from app.routers.books import BookReference
 from app.schemas.models import (
     BookProgress,
@@ -31,7 +32,11 @@ class LogReadingRequest(BookReference):
     date: dt.date | None = None
 
 
-@router.post("/log", response_model=ReadingLogResult)
+@router.post(
+    "/log",
+    response_model=ReadingLogResult,
+    dependencies=[Depends(charge_current_user)],
+)
 async def log_reading(
     body: LogReadingRequest,
     current_user: User = Depends(get_current_user),

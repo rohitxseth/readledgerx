@@ -1,8 +1,10 @@
 import logging
+from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 
 from app.core.exceptions import (
@@ -11,6 +13,7 @@ from app.core.exceptions import (
     DomainException,
     EntityNotFoundError,
     ExternalServiceError,
+    UsageLimitError,
 )
 from app.database import async_engine
 from app.routers import auth, books, chat, reading
@@ -61,6 +64,11 @@ async def domain_exception_handler(
     return JSONResponse(status_code=400, content={"detail": exc.message})
 
 
+@app.exception_handler(UsageLimitError)
+async def usage_limit_handler(request: Request, exc: UsageLimitError) -> JSONResponse:
+    return JSONResponse(status_code=429, content={"detail": exc.message})
+
+
 @app.exception_handler(ExternalServiceError)
 async def external_service_handler(
     request: Request, exc: ExternalServiceError
@@ -75,6 +83,12 @@ app.include_router(reading.router)
 app.include_router(reading.progress_router)
 
 
+@app.get("/livez")
+async def livez():
+    """Is the process up? Leaves the database alone so it can scale to zero."""
+    return {"status": "ok"}
+
+
 @app.get("/health")
 async def health():
     try:
@@ -84,3 +98,10 @@ async def health():
         logger.warning("Health check: database unreachable", exc_info=True)
         return {"status": "degraded", "database": "unreachable"}
     return {"status": "healthy", "database": "connected"}
+
+
+# The production image puts the built frontend here; in development Vite serves
+# it. Mounted last so that every API route takes precedence.
+STATIC_DIR = Path(__file__).resolve().parents[1] / "static"
+if STATIC_DIR.is_dir():
+    app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="frontend")

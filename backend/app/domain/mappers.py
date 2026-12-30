@@ -43,6 +43,10 @@ class BookMapper:
     def from_google_books(data: dict, fallback_id: UUID) -> Book:
         info = data.get("volumeInfo", {})
         published_date = info.get("publishedDate")
+        # Google returns http:// covers, which an https:// page may block.
+        thumbnail = info.get("imageLinks", {}).get("thumbnail")
+        if thumbnail:
+            thumbnail = thumbnail.replace("http://", "https://", 1)
         return Book(
             id=fallback_id,
             title=info.get("title", "Unknown"),
@@ -50,7 +54,7 @@ class BookMapper:
             page_count=info.get("pageCount", 0),
             published_date=str(published_date) if published_date is not None else None,
             description=info.get("description"),
-            thumbnail_url=info.get("imageLinks", {}).get("thumbnail"),
+            thumbnail_url=thumbnail,
             google_books_id=data.get("id"),
             subtitle=info.get("subtitle"),
             categories=info.get("categories", []),

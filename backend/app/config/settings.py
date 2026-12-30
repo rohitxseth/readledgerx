@@ -1,7 +1,8 @@
 from typing import Self
 
-from pydantic import model_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy.engine import make_url
 
 _INSECURE_SECRETS = {
     "",
@@ -27,9 +28,31 @@ class Settings(BaseSettings):
     azure_openai_deployment: str | None = None
     azure_openai_api_version: str = "2024-02-15-preview"
     openai_api_key: str | None = None
-    openai_model: str = "gpt-4"
+    openai_model: str = "gpt-6-luna"
+    # Chat Completions rejects tool calls from recent models while reasoning is
+    # on. Set it to an empty string for older models without this parameter.
+    openai_reasoning_effort: str | None = "none"
     llm_temperature: float = 0.0
+    llm_max_output_tokens: int = 600
     google_books_api_key: str | None = None
+
+    # Daily caps, enforced in app/core/usage_limits.py. 0 means unlimited.
+    daily_requests_per_user: int = 0
+    daily_requests_total: int = 0
+    daily_signups_total: int = 0
+
+    @field_validator("database_url")
+    @classmethod
+    def _use_asyncpg(cls, value: str) -> str:
+        """Accept the postgresql:// URL that hosts such as Neon hand out."""
+        url = make_url(value)
+        if url.drivername in ("postgres", "postgresql"):
+            url = url.set(drivername="postgresql+asyncpg")
+        # libpq options that asyncpg names differently or doesn't have.
+        if "sslmode" in url.query:
+            url = url.update_query_dict({"ssl": url.query["sslmode"]})
+        url = url.difference_update_query(["sslmode", "channel_binding"])
+        return url.render_as_string(hide_password=False)
 
     @model_validator(mode="after")
     def _reject_insecure_jwt_secret(self) -> Self:

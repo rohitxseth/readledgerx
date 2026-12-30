@@ -116,3 +116,15 @@ CREATE TABLE IF NOT EXISTS audit_log (
 
 CREATE INDEX IF NOT EXISTS idx_audit_log_user ON audit_log(user_id);
 CREATE INDEX IF NOT EXISTS idx_audit_log_action ON audit_log(action);
+
+
+-- ==============================================================================
+-- USAGE_COUNTERS TABLE: requests per day, for the daily limits
+-- scope is 'user:<id>', 'requests' (everyone) or 'signups'
+-- ==============================================================================
+CREATE TABLE IF NOT EXISTS usage_counters (
+    day DATE NOT NULL,
+    scope TEXT NOT NULL,
+    count INT NOT NULL,
+    PRIMARY KEY (day, scope)
+);

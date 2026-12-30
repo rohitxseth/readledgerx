@@ -8,6 +8,7 @@ from app.core.dependencies import (
     get_current_user,
     get_reading_service,
 )
+from app.core.usage_limits import charge_current_user
 from app.schemas.models import Book, TrackingResult, User
 from app.services.book_service import BookService
 from app.services.reading_service import ReadingService
@@ -16,9 +17,9 @@ router = APIRouter(prefix="/books", tags=["books"])
 
 
 class BookReference(BaseModel):
-    title: str | None = None
+    title: str | None = Field(None, max_length=300)
     google_volume_id: str | None = Field(
-        None, validation_alias=AliasChoices("google_volume_id", "google_books_id")
+        None, max_length=50, validation_alias=AliasChoices("google_volume_id", "google_books_id")
     )
 
     @model_validator(mode="after")
@@ -35,10 +36,10 @@ class TrackRequest(BookReference):
 @router.get(
     "/search",
     response_model=list[Book],
-    dependencies=[Depends(get_current_user)],
+    dependencies=[Depends(charge_current_user)],
 )
 async def search_books(
-    q: str = Query(..., description="An author, title, genre or topic."),
+    q: str = Query(..., max_length=300, description="An author, title, genre or topic."),
     search_by: str | None = Query(
         None, description="'title' or 'author' to narrow the search."
     ),
@@ -47,7 +48,11 @@ async def search_books(
     return await book_service.search(q, search_by=search_by)
 
 
-@router.post("/track", response_model=TrackingResult)
+@router.post(
+    "/track",
+    response_model=TrackingResult,
+    dependencies=[Depends(charge_current_user)],
+)
 async def track_book(
     body: TrackRequest,
     current_user: User = Depends(get_current_user),

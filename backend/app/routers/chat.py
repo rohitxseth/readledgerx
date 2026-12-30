@@ -26,7 +26,8 @@ from app.core.dependencies import (
     get_current_user,
     get_user_repository,
 )
-from app.core.exceptions import DomainException
+from app.core.exceptions import DomainException, UsageLimitError
+from app.core.usage_limits import charge_current_user, charge_request
 from app.database import async_engine, get_db
 from app.schemas.chat import ChatRequest, ChatResponse
 from app.schemas.models import User
@@ -36,7 +37,11 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/chat", tags=["chat"])
 
 
-@router.post("/message", response_model=ChatResponse)
+@router.post(
+    "/message",
+    response_model=ChatResponse,
+    dependencies=[Depends(charge_current_user)],
+)
 async def handle_message(
     request: ChatRequest,
     current_user: User = Depends(get_current_user),
@@ -93,10 +98,13 @@ async def ws_chat(websocket: WebSocket):
                 continue
 
             try:
+                await charge_request(user.id)
                 async with async_engine.begin() as conn:
                     await process_message(body, user, conn, websocket.send_json)
             except WebSocketDisconnect:
                 raise
+            except UsageLimitError as e:
+                await websocket.send_json(ui.error_frame(e.message))
             except Exception:
                 logger.exception("Chat turn failed")
                 await websocket.send_json(

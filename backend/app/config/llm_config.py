@@ -34,11 +34,18 @@ def get_langchain_llm() -> BaseChatModel | None:
         from langchain_openai import ChatOpenAI
 
         logger.info("LLM: OpenAI (model=%s)", settings.openai_model)
+        # Reasoning models may reject a custom temperature, so send one or the other.
+        tuning = (
+            {"reasoning_effort": settings.openai_reasoning_effort}
+            if settings.openai_reasoning_effort
+            else {"temperature": settings.llm_temperature}
+        )
         return ChatOpenAI(
             api_key=settings.openai_api_key,
             model=settings.openai_model,
-            temperature=settings.llm_temperature,
+            max_tokens=settings.llm_max_output_tokens,
             streaming=True,
+            **tuning,
         )
 
     logger.warning("No LLM credentials found; the chat agent will be unavailable")

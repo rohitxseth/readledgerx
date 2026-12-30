@@ -1,0 +1,144 @@
+"""Behaviour that matters only once the app is public: caps, sizes, config."""
+
+from contextlib import asynccontextmanager
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+from pydantic import ValidationError
+
+from app.config import llm_config
+from app.config.settings import Settings, settings
+from app.core import usage_limits
+from app.core.dependencies import get_current_user
+from app.core.exceptions import UsageLimitError
+from app.domain.mappers import BookMapper
+from app.main import app
+from app.routers import chat as chat_router
+from app.schemas.chat import MAX_MESSAGE_CHARS, ChatRequest
+from tests.conftest import make_user
+
+USER = make_user()
+SECRET = "x" * 40
+
+
+class _Counters:
+    """Applies the same rule as the real upsert, with rollback on error."""
+
+    def __init__(self):
+        self.counts: dict[str, int] = {}
+
+    @asynccontextmanager
+    async def begin(self):
+        before = dict(self.counts)
+        try:
+            yield self
+        except Exception:
+            self.counts = before
+            raise
+
+    async def execute(self, _stmt, params):
+        used = self.counts.get(params["scope"], 0)
+        allowed = used < params["limit"]
+        if allowed:
+            self.counts[params["scope"]] = used + 1
+
+        class _Result:
+            def first(self):
+                return (used + 1,) if allowed else None
+
+        return _Result()
+
+
+@pytest.fixture
+def counters(monkeypatch):
+    fake = _Counters()
+    monkeypatch.setattr(usage_limits, "async_engine", fake)
+    monkeypatch.setattr(settings, "daily_requests_per_user", 2)
+    monkeypatch.setattr(settings, "daily_requests_total", 3)
+    return fake
+
+
+async def test_a_user_is_stopped_at_their_own_cap(counters):
+    await usage_limits.charge_request(USER.id)
+    await usage_limits.charge_request(USER.id)
+    with pytest.raises(UsageLimitError, match="message limit"):
+        await usage_limits.charge_request(USER.id)
+    assert counters.counts["requests"] == 2
+
+
+async def test_the_total_cap_stops_everyone_without_charging_the_user(counters):
+    other = make_user()
+    for user in (USER, USER, other):
+        await usage_limits.charge_request(user.id)
+    with pytest.raises(UsageLimitError, match="limit for today"):
+        await usage_limits.charge_request(other.id)
+    assert counters.counts[f"user:{other.id}"] == 1
+
+
+async def test_rest_returns_429_over_the_cap(counters):
+    counters.counts[f"user:{USER.id}"] = 2
+    app.dependency_overrides = {get_current_user: lambda: USER}
+    try:
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(
+            transport=transport, base_url="http://test"
+        ) as client:
+            r = await client.get("/books/search", params={"q": "dune"})
+    finally:
+        app.dependency_overrides = {}
+    assert r.status_code == 429
+
+
+def test_chat_explains_the_cap_and_never_starts_the_turn(counters, monkeypatch):
+    async def authenticate(token):
+        return USER
+
+    async def turn(*args):
+        pytest.fail("the turn ran although the user was over the cap")
+
+    monkeypatch.setattr(chat_router, "_authenticate_ws", authenticate)
+    monkeypatch.setattr(chat_router, "process_message", turn)
+    counters.counts[f"user:{USER.id}"] = 2
+    with TestClient(app).websocket_connect("/chat/ws") as ws:
+        ws.send_json({"type": "auth", "token": "good"})
+        ws.receive_json()
+        ws.send_json({"type": "message", "message": "hi"})
+        assert "message limit" in ws.receive_json()["message"]
+
+
+def test_oversized_input_is_rejected_before_it_reaches_the_llm():
+    with pytest.raises(ValidationError):
+        ChatRequest(message="x" * (MAX_MESSAGE_CHARS + 1))
+    with pytest.raises(ValidationError):
+        ChatRequest(action_data={"action": "log", "payload": {"a": "x" * 3000}})
+
+
+def test_a_neon_url_is_converted_for_asyncpg():
+    url = "postgresql://u:p%40ss@db.neon.tech/app?sslmode=require&channel_binding=require"
+    assert (
+        Settings(jwt_secret_key=SECRET, database_url=url).database_url
+        == "postgresql+asyncpg://u:p%40ss@db.neon.tech/app?ssl=require"
+    )
+
+
+def test_openai_gets_reasoning_effort_instead_of_temperature(monkeypatch):
+    monkeypatch.setattr(settings, "azure_openai_endpoint", None)
+    monkeypatch.setattr(settings, "openai_api_key", "sk-test")
+    llm_config.get_langchain_llm.cache_clear()
+    try:
+        llm = llm_config.get_langchain_llm()
+    finally:
+        llm_config.get_langchain_llm.cache_clear()
+    assert llm.reasoning_effort == "none"
+    assert llm.temperature is None
+
+
+def test_cover_images_use_https():
+    data = {
+        "id": "v",
+        "volumeInfo": {"imageLinks": {"thumbnail": "http://books.google.com/x"}},
+    }
+    assert BookMapper.from_google_books(data, USER.id).thumbnail_url == (
+        "https://books.google.com/x"
+    )

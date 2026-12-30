@@ -9,6 +9,7 @@ from app.core.dependencies import (
     get_auth_service,
     get_user_repository,
 )
+from app.core.usage_limits import charge_signup
 from app.interfaces.repository_interfaces import IAuditRepository, IUserRepository
 from app.services.auth_service import AuthService
 
@@ -60,6 +61,7 @@ async def register(
             status_code=status.HTTP_400_BAD_REQUEST, detail="Email already registered"
         )
 
+    await charge_signup()
     try:
         user = await user_repo.create(
             request.email, auth_service.hash_password(request.password)
