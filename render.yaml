@@ -6,6 +6,8 @@ services:
     region: singapore
     # The smallest paid plan. The free plan sleeps after 15 idle minutes.
     plan: 0.5c-512mb
+    # Deploy a push only once GitHub Actions (.github/workflows/ci.yml) passes.
+    autoDeployTrigger: checksPass
     # Must not touch the database: frequent checks would keep Neon awake and
     # use up its free compute hours. /health is the one that checks the database.
     healthCheckPath: /livez
