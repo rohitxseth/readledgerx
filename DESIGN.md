@@ -462,7 +462,8 @@ Action buttons carry the same identity. A button emitted for a resolved book inc
 its `google_books_id`, and a click resolves that id directly rather than re-matching
 on a title string, because titles are not unique. *"Track the second one"* works the same
 way: the lists on screen are part of the model's input with their ids, and an id is used
-only if it belongs to a book that was actually shown.
+only if it belongs to a book that was actually shown. The book keeps the page count it was
+shown with, because Google can report a different one when asked for the volume itself.
 
 Stage 1 has the same hazard and gets the same treatment. `get_by_title` is a substring
 `LIKE`, so *"Dune"* also matches *"Dune Messiah"*; it now ranks exact titles first,

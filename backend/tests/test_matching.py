@@ -40,3 +40,14 @@ async def test_find_skips_results_that_are_another_work():
     assert await service.find("Dune", "Frank Herbert") is dune
     assert await service.find("Foundation", "Isaac Asimov") is None
     assert repo._books == {}
+
+
+async def test_find_prefers_an_edition_with_a_cover():
+    plain, covered = (
+        make_book(title="Three Men in a Boat", authors=["Jerome K. Jerome"]) for _ in range(2)
+    )
+    covered.thumbnail_url = "https://books.example/cover.jpg"
+    search = FakeSearchClient([plain, covered])
+    service = BookService(FakeBookRepository(), search, intelligence=None)
+
+    assert await service.find("Three Men in a Boat", "Jerome K. Jerome") is covered

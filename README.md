@@ -275,7 +275,7 @@ The root `Dockerfile` builds one image that serves the API, the WebSocket and th
 
 ```bash
 cd backend
-uv run pytest        # 291 tests, about 5 s
+uv run pytest        # 294 tests, about 5 s
 
 cd ../frontend
 npm install
@@ -287,12 +287,12 @@ The backend suite needs no database, network, LLM or `.env`. Repositories, the G
 | Area | Tests |
 |------|------:|
 | Chat agent, tools and turn handling | 105 |
-| Domain services (`BookService`, `ReadingService`) | 85 |
+| Domain services (`BookService`, `ReadingService`) | 86 |
 | REST and chat adapter equivalence | 39 |
 | Auth (service and routes) | 20 |
-| Matching suggestions to real books | 15 |
+| Matching suggestions to real books | 16 |
 | Mappers | 9 |
-| Public deployment (caps, input sizes, config) | 8 |
+| Public deployment (caps, input sizes, config) | 9 |
 | Demo guests and the Google Books key | 7 |
 | Architecture (import and construction rules) | 3 |
 

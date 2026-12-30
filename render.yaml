@@ -29,7 +29,7 @@ services:
       - key: DAILY_REQUESTS_PER_USER
         value: 20
       - key: DAILY_REQUESTS_TOTAL
-        value: 150
+        value: 250
       - key: DAILY_SIGNUPS_TOTAL
         value: 50
       - key: DAILY_DEMOS_TOTAL
