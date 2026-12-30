@@ -40,6 +40,7 @@ class Settings(BaseSettings):
     daily_requests_per_user: int = 0
     daily_requests_total: int = 0
     daily_signups_total: int = 0
+    daily_demos_total: int = 0
 
     @field_validator("database_url")
     @classmethod

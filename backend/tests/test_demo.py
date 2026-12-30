@@ -1,0 +1,113 @@
+"""One-click demo accounts: seeded, isolated, and cleaned up."""
+
+from datetime import UTC, datetime, timedelta
+
+import httpx
+
+from app.config.settings import settings
+from app.core.dependencies import get_demo_service
+from app.core.exceptions import ExternalServiceError
+from app.integrations.google_books import GoogleBooksClient
+from app.main import app
+from app.services.demo_service import DemoService
+from tests.conftest import (
+    FakeBookRepository,
+    FakeReadingRepository,
+    FakeSearchClient,
+    FakeUserRepository,
+    make_book,
+    make_user,
+)
+
+DUNE = make_book(title="Dune", authors=["Frank Herbert"], page_count=400)
+HOBBIT = make_book(title="The Hobbit", authors=["J.R.R. Tolkien"], page_count=300)
+HABITS = make_book(title="Atomic Habits", authors=["James Clear"], page_count=200)
+STUDY_GUIDE = make_book(title="Dune Study Guide", authors=["SuperSummary"])
+
+
+class _Down:
+    async def search_books(self, *args, **kwargs):
+        raise ExternalServiceError("Google Books", "Rate limit exceeded.")
+
+
+def _service(stored=(), found=(), users=None, search=None):
+    books = FakeBookRepository(books=list(stored))
+    reading = FakeReadingRepository()
+    users = users or FakeUserRepository()
+    search = search or FakeSearchClient(results=list(found))
+    return DemoService(users, books, reading, search), users, books, reading, search
+
+
+async def test_a_guest_starts_with_reading_in_progress():
+    service, _, _, reading, search = _service(stored=[DUNE, HOBBIT, HABITS])
+    guest = await service.create_guest()
+
+    pages = {s.book_id: s.pages_read for s in reading._sessions}
+    assert pages == {DUNE.id: 60, HOBBIT.id: 240, HABITS.id: 104}
+    assert {s.user_id for s in reading._sessions} == {guest.id}
+    assert search.last_query is None  # stored books cost no Google quota
+
+
+async def test_missing_books_are_found_once_and_kept():
+    service, _, books, reading, _ = _service(found=[STUDY_GUIDE, DUNE])
+    await service.create_guest()
+
+    assert list(books._books) == [DUNE.id]  # not the study guide
+    assert [s.book_id for s in reading._sessions] == [DUNE.id]
+
+
+async def test_the_demo_still_starts_when_google_books_is_down():
+    service, _, _, reading, _ = _service(stored=[DUNE], search=_Down())
+    await service.create_guest()
+    assert [s.book_id for s in reading._sessions] == [DUNE.id]
+
+
+async def test_only_expired_guests_are_deleted():
+    old = datetime.now(UTC) - timedelta(days=30)
+    users = FakeUserRepository(
+        [
+            make_user(email="old-guest", created_at=old),
+            make_user(email="old-member", created_at=old, hashed_password="x"),
+            make_user(email="new-guest"),
+        ]
+    )
+    service, *_ = _service(users=users)
+    guest = await service.create_guest()
+    assert set(users.users) == {"old-member", "new-guest", guest.email}
+
+
+async def test_the_demo_route_signs_the_visitor_in_as_a_new_guest():
+    service, users, *_ = _service(stored=[DUNE])
+    app.dependency_overrides = {get_demo_service: lambda: service}
+    try:
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(
+            transport=transport, base_url="http://test"
+        ) as client:
+            first = (await client.post("/auth/demo")).json()
+            second = (await client.post("/auth/demo")).json()
+    finally:
+        app.dependency_overrides = {}
+    assert first["token"] and first["user_id"] != second["user_id"]
+    assert len(users.users) == 2
+
+
+async def test_the_google_key_never_appears_in_a_url(monkeypatch):
+    """httpx logs request URLs, so a key in one ends up in the server log."""
+    seen = []
+
+    def respond(request):
+        seen.append(request)
+        return httpx.Response(200, json={"items": []})
+
+    client = httpx.AsyncClient
+    monkeypatch.setattr(
+        httpx,
+        "AsyncClient",
+        lambda **kw: client(transport=httpx.MockTransport(respond), **kw),
+    )
+    monkeypatch.setattr(settings, "google_books_api_key", "secret-key")
+    await GoogleBooksClient().search_books("dune")
+
+    assert "secret-key" not in str(seen[0].url)
+    assert seen[0].headers["x-goog-api-key"] == "secret-key"

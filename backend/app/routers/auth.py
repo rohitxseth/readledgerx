@@ -7,11 +7,13 @@ from sqlalchemy.exc import IntegrityError
 from app.core.dependencies import (
     get_audit_repository,
     get_auth_service,
+    get_demo_service,
     get_user_repository,
 )
-from app.core.usage_limits import charge_signup
+from app.core.usage_limits import charge_demo, charge_signup
 from app.interfaces.repository_interfaces import IAuditRepository, IUserRepository
 from app.services.auth_service import AuthService
+from app.services.demo_service import DemoService
 
 logger = logging.getLogger(__name__)
 
@@ -75,6 +77,18 @@ async def register(
     # Shares the request's connection with user_repo, so the audit row commits
     # together with the new user or not at all.
     await audit.record(user.id, "user_registered", {"email": user.email})
+    token = auth_service.create_access_token({"sub": str(user.id)})
+    return AuthResponse(token=token, user_id=str(user.id), user_email=user.email)
+
+
+@router.post("/demo", response_model=AuthResponse, status_code=status.HTTP_201_CREATED)
+async def start_demo(
+    demo_service: DemoService = Depends(get_demo_service),
+    auth_service: AuthService = Depends(get_auth_service),
+):
+    """Sign in as a new guest with sample books, without registering."""
+    await charge_demo()
+    user = await demo_service.create_guest()
     token = auth_service.create_access_token({"sub": str(user.id)})
     return AuthResponse(token=token, user_id=str(user.id), user_email=user.email)
 

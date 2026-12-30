@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { login, register } from "./auth";
+import { isDemo, login, logout, register, startDemo } from "./auth";
 
 function memoryStorage() {
   const items = new Map();
@@ -53,4 +53,20 @@ test("a successful login stores the token", async () => {
   respondWith(200, JSON.stringify({ token: "t0k3n", user_id: "u", user_email: "a@b.com" }));
   await login("a@b.com", "pw");
   expect(localStorage.getItem("token")).toBe("t0k3n");
+});
+
+test("the demo is remembered until the visitor signs in or logs out", async () => {
+  const ok = JSON.stringify({ token: "guest", user_id: "u", user_email: "g" });
+  respondWith(201, ok);
+  await startDemo();
+  expect(isDemo()).toBe(true);
+
+  respondWith(200, ok);
+  await login("a@b.com", "pw");
+  expect(isDemo()).toBe(false);
+
+  respondWith(201, ok);
+  await startDemo();
+  logout();
+  expect(isDemo()).toBe(false);
 });

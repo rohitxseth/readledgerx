@@ -18,6 +18,7 @@ from app.schemas.models import User
 from app.services.auth_service import AuthService
 from app.services.book_intelligence import BookIntelligenceService
 from app.services.book_service import BookService
+from app.services.demo_service import DemoService
 from app.services.password_hasher import BcryptPasswordHasher
 from app.services.reading_service import ReadingService
 from app.services.token_service import TokenService
@@ -53,6 +54,15 @@ def get_reading_service(conn: AsyncConnection = Depends(get_db)) -> ReadingServi
     return ReadingService(
         reading_repo=ReadingRepository(conn),
         book_repo=BookRepository(conn),
+    )
+
+
+def get_demo_service(conn: AsyncConnection = Depends(get_db)) -> DemoService:
+    return DemoService(
+        user_repo=UserRepository(conn),
+        book_repo=BookRepository(conn),
+        reading_repo=ReadingRepository(conn),
+        search_client=GoogleBooksClient(),
     )
 
 

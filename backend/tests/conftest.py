@@ -199,6 +199,13 @@ class FakeUserRepository:
     async def update_last_login(self, user_id):
         pass
 
+    async def delete_guests_created_before(self, cutoff):
+        self.users = {
+            email: u
+            for email, u in self.users.items()
+            if u.hashed_password or u.created_at >= cutoff
+        }
+
 
 class FakeAuditRepository:
     """Records audit rows in a list. Satisfies IAuditRepository structurally."""
