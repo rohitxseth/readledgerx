@@ -15,7 +15,7 @@ os.environ.setdefault("JWT_SECRET_KEY", "test-only-secret-not-used-in-production
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from app.schemas.models import Book, BookProgress, ReadingSession, User
+from app.schemas.models import Book, BookProgress, DailyPages, ReadingSession, User
 
 # Base for the fake's monotonic created_at values.
 _EPOCH = datetime(2020, 1, 1, tzinfo=UTC)
@@ -151,11 +151,32 @@ class FakeReadingRepository:
                 results.append(p)
         return results
 
+    async def get_daily_pages(self, user_id, start, end, book_id=None) -> list[DailyPages]:
+        totals = {}
+        for s in self._sessions:
+            read_on = s.session_date.date()
+            if (
+                s.user_id == user_id
+                and s.pages_read
+                and (book_id is None or s.book_id == book_id)
+                and (start is None or read_on >= start)
+                and read_on <= end
+            ):
+                key = (self._titles.get(s.book_id, "Test Book"), read_on)
+                totals[key] = totals.get(key, 0) + s.pages_read
+        return [
+            DailyPages(title=title, read_on=read_on, pages=pages)
+            for (title, read_on), pages in totals.items()
+        ]
+
     async def reduce_reading_progress(self, user_id, book_id, pages_to_reduce, session_date=None):
         return {"pages_reduced": pages_to_reduce, "sessions_deleted": 0}
 
     async def set_reading_progress(self, user_id, book_id, target_pages, session_date=None):
-        return {"action": "set", "pages": target_pages}
+        progress = await self.get_book_progress(user_id, book_id)
+        difference = target_pages - (progress.pages_read if progress else 0)
+        if difference > 0:
+            await self.create_session(user_id, book_id, difference, session_date)
 
     async def delete_latest_session(self, user_id) -> ReadingSession | None:
         owned = [s for s in self._sessions if s.user_id == user_id]

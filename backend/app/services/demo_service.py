@@ -3,6 +3,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 from app.core.exceptions import ExternalServiceError
+from app.domain.matching import is_same_work
 from app.interfaces.client_interfaces import IBookSearchClient
 from app.interfaces.repository_interfaces import (
     IBookRepository,
@@ -16,11 +17,10 @@ logger = logging.getLogger(__name__)
 # A day longer than the 7-day token, so a guest is never deleted mid-session.
 GUEST_LIFETIME = timedelta(days=8)
 
-# title, author surname, fraction read, days since it was last read
-SAMPLE_BOOKS = [
-    ("Atomic Habits", "Clear", 0.52, 3),
-    ("The Hobbit", "Tolkien", 0.80, 1),
-    ("Dune", "Herbert", 0.15, 0),
+SAMPLE_READING = [
+    ("Atomic Habits", "Clear", {9: 0.18, 6: 0.2, 3: 0.14}),
+    ("The Hobbit", "Tolkien", {8: 0.25, 4: 0.3, 1: 0.25}),
+    ("Dune", "Herbert", {1: 0.1, 0: 0.05}),
 ]
 # Shorter results are usually summaries and study guides.
 _MIN_PAGES = 100
@@ -46,9 +46,11 @@ class DemoService:
         await self._users.delete_guests_created_before(now - GUEST_LIFETIME)
         guest = await self._users.create(f"guest-{uuid4().hex}@guest.readledger.in", None)
 
-        for title, author, fraction, days_ago in SAMPLE_BOOKS:
+        for title, author, fraction_by_days_ago in SAMPLE_READING:
             book = await self._find(title, author)
-            if book:
+            if not book:
+                continue
+            for days_ago, fraction in fraction_by_days_ago.items():
                 await self._reading.create_session(
                     guest.id,
                     book.id,
@@ -61,11 +63,7 @@ class DemoService:
         """The catalogue first; Google Books only until each title is stored once."""
 
         def matches(book: Book) -> bool:
-            return (
-                book.title.lower().startswith(title.lower())
-                and any(author.lower() in name.lower() for name in book.authors)
-                and book.page_count >= _MIN_PAGES
-            )
+            return is_same_work(book, title, author) and book.page_count >= _MIN_PAGES
 
         stored = await self._books.get_by_title(title)
         if stored and matches(stored):

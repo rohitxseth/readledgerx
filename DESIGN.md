@@ -157,79 +157,118 @@ hasher. The same schema lowercases the email, for registration and login alike, 
 
 **Files:** `app/chat/router_agent.py`, `app/chat/tools.py`, `app/chat/prompt.py`
 
-The chat interface is backed by an LLM agent that uses tool-calling to map user intent
-onto backend operations. Per message:
+The chat interface is backed by an LLM agent that uses tool-calling to map what someone
+says onto backend operations, then replies in its own words. Per message:
 
-1. Build the model input: the system prompt, the 20 most recent earlier messages, then
-   the current message
-2. Stream from the LLM with five tool schemas bound
-3. If the LLM returns a tool call → execute it, return structured BDUI elements
-4. If the LLM returns text → wrap it as a text element
+1. Build the model input: the system prompt with today's date and the reader's books, the
+   20 most recent earlier messages with the lists that were on screen, then the current
+   message
+2. Stream from the LLM with seven tool schemas bound
+3. If it calls tools → run them, show their cards, hand the results back and ask again
+4. If it writes text → check it, and that is the reply
 
-### The loop is deliberately single-pass
+### The loop is bounded, and it used to be a single pass
 
-Most agent frameworks run a loop: call tool → feed the result back to the LLM → let it
-decide what to do next → repeat until it stops. This one does not. Tool results are
-rendered and returned to the user directly, and the LLM never sees them.
+The first version made one routing call per message. Tool results went straight to the
+screen and the model never saw them, which kept cost flat and made it impossible for the
+model to garble a number. It also made the app feel like a form. *"Log 10 pages of
+whatever I read most recently"* showed the book and logged nothing. *"How many pages did
+I read this week?"* listed every book. *"I'm giving up on Atomic Habits"* deleted it.
 
-That is a deliberate trade:
+Now the model sees each result before it replies or acts again, for at most three calls
+(`_MAX_LLM_CALLS`). The last one is made with `tool_choice="none"`, so a turn cannot end
+on a tool call. A call repeated with the same arguments in a later step is not run
+twice.
 
-- **What it buys:** one routing call per message, plus one retry if that call fails
-  before any text has streamed. A tool that has to resolve a book can add up to two more
-  calls (normalization and selection, §7), but nothing loops, so latency and cost are
-  bounded and predictable, and the token budget never grows with tool output.
-  Tool results reach the user as structured cards rather than as an LLM paraphrase of
-  structured cards — which also removes any opportunity for the model to garble a number.
-- **What it costs:** no multi-step reasoning. *"Log 40 pages of whatever I was reading
-  yesterday"* cannot be answered, because that needs a lookup and then a decision
-  informed by it.
+It costs time and tokens. A message went from about 1,800 tokens to 4,200, nearly all of
+them cached, and a full reply from 0.6 to 1.5 seconds at the median. Cards still appear as
+soon as a tool has run, so what the reader asked for is on screen while the sentence under
+it is being written.
 
-The bridge is `metadata_updates` — tools write small facts like `last_book_title` and
-the last set of search results into session metadata, so limited cross-turn context
-survives without a second LLM call. If multi-step requests became a requirement, this
-is the decision I would revisit first.
+What the loop does not get is the arithmetic. *"What is my most read book?"* is still
+answered by `show_progress` with `sort_by` and `limit`, and *"when will I finish at 30
+pages a day?"* by `reading_stats`. *"Only 40 pages left"* is passed on as `pages_left`,
+because the model once subtracted it wrongly. The model picks the question;
+`ReadingService` computes the answer.
 
-The same constraint shapes how aggregate questions are answered. *"What is my most read
-book?"* needs ranking, and a looping agent would fetch the list and then reason over it
-in a second turn. Instead `show_progress` takes `sort_by` and `limit`, and
-`ReadingService` does the ranking. The model picks the ordering; the backend computes
-the answer. Pushing the aggregation into the service is what lets a superlative question
-stay within one routing call — and it keeps the model from arithmetic it is bad at.
+### The model says why, Python decides
+
+Letting the model talk made it easier to see how eager it was to save. *"My friend read
+100 pages of Dune"* was logged as the reader's own, followed by a reply saying it hadn't
+been. *"I love Dune, 10/10"* marked it finished at 100%. Rules in the prompt helped and
+did not hold.
+
+So `log_reading` and `start_tracking` require a `basis`, the first field the model fills
+in: `read_it`, `correction`, `plan_or_opinion`, `someone_else`. The model is good at that
+question once it is asked, and a refusal is then a dictionary lookup in `tools.py` rather
+than a hope. Turning on the model's own reasoning would be the usual fix, but the model
+in use doesn't accept tools and reasoning together on the chat completions API.
+
+Two more cases where the prompt was not enough:
+
+- **Corrections are one operation.** *"Make that 30"* was first an undo followed by a log.
+  When the log was refused, the undo had already happened and an entry was gone.
+  `ReadingService.log_reading(action="replace")` does both, and puts the old entry back if
+  the new one is refused.
+- **A reply is one line.** About one reply in a hundred came back twice, as two versions of
+  the same sentence on separate lines. Replies are meant to be a sentence or two, so only
+  the first line is used.
+
+### What the reply may say
+
+After a tool has run, every number in the reply has to appear in the conversation, the
+results or the reader's own records. If one doesn't, the reply is dropped and the tool's
+own fixed sentence is shown, which is also what happens when the reply call fails. That is
+why a reply after a tool call is held until it is complete, while one that needed no tool
+streams as it is written.
+
+The check is deliberately crude, and it is worth being clear about what it misses:
+
+- It passes a wrong number that happens to appear somewhere in the data.
+- It rejects right ones the model added up itself. *"25 pages in all"* after logging 10 and
+  15 falls back to the fixed text: correct, but less friendly.
+- It doesn't apply when no tool ran. Someone asking whether 50 pages a day is a lot gets an
+  opinion, not a query result.
+
+### Suggestions
+
+*"What should I read next?"* used to be intercepted with a regex and declined, because the
+model laundered it into searches like `search_books("fiction")`, which returned library
+catalogues. The model knows books well; what it can't be trusted with is whether one
+exists. `recommend_books` therefore takes titles and authors, looks each one up in Google
+Books, and shows only those where `is_same_work` agrees on the title and the author's
+surname. The model's one-line reason goes on the card. Page counts, covers and ids come
+from Google.
 
 ### Determinism where determinism is cheap
 
 `"help"` and its variants are intercepted before the LLM is called at all and answered
 with a fixed help card. A known question with a fixed answer should not cost a network
-round-trip or risk a rephrasing. Intercepts run before the check for LLM credentials,
-so fixed replies keep working even when no model is configured.
+round-trip or risk a rephrasing. The intercept runs before the check for LLM credentials,
+so help keeps working even when no model is configured.
 
-**Recommendation requests are intercepted the same way, and the reason is specific.**
-The app can't recommend books, and handing *"suggest a book"* to the agent does not
-fail cleanly — the model launders it into a plausible search. Observed: *"suggest a
-book"* became `search_books("fiction")` (magazines, a library catalogue), and *"any good
-books?"* became `search_books("bestsellers")` (books *about* bestsellers).
+Buttons skip the first LLM call too. A click already names a tool and its arguments, and
+asking the model to pass that on gave it the chance to do something else: once, *Start
+Tracking* also marked the book finished. The tool now runs directly and the model only
+writes the reply.
 
-That laundering is why the decline has to happen before the LLM. Once the request is
-`search_books("fiction")`, it is indistinguishable from a user who asked for fiction —
-the only signal that separates them is the user's own words. So the router matches the
-*request form* ("recommend a…", "what should I read", "any good books") rather than
-bare words, which keeps topic searches like *"books about recommendation systems"*
-reaching the agent. The decline's "Search by genre/author/topic" buttons are answered
-deterministically too: left to the model, "Search by genre" sometimes replied that
-genre search wasn't supported, because `search_by` only enumerates `title|author`.
+The same instinct shapes the retry policy: two attempts with a short backoff, then the
+fixed text if a tool has already run, or a plain error element if not. An LLM call is
+treated as what it is — an unreliable network dependency — rather than as a function call.
 
-Two weaker layers sit behind it, because a regex will always miss some phrasing:
+### Measuring it
 
-- `search_books` rejects queries made entirely of filler words (*"recommended"*,
-  *"good books"*) and returns the same decline. It cannot catch `"fiction"`, a real
-  genre — which is exactly why it is the backstop and not the fix.
-- The system prompt and the `search_books` description tell the model not to invent
-  queries for recommendations. A prompt is the least reliable of the three, so it is
-  the last line rather than the first.
+Unit tests use a scripted model, so they show that the loop works, not that the model
+understands anyone. `backend/evals` does that: conversations run through the real model
+against a real database and a fixed catalogue of books, then compare what was saved and
+said with the right answer.
 
-The same instinct shapes the retry policy: two attempts with a short backoff, then a
-plain error element. An LLM call is treated as what it is — an unreliable network
-dependency — rather than as a function call.
+The single-pass version got 64% of the first 162 right and this one gets all of them, which
+flatters it, because failures in that set are what the prompt and the checks were fixed
+against. On 44 more that neither version had seen it was 60% against 95%. Those 44 turned
+up one more fault, *"finished Dune"* followed by *"oops, I meant The Hobbit"*, and then
+joined the set. The runner also reports time and tokens per message, so what a change costs
+shows up next to what it buys.
 
 ---
 
@@ -243,8 +282,8 @@ Chat responses are structured JSON element trees, not raw HTML or markdown strin
 {
   "type": "composite",
   "elements": [
-    {"type": "text", "content": "Logged **50 pages** of **'Dune'**.", "style": "success"},
     {"type": "book_progress", "data": {...}},
+    {"type": "text", "content": "Another 50 pages of Dune down.", "style": "default"},
     {"type": "action_buttons", "buttons": [...]}
   ]
 }
@@ -275,9 +314,9 @@ missing progress card.
   plus one `case` in the renderer — no feature flags, no version negotiation.
 - **Interaction is uniform.** A button carries `action` and `payload`; clicking it sends
   `message_type: "action_click"` back through the same WebSocket, and the agent handles it
-  as another turn. The chat UI needs no endpoint per button: typing and clicking share
-  one code path. The REST API (§8) is a separate adapter for programmatic clients, not
-  something the chat UI calls.
+  as another turn, one that starts with the tool already chosen. The chat UI needs no
+  endpoint per button. The REST API (§8) is a separate adapter for programmatic clients,
+  not something the chat UI calls.
 - **Responses can be replayed.** Elements are persisted in `chat_messages.ui_payload`, and
   `/chat/history` returns them, so a client can re-render a past conversation with its
   original cards rather than a flattened transcript. The web UI doesn't do this yet: a
@@ -329,13 +368,15 @@ there is nothing for it to disagree with.
 Three things follow from it that are worth having:
 
 - **Undo is one row.** `undo_last_log` deletes the newest session row, whichever book it
-  was for.
-- **Corrections are natural.** *"I meant 20, not 40"* walks the sessions backwards from the most
-  recent and trims them. With a stored counter it is arithmetic on a number nobody can
-  audit; here it is an operation on the records that produced it.
-- **History is free.** Reading streaks, pages-per-week, "what was I reading in March" are
-  all queries against a table that already exists, with no migration and no new writes.
-  None of that is built yet — the point is that the schema does not stand in the way.
+  was for. Rows are stamped with `clock_timestamp()` rather than `now()`, which is fixed
+  for a whole transaction, so two books logged in one message still have an order.
+- **Corrections are natural.** *"I meant 20, not 40"* replaces the newest row, and *"take 12
+  pages off"* walks the sessions backwards from the most recent and trims them. With a
+  stored counter it is arithmetic on a number nobody can audit; here it is an operation on
+  the records that produced it.
+- **History is free.** Pages this week, the recent pace on one book and a finish date were
+  added later as one query over a table that already existed, with no migration and no new
+  writes (`ReadingService.get_stats`).
 - **Tracking with zero progress is representable.** `start_tracking` inserts a session of
   `pages = 0`, which is why "tracked but not started" is a real state and the
   `not_started` filter has something to filter. With a counter, "0" and "absent" are the
@@ -419,7 +460,9 @@ Matching is ordered by how sure it is, because a loose substring test cuts both 
 
 Action buttons carry the same identity. A button emitted for a resolved book includes
 its `google_books_id`, and a click resolves that id directly rather than re-matching
-on a title string, because titles are not unique.
+on a title string, because titles are not unique. *"Track the second one"* works the same
+way: the lists on screen are part of the model's input with their ids, and an id is used
+only if it belongs to a book that was actually shown.
 
 Stage 1 has the same hazard and gets the same treatment. `get_by_title` is a substring
 `LIKE`, so *"Dune"* also matches *"Dune Messiah"*; it now ranks exact titles first,
@@ -468,10 +511,10 @@ near-duplicate rows for every spelling variation.
 **Files:** `app/chat/tools.py`, `app/routers/books.py`, `app/routers/reading.py`,
 `app/services/`, `tests/test_adapter_equivalence.py`
 
-The chat agent translates sentences into service calls. It decides *which* operation a
-message means; it does not decide *what that operation does*. Every rule — how a
-percentage becomes a page count, what "already tracking" means, which entry "undo"
-removes, whether 500 pages fits in a 412-page book — belongs to the services.
+The chat agent translates sentences into service calls, and results into sentences. It
+decides *which* operation a message means; it does not decide *what that operation does*.
+Every rule — how a percentage becomes a page count, what "already tracking" means, which
+entry "undo" removes, whether 500 pages fits in a 412-page book — belongs to the services.
 
 The REST API exists to prove that. It is a second adapter over the same services, and
 its routes are one or two lines each: resolve the book, call the operation, return the
@@ -518,11 +561,11 @@ inside the agent's card is byte-for-byte the JSON the REST route returns.
 Anything that exists because the input is a conversation stays in the conversational
 adapter:
 
-- natural-language dates (*"yesterday"*); REST takes an ISO date instead
+- dates like *"last Friday"*, which the model turns into an ISO date; REST takes one directly
 - the search results remembered in session metadata, and the volume ids in button
   payloads — conversation state a stateless client doesn't have
-- the filler-query guard and the recommendation intercept, which defend against the
-  *model* inventing queries rather than enforcing a rule about searching
+- the `basis` check, the number check and choosing what to suggest, which exist because a
+  *model* is on the other end rather than because of a rule about reading
 - headers, cards, suggestions — presentation
 
 The test for where something belongs: would a REST client need the same behaviour? If
@@ -606,7 +649,7 @@ LLM calls, nothing below the WebSocket handler catches unexpected errors: if any
 fails, the turn rolls back and the handler sends a BDUI error element, so the user never
 sees a reply that wasn't saved. Expected failures — a book that can't be found, more pages
 than the book has — are domain errors that the tools turn into ordinary replies. LLM
-failures are handled where the call is made. The routing call is retried once, and only
+failures are handled where the call is made. Each agent call is retried once, and only
 before anything has streamed: once text has reached the client, a retry would stream a
 second, different answer after the first. The two resolution calls fall back instead
 (§7).
@@ -626,7 +669,7 @@ or a revocation list.
 | Protocol interfaces (DIP) | `interfaces/` → `services/` |
 | Composition Root | `core/dependencies.py` |
 | Domain Mappers (SRP) | `domain/mappers.py` |
-| Tool-calling Agent | `chat/router_agent.py` |
+| Tool-calling agent, bounded and checked | `chat/router_agent.py`, `chat/tools.py` |
 | Backend-Driven UI | `chat/ui.py` + `BduiRenderer.jsx` |
 | Derived progress, never stored | `reading_sessions` → `BookProgress` |
 | Layered resolution w/ LLM fallback | `services/book_service.py` |

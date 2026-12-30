@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { REPO_URL } from "../config/constants";
+import PasswordInput from "./PasswordInput";
 
 const reducedMotion = () =>
   window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
@@ -10,6 +11,7 @@ function LandingPage({ onDemo, onLogin, onRegister }) {
   const [password, setPassword] = useState("");
   const [error, setError] = useState({ demo: "", form: "" });
   const [busy, setBusy] = useState(null);
+  const [touched, setTouched] = useState(false);
 
   async function run(source, action) {
     setError({ demo: "", form: "" });
@@ -39,8 +41,8 @@ function LandingPage({ onDemo, onLogin, onRegister }) {
         </p>
         <h1>Track your reading by typing a sentence.</h1>
         <p className="landing-lead">
-          Say "I read 40 pages of Dune". ReadLedger works out which book you mean,
-          logs the pages and shows how far you've got.
+          Say "I read 40 pages of Dune" and it's logged. Ask how much you read
+          this week, when you'll finish, or what to read next.
         </p>
 
         <div className="landing-actions">
@@ -66,8 +68,9 @@ function LandingPage({ onDemo, onLogin, onRegister }) {
         <div className="landing-build">
           <h2>How it's built</h2>
           <p>
-            An LLM decides which operation a message means. Tested Python services
-            do the work, so the numbers never come from the model.
+            An LLM works out what you mean and writes the reply. Tested Python
+            services do the saving and counting, and a reply about their results
+            is checked against them before you see it.
           </p>
           <p>
             FastAPI, LangChain, PostgreSQL and React, by{" "}
@@ -84,7 +87,7 @@ function LandingPage({ onDemo, onLogin, onRegister }) {
           poster="/demo-poster.jpg"
           width="620"
           height="848"
-          aria-label="Recording of a ReadLedger chat showing reading progress for several books"
+          aria-label="Recording of a ReadLedger chat: logging pages, correcting them, asking for weekly totals and getting a suggestion"
           autoPlay={!still}
           controls={still}
           loop
@@ -95,7 +98,11 @@ function LandingPage({ onDemo, onLogin, onRegister }) {
 
       <section id="account" className="auth-box" aria-label={action}>
         <h2>{isLogin ? "Log in to your account" : "Create an account"}</h2>
-        <form onSubmit={handleSubmit}>
+        <form
+          onSubmit={handleSubmit}
+          onPointerDown={() => setTouched(true)}
+          onFocus={() => setTouched(true)}
+        >
           <input
             type="email"
             placeholder="Email"
@@ -103,15 +110,16 @@ function LandingPage({ onDemo, onLogin, onRegister }) {
             autoComplete="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
+            readOnly={!touched}
             required
           />
-          <input
-            type="password"
+          <PasswordInput
             placeholder="Password"
             aria-label="Password"
             autoComplete={isLogin ? "current-password" : "new-password"}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
+            readOnly={!touched}
             required
           />
           <button type="submit" disabled={busy !== null}>

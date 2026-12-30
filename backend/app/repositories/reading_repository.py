@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.domain.mappers import BookProgressMapper, ReadingSessionMapper
 from app.models import books, reading_sessions
-from app.schemas.models import BookProgress, ReadingSession
+from app.schemas.models import BookProgress, DailyPages, ReadingSession
 
 
 def _progress_query(user_id: UUID) -> Select:
@@ -53,7 +53,11 @@ class ReadingRepository:
         stmt = (
             insert(reading_sessions)
             .values(
-                user_id=user_id, book_id=book_id, pages=pages_read, read_on=session_date
+                user_id=user_id,
+                book_id=book_id,
+                pages=pages_read,
+                read_on=session_date,
+                created_at=func.clock_timestamp(),
             )
             .returning(reading_sessions)
         )
@@ -73,6 +77,36 @@ class ReadingRepository:
         )
         result = await self.conn.execute(stmt)
         return [BookProgressMapper.from_db(dict(row._mapping)) for row in result]
+
+    async def get_daily_pages(
+        self,
+        user_id: UUID,
+        start: date | None,
+        end: date,
+        book_id: UUID | None = None,
+    ) -> list[DailyPages]:
+        stmt = (
+            select(
+                books.c.title,
+                reading_sessions.c.read_on,
+                func.sum(reading_sessions.c.pages).label("pages"),
+            )
+            .select_from(
+                reading_sessions.join(books, reading_sessions.c.book_id == books.c.id)
+            )
+            .where(
+                reading_sessions.c.user_id == user_id,
+                reading_sessions.c.pages > 0,
+                reading_sessions.c.read_on <= end,
+            )
+            .group_by(books.c.title, reading_sessions.c.read_on)
+            .order_by(reading_sessions.c.read_on)
+        )
+        if start:
+            stmt = stmt.where(reading_sessions.c.read_on >= start)
+        if book_id:
+            stmt = stmt.where(reading_sessions.c.book_id == book_id)
+        return [DailyPages(**row._mapping) for row in await self.conn.execute(stmt)]
 
     async def reduce_reading_progress(
         self, user_id: UUID, book_id: UUID, pages_to_reduce: int

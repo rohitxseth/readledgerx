@@ -6,7 +6,7 @@ about SQL or HTTP. All DB access goes through the fake repo.
 """
 
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
@@ -394,3 +394,196 @@ async def test_every_write_path_validates_pages(call):
     with pytest.raises(BusinessLogicError, match="can't be negative"):
         await getattr(svc, call)(uuid.uuid4(), book.id, -1)
     assert repo._sessions == []
+
+
+WEDNESDAY = date(2026, 12, 30)
+
+
+@pytest.mark.parametrize("period, start, end", [
+    ("today", date(2026, 12, 30), date(2026, 12, 30)),
+    ("yesterday", date(2026, 12, 29), date(2026, 12, 29)),
+    ("this_week", date(2026, 12, 28), date(2026, 12, 30)),
+    ("last_week", date(2026, 12, 21), date(2026, 12, 27)),
+    ("this_month", date(2026, 12, 1), date(2026, 12, 30)),
+    ("last_month", date(2026, 11, 1), date(2026, 11, 30)),
+    ("this_year", date(2026, 1, 1), date(2026, 12, 30)),
+    ("all_time", None, date(2026, 12, 30)),
+])
+def test_periods_cover_the_right_days(period, start, end):
+    assert ReadingService._period_bounds(period, WEDNESDAY) == (start, end)
+
+
+def test_last_month_in_january_is_december():
+    assert ReadingService._period_bounds("last_month", date(2027, 1, 5)) == (
+        date(2026, 12, 1),
+        date(2026, 12, 31),
+    )
+
+
+def _days_ago(days: int) -> datetime:
+    return datetime.now(UTC) - timedelta(days=days)
+
+
+@pytest.fixture
+def library():
+    user_id = uuid.uuid4()
+    dune = make_book(title="Dune", page_count=400)
+    hobbit = make_book(title="The Hobbit", page_count=300)
+    repo = FakeReadingRepository(
+        page_counts={dune.id: 400, hobbit.id: 300},
+        titles={dune.id: "Dune", hobbit.id: "The Hobbit"},
+    )
+    service = _make_service(repo, FakeBookRepository([dune, hobbit]))
+    return service, user_id, dune, hobbit
+
+
+async def test_pages_left_says_where_they_are(library):
+    service, user_id, dune, _ = library
+    await service.add_reading_session(user_id, dune.id, 100, _days_ago(1))
+
+    result = await service.log_reading(user_id, dune.id, pages_left=40)
+
+    assert (result.action, result.pages, result.progress.pages_read) == ("set", 360, 360)
+
+
+@pytest.mark.parametrize("pages_left, problem", [
+    (500, "'Dune' only has 400 pages in total"),
+    (-1, "can't be negative"),
+])
+async def test_impossible_pages_left_are_a_domain_error(library, pages_left, problem):
+    service, user_id, dune, _ = library
+    with pytest.raises(BusinessLogicError, match=problem):
+        await service.log_reading(user_id, dune.id, pages_left=pages_left)
+
+
+async def test_a_replacement_keeps_the_day_and_stays_the_last_entry(library):
+    service, user_id, dune, hobbit = library
+    yesterday = _days_ago(1)
+    await service.add_reading_session(user_id, hobbit.id, 10, _days_ago(3))
+    await service.add_reading_session(user_id, dune.id, 20, yesterday)
+
+    result = await service.log_reading(user_id, dune.id, action="replace", pages=25)
+    undone = await service.undo_last_log(user_id)
+
+    assert (result.action, result.pages) == ("replace", 25)
+    assert (undone.session.pages_read, undone.session.session_date) == (25, yesterday)
+
+
+async def test_a_percentage_replaces_how_far_they_are(library):
+    service, user_id, dune, hobbit = library
+    await service.add_reading_session(user_id, hobbit.id, 200, _days_ago(3))
+    await service.log_reading(user_id, dune.id, action="set", percentage=100)
+
+    result = await service.log_reading(user_id, hobbit.id, action="replace", percentage=100)
+
+    assert result.progress.pages_read == 300
+    assert await service.get_book_progress(user_id, dune.id) is None
+
+
+async def test_a_failed_replacement_can_still_be_undone(library):
+    service, user_id, dune, hobbit = library
+    await service.add_reading_session(user_id, hobbit.id, 10, _days_ago(3))
+    await service.add_reading_session(user_id, dune.id, 20, _days_ago(1))
+
+    with pytest.raises(BusinessLogicError):
+        await service.log_reading(user_id, dune.id, action="replace")
+    undone = await service.undo_last_log(user_id)
+
+    assert (undone.session.book_id, undone.session.pages_read) == (dune.id, 20)
+
+
+async def test_replacing_needs_an_entry_to_replace(library):
+    service, user_id, dune, _ = library
+    with pytest.raises(EntityNotFoundError, match="nothing to undo"):
+        await service.log_reading(user_id, dune.id, action="replace", pages=5)
+
+
+async def test_stats_add_up_pages_days_and_books(library):
+    service, user_id, dune, hobbit = library
+    await service.add_reading_session(user_id, dune.id, 30, _days_ago(0))
+    await service.add_reading_session(user_id, hobbit.id, 50, _days_ago(0))
+    await service.add_reading_session(user_id, dune.id, 40, _days_ago(3))
+    await service.add_reading_session(user_id, dune.id, 0, _days_ago(9))
+
+    stats = await service.get_stats(user_id, "all_time")
+
+    assert stats.pages == 120
+    assert stats.days_read == 2
+    assert stats.pages_per_day == 30
+    assert [(b.title, b.pages) for b in stats.books] == [("Dune", 70), ("The Hobbit", 50)]
+    assert stats.progress is stats.forecast is None
+
+
+async def test_stats_leave_out_other_days_and_other_users(library):
+    service, user_id, dune, _ = library
+    await service.add_reading_session(user_id, dune.id, 30, _days_ago(0))
+    await service.add_reading_session(user_id, dune.id, 40, _days_ago(1))
+    await service.add_reading_session(uuid.uuid4(), dune.id, 99, _days_ago(0))
+
+    assert (await service.get_stats(user_id, "today")).pages == 30
+
+
+async def test_stats_with_nothing_read_are_zero(library):
+    service, user_id, _, _ = library
+    stats = await service.get_stats(user_id, "all_time")
+    assert (stats.pages, stats.days_read, stats.pages_per_day, stats.books) == (0, 0, 0, [])
+
+
+async def test_an_unknown_period_is_a_domain_error(library):
+    service, user_id, _, _ = library
+    with pytest.raises(BusinessLogicError, match="Unknown period 'fortnight'"):
+        await service.get_stats(user_id, "fortnight")
+
+
+async def test_a_forecast_uses_the_recent_pace(library):
+    service, user_id, dune, _ = library
+    await service.add_reading_session(user_id, dune.id, 100, _days_ago(60))
+    await service.add_reading_session(user_id, dune.id, 40, _days_ago(3))
+    await service.add_reading_session(user_id, dune.id, 40, _days_ago(0))
+
+    stats = await service.get_stats(user_id, "today", dune.id)
+
+    assert stats.pages == 40
+    assert stats.forecast.pages_left == 220
+    assert stats.forecast.pages_per_day == 20
+    assert stats.forecast.finish_on == datetime.now(UTC).date() + timedelta(days=11)
+
+
+async def test_a_forecast_can_use_a_pace_they_suggest(library):
+    service, user_id, dune, _ = library
+    await service.add_reading_session(user_id, dune.id, 100, _days_ago(60))
+
+    forecast = (await service.get_stats(user_id, book_id=dune.id, pages_per_day=30)).forecast
+
+    assert (forecast.pages_left, forecast.pages_per_day) == (300, 30)
+    assert forecast.finish_on == datetime.now(UTC).date() + timedelta(days=10)
+
+
+@pytest.mark.parametrize("days, pages_per_day", [(7, 43), (1, 300), (0, 300)])
+async def test_a_deadline_gives_the_pace_it_needs(library, days, pages_per_day):
+    service, user_id, dune, _ = library
+    await service.add_reading_session(user_id, dune.id, 100, _days_ago(60))
+    deadline = datetime.now(UTC).date() + timedelta(days=days)
+
+    forecast = (await service.get_stats(user_id, book_id=dune.id, finish_by=deadline)).forecast
+
+    assert (forecast.pages_per_day, forecast.finish_on) == (pages_per_day, deadline)
+
+
+@pytest.mark.parametrize("question, problem", [
+    ({"finish_by": date(2020, 1, 1)}, "can't be in the past"),
+    ({"pages_per_day": -5}, "can't be negative"),
+    ({"pages_per_day": "thirty"}, "whole number"),
+])
+async def test_an_impossible_pace_or_deadline_is_a_domain_error(library, question, problem):
+    service, user_id, dune, _ = library
+    await service.add_reading_session(user_id, dune.id, 100, _days_ago(0))
+    with pytest.raises(BusinessLogicError, match=problem):
+        await service.get_stats(user_id, book_id=dune.id, **question)
+
+
+@pytest.mark.parametrize("pages, days_ago", [(400, 0), (50, 40)])
+async def test_no_forecast_for_a_finished_or_abandoned_book(library, pages, days_ago):
+    service, user_id, dune, _ = library
+    await service.add_reading_session(user_id, dune.id, pages, _days_ago(days_ago))
+    assert (await service.get_stats(user_id, "all_time", dune.id)).forecast is None

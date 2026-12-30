@@ -1,5 +1,6 @@
 """One-click demo accounts: seeded, isolated, and cleaned up."""
 
+from collections import Counter
 from datetime import UTC, datetime, timedelta
 
 import httpx
@@ -42,7 +43,9 @@ async def test_a_guest_starts_with_reading_in_progress():
     service, _, _, reading, search = _service(stored=[DUNE, HOBBIT, HABITS])
     guest = await service.create_guest()
 
-    pages = {s.book_id: s.pages_read for s in reading._sessions}
+    pages = Counter()
+    for session in reading._sessions:
+        pages[session.book_id] += session.pages_read
     assert pages == {DUNE.id: 60, HOBBIT.id: 240, HABITS.id: 104}
     assert {s.user_id for s in reading._sessions} == {guest.id}
     assert search.last_query is None  # stored books cost no Google quota
@@ -53,13 +56,22 @@ async def test_missing_books_are_found_once_and_kept():
     await service.create_guest()
 
     assert list(books._books) == [DUNE.id]  # not the study guide
-    assert [s.book_id for s in reading._sessions] == [DUNE.id]
+    assert {s.book_id for s in reading._sessions} == {DUNE.id}
 
 
 async def test_the_demo_still_starts_when_google_books_is_down():
     service, _, _, reading, _ = _service(stored=[DUNE], search=_Down())
     await service.create_guest()
-    assert [s.book_id for s in reading._sessions] == [DUNE.id]
+    assert {s.book_id for s in reading._sessions} == {DUNE.id}
+
+
+async def test_the_sample_reading_is_spread_over_recent_days():
+    service, _, _, reading, _ = _service(stored=[DUNE, HOBBIT, HABITS])
+    await service.create_guest()
+
+    today = datetime.now(UTC).date()
+    days_ago = {(today - s.session_date.date()).days for s in reading._sessions}
+    assert min(days_ago) == 0 and len(days_ago) > 3
 
 
 async def test_only_expired_guests_are_deleted():

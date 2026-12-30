@@ -45,7 +45,7 @@ function BduiRenderer({ element, onAction, onSend }) {
             <button
               key={i}
               className={`bdui-action-btn bdui-action-btn--${btn.variant || "primary"}`}
-              onClick={() => onAction?.(btn.action, btn.payload || {})}
+              onClick={() => onAction?.(btn.action, btn.payload || {}, btn.label)}
             >
               {btn.label}
             </button>

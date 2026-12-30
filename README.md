@@ -4,17 +4,18 @@
 
 **[Try it live at readledger.in](https://readledger.in)**: click "Try the demo", no sign-up needed.
 
-A reading tracker you talk to. An LLM decides which operation a message means; deterministic domain services, shared with a REST API, do the work.
+A reading tracker you talk to. An LLM works out what you mean and writes the reply. Tested domain services, shared with a REST API, do the saving and the counting.
 
 ![ReadLedger demo](docs/demo.gif)
 
 
 ## What it does
 
-- Logs reading from plain sentences: *"read 40 pages of Dune"*, *"I'm at 25% of Sapiens"*, *"undo that"*.
+- Logs reading from plain sentences: *"read 40 pages of Dune"*, *"I'm at 25% of Sapiens"*, *"actually make that 30"*, *"undo that"*.
 - Resolves loose titles like *"harry potter 1"* to one specific Google Books volume, and stores it in a shared catalogue.
-- Answers progress questions: *"show my progress"*, *"which book am I closest to finishing?"*, *"what did I read most recently?"*.
-- Searches by author, title or topic: *"books by Ayn Rand"*, *"books about stoicism"*.
+- Answers questions about your reading: *"which book am I closest to finishing?"*, *"how many pages did I read this week?"*, *"when will I finish Dune at 30 pages a day?"*.
+- Suggests what to read next from what you've read: *"what should I read next?"*, *"something like Dune, but shorter"*.
+- Talks about books and searches by author or title: *"is Dune worth sticking with?"*, *"books by Ayn Rand"*.
 - Streams replies over a WebSocket as typed UI elements (progress cards, book lists, buttons) that a React client renders.
 - Exposes the same operations as a REST API, documented at `/docs`.
 
@@ -74,7 +75,7 @@ npm run dev
 
 The chat agent is a routing layer over domain services that know nothing about chat. `BookService` and `ReadingService` hold the rules for books and reading, and import nothing chat-related, SQL or HTTP. The REST routers and the chat agent are two adapters over them: each parses its input, calls a service and renders the result.
 
-The LLM is used in two places only: routing a message to an operation, and two stages of book resolution that run after plain string matching has failed.
+The LLM is used in two places only: the chat agent, which picks operations and writes the reply, and two stages of book resolution that run after plain string matching has failed.
 
 ### Layers and the composition root
 
@@ -85,8 +86,8 @@ flowchart TD
         Chat["Chat adapter<br/>ws_chat → chat_service → RouterAgent → tools"]
     end
     subgraph Services["Domain services"]
-        BS["BookService<br/>search · resolve"]
-        RS["ReadingService<br/>start_tracking · log_reading<br/>undo_last_log · get_all_progress"]
+        BS["BookService<br/>search · find · resolve"]
+        RS["ReadingService<br/>start_tracking · log_reading · undo_last_log<br/>get_all_progress · get_stats"]
     end
     P{{"interfaces/ (typing.Protocol)<br/>IBookRepository · IReadingRepository<br/>IBookSearchClient · IBookIntelligence"}}
     Impl["Implementations<br/>BookRepository, ReadingRepository (SQLAlchemy Core)<br/>GoogleBooksClient (httpx)<br/>BookIntelligenceService (LLM)"]
@@ -115,8 +116,10 @@ The two adapters map onto the same service calls:
 | Log pages | `POST /reading/log` | `log_reading` | `BookService.resolve` → `ReadingService.log_reading` |
 | Undo last entry | `DELETE /reading/last` | `undo_last_log` | `ReadingService.undo_last_log` |
 | Progress | `GET /progress` | `show_progress` | `ReadingService.get_all_progress` |
+| Totals, pace and finish dates | `GET /reading/stats` | `reading_stats` | `ReadingService.get_stats` |
+| Suggest books | chat only | `recommend_books` | `BookService.find`, once per suggestion |
 
-A rule violation reads the same through both. Logging 500 pages of a 412-page book returns `400` with *"'Dune' only has 412 pages left (0/412 read). Try logging 412 pages instead."* over REST, and that sentence as the chat reply. `tests/test_adapter_equivalence.py` runs every operation through both adapters against identical fakes and asserts the same service calls, the same resulting state and the same result or error message.
+A rule violation reads the same through both. Logging 500 pages of a 412-page book returns `400` with *"'Dune' only has 412 pages left (0/412 read). Try logging 412 pages instead."* over REST, and that sentence as the chat reply. `tests/test_adapter_equivalence.py` runs every shared operation through both adapters against identical fakes and asserts the same service calls, the same resulting state and the same result or error message.
 
 The API also has `/auth/register`, `/auth/login`, `/auth/demo` (a guest account with sample books, deleted after 8 days), `/chat/sessions`, `/chat/history`, and `POST /chat/message`, which runs one chat turn without streaming. Every API route except `/auth/*` and `/health` requires `Authorization: Bearer <JWT>`; the WebSocket takes the token in its first frame.
 
@@ -129,7 +132,7 @@ sequenceDiagram
     participant CS as chat_service
     participant RA as RouterAgent
     participant LLM
-    participant T as log_reading tool
+    participant T as Tools
     participant S as Services
     participant DB as PostgreSQL
 
@@ -140,21 +143,30 @@ sequenceDiagram
     WS->>CS: process_message
     CS->>DB: load or create chat session, save user message, load history
     CS->>RA: run(user_input, history)
-    RA->>LLM: stream, with 5 tool schemas bound
-    RA-->>B: text_chunk frames, if the model writes text
-    LLM-->>RA: tool call log_reading{book_title:"Dune", pages:40}
-    RA-->>B: element: progress ("Running log reading…")
+    RA->>LLM: today's date, their books, the conversation, 7 tool schemas
+    LLM-->>RA: log_reading{basis:"read_it", book_title:"Dune", pages:40}
+    RA-->>B: element: progress ("Updating your reading…")
     RA->>T: execute_tool
     T->>S: BookService.resolve("Dune")
     T->>S: ReadingService.log_reading(add, 40)
     S->>DB: INSERT reading_sessions
     T-->>RA: BDUI elements
-    RA-->>B: one element frame per element
+    RA-->>B: element: the progress card
+    RA->>LLM: the tool's result
+    LLM-->>RA: "Logged 40 pages of Dune. You're at page 40 now."
+    RA->>RA: is every number in the data?
     CS->>DB: save assistant message and its ui_payload
     CS-->>B: {type:"done", response, suggestions}
 ```
 
-Before calling the LLM, `RouterAgent` answers a few fixed requests itself: "help", recommendation requests, and the search-prompt buttons. If the model replies with text instead of a tool call, the text becomes a single text element.
+A turn gets at most three LLM calls. The model sees each tool's result before it replies or acts again, so *"log 10 pages of whatever I read most recently"* works, and the last call can't use tools, so every turn ends in a reply. A reply that needs no tool streams as it is written. "Help" is answered without the LLM.
+
+The model decides what you mean. Python decides what is true:
+
+- **Only your own reading is saved.** To save anything, the model has to state what the message was: reading you did, a correction, a plan or opinion, or someone else's reading. Python refuses the last two, so *"my friend read 100 pages of Dune"* changes nothing.
+- **Numbers are checked.** If a reply about a tool's result contains a number that isn't in the conversation or the data, it is dropped and you see the tool's own fixed wording.
+- **Suggestions have to exist.** Each one is looked up in Google Books, and is shown only if the title and author match.
+- **Corrections are one step.** *"Make that 30"* replaces the last entry. If the new one doesn't fit, the old one is put back.
 
 ### Book resolution: a six-stage pipeline
 
@@ -193,19 +205,19 @@ flowchart TD
 - Stages 1 and 3 check the shared catalogue before going to Google. A title that matches a stored book at stage 1 costs one database query, with no LLM or HTTP call. Stage 3 catches titles that match only after normalization.
 - Stage 6 deduplicates on `google_volume_id` (a `UNIQUE` column), not on title, so different phrasings of the same book converge on one row.
 - The two LLM stages (highlighted) degrade instead of failing. With no credentials, or if the call errors, stage 2 uses the raw query and stage 5 takes the first result.
-- A request that carries a volume id skips the pipeline: `BookService.resolve` looks the id up directly. The id comes from the REST `google_volume_id` field or from a chat button for a specific book.
+- A request that carries a volume id skips the pipeline: `BookService.resolve` looks the id up directly. The id comes from the REST `google_volume_id` field, from a chat button for a specific book, or from the list on screen when someone says *"track the second one"*.
 
 ### BDUI protocol
 
-The backend returns a typed element tree, not markdown. `frontend/src/components/BduiRenderer.jsx` switches on `element.type`: `text`, `composite`, `book_list`, `book_progress`, `action_buttons`, `progress`, `help_card`. The reply to *"log 40 pages of dune"* (progress data trimmed):
+The backend returns a typed element tree, not markdown. `frontend/src/components/BduiRenderer.jsx` switches on `element.type`: `text`, `composite`, `book_list`, `book_progress`, `action_buttons`, `progress`, `help_card`. The reply to *"I read 40 pages of Dune"* (progress data trimmed):
 
 ```json
 {
   "type": "composite",
   "elements": [
-    { "type": "text", "style": "success", "content": "Logged **40 pages** of **'Dune'**." },
     { "type": "book_progress",
       "data": { "title": "Dune", "pages_read": 40, "total_pages": 412, "progress_percentage": 9.71 } },
+    { "type": "text", "style": "default", "content": "Logged 40 pages of Dune. You're at page 40 now." },
     { "type": "action_buttons", "layout": "horizontal", "buttons": [
         { "label": "Log More Pages", "action": "log_reading", "variant": "primary",
           "payload": { "book_title": "Dune", "google_books_id": "<volume id>" } },
@@ -215,7 +227,7 @@ The backend returns a typed element tree, not markdown. `frontend/src/components
 }
 ```
 
-A button click goes back over the same WebSocket as an `action_click` message and takes the same path through `RouterAgent` as typed text. The payload's `google_books_id` makes the click resolve that exact volume. Each assistant reply is stored with its element tree in `chat_messages.ui_payload`.
+A button click goes back over the same WebSocket as an `action_click` message. It already says which tool to run and with what, so `RouterAgent` runs it directly and the LLM only writes the reply. The payload's `google_books_id` makes the click resolve that exact volume. Each assistant reply is stored with its element tree in `chat_messages.ui_payload`.
 
 WebSocket frames for one turn:
 
@@ -223,8 +235,8 @@ WebSocket frames for one turn:
 → {"type":"auth","token":"<JWT>"}
 ← {"type":"auth_ok","user_id":"…","email":"…"}
 → {"type":"message","session_id":null,"message":"log 30 pages of dune","message_type":"text"}
-← {"type":"text_chunk","content":"…"}        zero or more, as the model streams text
-← {"type":"element","element":{…}}           one per UI element
+← {"type":"text_chunk","content":"…"}        zero or more, when the reply needs no tool
+← {"type":"element","element":{…}}           progress messages, then a card per result
 ← {"type":"done","session_id":"…","response":{…},"suggestions":[…]}
 ```
 
@@ -236,7 +248,7 @@ WebSocket frames for one turn:
 - **Progress is derived from session rows and never stored.** `reading_sessions` has one row per logged entry. Pages read is a `SUM` at query time, and the percentage is computed from that and the book's page count. With no progress column, there is nothing to drift. Undo deletes the newest row, and lowering progress trims or deletes the newest rows. ([§6](./DESIGN.md#6-derived-reading-progress))
 - **The audit write shares the registration's transaction.** `/auth/register` writes the user and its `audit_log` row through two repositories on the same request-scoped connection, opened with `engine.begin()`, so both commit or neither does. Login writes `last_login_at` and its audit row the same way. ([Other decisions](./DESIGN.md#other-decisions-worth-naming))
 - **One error boundary per chat turn.** `ws_chat` runs each turn in one transaction. Tools turn expected domain errors, such as an unknown book or too many pages, into ordinary replies. Anything unexpected propagates to one `try/except` in `ws_chat`, which rolls back the whole turn (user message, tool writes, assistant reply) and sends an error frame. LLM calls are the exception: the agent retries once if nothing has streamed yet, and the resolution pipeline falls back as described above. Over REST, `main.py` maps the same domain exceptions to 400, 401, 404 and 502. ([Other decisions](./DESIGN.md#other-decisions-worth-naming))
-- **Single-pass agent.** The model routes each message once, with no agent loop. Tool results go straight to the user as UI elements and are never fed back to the model. Cost and latency per message don't grow with tool output, and the numbers in cards come from services, never from the model. ([§4](./DESIGN.md#4-langchain-router-agent))
+- **A bounded agent loop that Python checks.** The model may use tools twice before it has to reply. Cards are built from service results and never pass through the model. What the model does write is checked before it is saved or shown. ([§4](./DESIGN.md#4-langchain-router-agent))
 
 ## Deployment
 
@@ -250,8 +262,10 @@ The root `Dockerfile` builds one image that serves the API, the WebSocket and th
 
 ## Known limitations
 
-- **No recommendations.** *"What should I read?"* gets a fixed decline with search suggestions. It is matched before the LLM is called, and `search_books` refuses queries made only of filler words like *"good books"*.
-- **No multi-step reasoning.** The model never sees tool results, so it can't act on one. *"Log 40 pages of whatever I read yesterday"* can't be done in one message.
+- **It can still misread you.** The [evals](#evals) measure how often. Every change shows a card, and *"undo that"* takes back the last entry.
+- **The number check has edges.** It can't tell a right number from a wrong one that also appears in the data, and it doesn't cover small talk, where no tool ran.
+- **Only reading is stored.** Goals, reminders, ratings and notes aren't supported, and the agent says so.
+- **Dates are in UTC.** "Today" can be a day behind or ahead of the reader's own.
 - **Book data follows Google Books.** Search keeps English-language results only, and a volume with no page count is stored as 500 pages, so progress on it is approximate.
 - **Past conversations aren't shown in the UI.** A page reload starts a new chat session. `/chat/sessions` and `/chat/history` exist, but the frontend doesn't call them.
 - **No token revocation.** JWTs expire after 7 days; logout only removes the token from the browser.
@@ -261,25 +275,52 @@ The root `Dockerfile` builds one image that serves the API, the WebSocket and th
 
 ```bash
 cd backend
-uv run pytest        # 217 tests, about 3 s
+uv run pytest        # 291 tests, about 5 s
 
 cd ../frontend
 npm install
-npm test             # 11 tests (Vitest + Testing Library)
+npm test             # 15 tests (Vitest + Testing Library)
 ```
 
 The backend suite needs no database, network, LLM or `.env`. Repositories, the Google Books client and the LLM are in-memory fakes, and the REST routes and the WebSocket handler run in-process.
 
 | Area | Tests |
 |------|------:|
-| Chat agent, tools and turn handling | 92 |
-| Domain services (`BookService`, `ReadingService`) | 55 |
-| REST and chat adapter equivalence | 24 |
+| Chat agent, tools and turn handling | 105 |
+| Domain services (`BookService`, `ReadingService`) | 85 |
+| REST and chat adapter equivalence | 39 |
 | Auth (service and routes) | 20 |
+| Matching suggestions to real books | 15 |
 | Mappers | 9 |
 | Public deployment (caps, input sizes, config) | 8 |
-| Demo guests and the Google Books key | 6 |
+| Demo guests and the Google Books key | 7 |
 | Architecture (import and construction rules) | 3 |
+
+### Evals
+
+The tests above use a scripted model, so they can't say whether the agent understands people. `backend/evals` can. It runs 209 conversations through the real model, against a real database and a fixed catalogue of books, and compares what was saved and said with the right answer. *"My friend read 100 pages of Dune"* has to save nothing. *"Actually make that 30"* has to change the last entry and nothing else.
+
+| Average of three runs, `gpt-6-luna` | First version | Now |
+|---|---:|---:|
+| 44 conversations neither version had seen | 60% | 95% |
+| 162 conversations used to improve it | 64% | 100% |
+| Median time to a full reply | 0.6 s | 1.5 s |
+
+The first version made one LLM call per message and never saw what its tools returned. The 44 have since joined the set.
+
+The evals need an API key and an empty database of their own. They refuse to run on one that has books in it, and leave it empty again. A full run takes about two minutes and costs about two US cents.
+
+```bash
+docker compose exec postgres-db createdb -U user evals
+
+cd backend
+export DATABASE_URL=postgresql://user:password@localhost:5433/evals
+uv run python -m app.init_db
+uv run python -m evals.run                  # all of them
+uv run python -m evals.run logging talking  # only these groups
+```
+
+They can also be started from the Actions tab, if the repository has an `OPENAI_API_KEY` secret.
 
 ## Tech stack
 
@@ -308,6 +349,7 @@ backend/app/
   core/           composition root (dependencies.py), domain exceptions
   config/         settings, LLM provider selection
 backend/tests/    pytest suite; in-memory fakes in conftest.py
+backend/evals/    conversations that score the agent with the real model
 frontend/src/
   components/     ChatPage, BduiRenderer, cards
   hooks/          useChatWebSocket (auth, reconnect, ping, stream assembly)

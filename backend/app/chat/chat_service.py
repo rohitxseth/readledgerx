@@ -11,7 +11,7 @@ from app.chat.session_manager import (
     load_session,
     update_session,
 )
-from app.core.dependencies import get_llm
+from app.core.dependencies import get_llm, get_reading_service
 from app.schemas.chat import ChatRequest, MessageType
 from app.schemas.models import User
 
@@ -50,6 +50,7 @@ async def process_message(
             "user": user,
             "session_id": session_id,
             "metadata": metadata,
+            "reading": await get_reading_service(conn).get_all_progress(user.id),
         },
         stream_callback=stream_callback if send_fn else None,
     )
@@ -63,7 +64,7 @@ async def process_message(
         conn,
         session_id,
         "assistant",
-        " | ".join(ui.summarize_elements(response["elements"]))[:1000],
+        ui.spoken(response["elements"])[:1000],
         "assistant",
         ui_payload=response,
     )
