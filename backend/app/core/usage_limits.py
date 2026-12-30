@@ -73,6 +73,18 @@ async def charge_signup() -> None:
     )
 
 
+async def charge_demo() -> None:
+    await _charge(
+        [
+            (
+                "demos",
+                settings.daily_demos_total,
+                "The demo is full for today. Please try again tomorrow, or register.",
+            )
+        ]
+    )
+
+
 async def charge_current_user(
     current_user: User = Depends(get_current_user),
 ) -> None:

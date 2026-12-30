@@ -1,11 +1,16 @@
 import { useState, useRef, useEffect, useCallback } from "react";
-import { MAX_MESSAGE_CHARS } from "../config/constants";
-import { getToken } from "../services/auth";
+import {
+  DEFAULT_SUGGESTIONS,
+  DEMO_SUGGESTIONS,
+  MAX_MESSAGE_CHARS,
+} from "../config/constants";
+import { getToken, isDemo } from "../services/auth";
 import { useChatWebSocket } from "../hooks/useChatWebSocket";
 import BduiRenderer from "./BduiRenderer";
 
 function ChatPage({ onLogout }) {
   const token = getToken();
+  const demo = isDemo();
 
   const {
     messages,
@@ -14,7 +19,11 @@ function ChatPage({ onLogout }) {
     suggestions,
     sendMessage,
     sendAction
-  } = useChatWebSocket(token, onLogout);
+  } = useChatWebSocket(
+    token,
+    onLogout,
+    demo ? DEMO_SUGGESTIONS : DEFAULT_SUGGESTIONS,
+  );
 
   const [input, setInput] = useState("");
   const [isDark, setIsDark] = useState(
@@ -78,9 +87,15 @@ function ChatPage({ onLogout }) {
           {isDark ? "Light" : "Dark"}
         </button>
         <button onClick={onLogout} className="logout-btn">
-          Logout
+          {demo ? "Exit demo" : "Logout"}
         </button>
       </div>
+
+      {demo && (
+        <p className="demo-note">
+          You're in a private demo with sample books. It is deleted after 8 days.
+        </p>
+      )}
 
       <div className="messages">
         {messages.length === 0 && (
@@ -92,6 +107,7 @@ function ChatPage({ onLogout }) {
                   key={i}
                   className="suggestion-chip"
                   onClick={() => handleSend(s)}
+                  disabled={!connected}
                 >
                   {s}
                 </button>
@@ -180,7 +196,7 @@ function ChatPage({ onLogout }) {
           value={input}
           maxLength={MAX_MESSAGE_CHARS}
           onChange={(e) => setInput(e.target.value)}
-          placeholder={connected ? "Message Ria..." : "Connecting..."}
+          placeholder={connected ? "Message ReadLedger..." : "Connecting..."}
           disabled={isLoading || !connected}
         />
         <button
