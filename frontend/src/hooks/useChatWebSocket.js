@@ -4,7 +4,6 @@ import {
   RECONNECT_BASE_DELAY,
   RECONNECT_MAX_DELAY,
   PING_INTERVAL,
-  DEFAULT_SUGGESTIONS,
 } from "../config/constants";
 
 const NEW_REPLY = {
@@ -24,14 +23,10 @@ function addText(elements, content) {
   const last = elements[elements.length - 1];
   return last?.type === "text"
     ? [...elements.slice(0, -1), { ...last, content: last.content + content }]
-    : [...elements, { type: "text", content }];
+    : [...elements, { type: "text", style: "default", content }];
 }
 
-export function useChatWebSocket(
-  token,
-  onLogout,
-  initialSuggestions = DEFAULT_SUGGESTIONS,
-) {
+export function useChatWebSocket(token, onLogout, initialSuggestions) {
   const [messages, setMessages] = useState([]);
   const [connected, setConnected] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
@@ -46,8 +41,6 @@ export function useChatWebSocket(
   const clearTimers = useCallback(() => {
     clearInterval(timersRef.current.ping);
     clearTimeout(timersRef.current.reconnect);
-    timersRef.current.ping = null;
-    timersRef.current.reconnect = null;
   }, []);
 
   const sendPayload = useCallback((payload) => {
@@ -66,8 +59,6 @@ export function useChatWebSocket(
   }, []);
 
   const createSocket = useCallback(() => {
-    if (!token) return;
-
     const ws = new WebSocket(WS_URL);
     wsRef.current = ws;
 
@@ -95,7 +86,7 @@ export function useChatWebSocket(
 
         case "text_chunk":
           updateReply(({ elements }) => ({
-            elements: addText(elements, data.content || ""),
+            elements: addText(elements, data.content),
             progressMsg: null,
           }));
           break;
@@ -107,7 +98,6 @@ export function useChatWebSocket(
           break;
 
         case "element":
-          if (!data.element) break;
           updateReply(({ elements }) =>
             data.element.type === "progress"
               ? { progressMsg: data.element.message }
@@ -116,9 +106,8 @@ export function useChatWebSocket(
           break;
 
         case "done":
-          if (data.session_id) setSessionId(data.session_id);
-          if (data.suggestions?.length) setSuggestions(data.suggestions);
-
+          setSessionId(data.session_id);
+          setSuggestions(data.suggestions);
           updateReply(() => ({
             elements: data.response.elements,
             progressMsg: null,
@@ -128,7 +117,7 @@ export function useChatWebSocket(
           break;
 
         case "error":
-          if (data.message?.includes("expired") || data.message?.includes("Auth")) {
+          if (data.message.includes("expired") || data.message.includes("Auth")) {
             onLogout();
             return;
           }
@@ -155,17 +144,15 @@ export function useChatWebSocket(
       if (!intentionalCloseRef.current) {
         const delay = Math.min(
           RECONNECT_BASE_DELAY * 2 ** reconnectAttemptRef.current,
-          RECONNECT_MAX_DELAY
+          RECONNECT_MAX_DELAY,
         );
         reconnectAttemptRef.current++;
-        timersRef.current.reconnect = setTimeout(() => createSocket(), delay);
+        timersRef.current.reconnect = setTimeout(createSocket, delay);
       }
     };
   }, [token, onLogout, clearTimers, sendPayload, updateReply]);
 
   useEffect(() => {
-    if (!token) return;
-
     intentionalCloseRef.current = false;
     createSocket();
 
@@ -177,46 +164,25 @@ export function useChatWebSocket(
         wsRef.current = null;
       }
     };
-  }, [token, createSocket, clearTimers]);
+  }, [createSocket, clearTimers]);
 
-  const sendMessage = useCallback((msg) => {
-    if (!msg.trim() || isLoading || !connected) return false;
-
-    setMessages((prev) => [
-      ...prev,
-      { role: "user", content: msg.trim() },
-      NEW_REPLY,
-    ]);
-    setIsLoading(true);
-
-    sendPayload({
-      type: "message",
-      session_id: sessionId,
-      message: msg.trim(),
-      message_type: "text",
-    });
-    return true;
-  }, [isLoading, connected, sessionId, sendPayload]);
-
-  const sendAction = useCallback((action, payload, label) => {
+  function send(label, request) {
     if (isLoading || !connected) return false;
 
-    setMessages((prev) => [
-      ...prev,
-      { role: "user", content: label },
-      NEW_REPLY,
-    ]);
+    setMessages((prev) => [...prev, { role: "user", content: label }, NEW_REPLY]);
     setIsLoading(true);
-
-    sendPayload({
-      type: "message",
-      session_id: sessionId,
-      message: "",
-      message_type: "action_click",
-      action_data: { action, payload },
-    });
+    sendPayload({ type: "message", session_id: sessionId, ...request });
     return true;
-  }, [isLoading, connected, sessionId, sendPayload]);
+  }
+
+  function sendMessage(text) {
+    const message = text.trim();
+    return message !== "" && send(message, { message });
+  }
+
+  function sendAction(action, payload, label) {
+    return send(label, { action_data: { action, payload } });
+  }
 
   return {
     messages,
@@ -224,6 +190,6 @@ export function useChatWebSocket(
     isLoading,
     suggestions,
     sendMessage,
-    sendAction
+    sendAction,
   };
 }

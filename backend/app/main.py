@@ -9,7 +9,6 @@ from sqlalchemy import text
 
 from app.core.exceptions import (
     AuthenticationError,
-    BusinessLogicError,
     DomainException,
     EntityNotFoundError,
     ExternalServiceError,
@@ -36,51 +35,28 @@ app.add_middleware(
 )
 
 
-@app.exception_handler(EntityNotFoundError)
-async def entity_not_found_handler(
-    request: Request, exc: EntityNotFoundError
-) -> JSONResponse:
-    return JSONResponse(status_code=404, content={"detail": exc.message})
-
-
-@app.exception_handler(AuthenticationError)
-async def auth_error_handler(
-    request: Request, exc: AuthenticationError
-) -> JSONResponse:
-    return JSONResponse(status_code=401, content={"detail": exc.message})
-
-
-@app.exception_handler(BusinessLogicError)
-async def business_logic_handler(
-    request: Request, exc: BusinessLogicError
-) -> JSONResponse:
-    return JSONResponse(status_code=400, content={"detail": exc.message})
+_STATUS_CODES = {
+    EntityNotFoundError: 404,
+    AuthenticationError: 401,
+    UsageLimitError: 429,
+    ExternalServiceError: 502,
+}
 
 
 @app.exception_handler(DomainException)
 async def domain_exception_handler(
     request: Request, exc: DomainException
 ) -> JSONResponse:
-    return JSONResponse(status_code=400, content={"detail": exc.message})
-
-
-@app.exception_handler(UsageLimitError)
-async def usage_limit_handler(request: Request, exc: UsageLimitError) -> JSONResponse:
-    return JSONResponse(status_code=429, content={"detail": exc.message})
-
-
-@app.exception_handler(ExternalServiceError)
-async def external_service_handler(
-    request: Request, exc: ExternalServiceError
-) -> JSONResponse:
-    return JSONResponse(status_code=502, content={"detail": exc.message})
+    status = next(
+        (code for kind, code in _STATUS_CODES.items() if isinstance(exc, kind)), 400
+    )
+    return JSONResponse(status_code=status, content={"detail": exc.message})
 
 
 app.include_router(auth.router)
 app.include_router(chat.router)
 app.include_router(books.router)
 app.include_router(reading.router)
-app.include_router(reading.progress_router)
 
 
 @app.get("/livez")

@@ -58,8 +58,6 @@ def _book_row(**overrides):
         "thumbnail_url": None,
         "google_volume_id": "abc123",
         "categories": ["Science Fiction"],
-        "language": "en",
-        "created_at": datetime.now(UTC),
     }
     base.update(overrides)
     return base
@@ -78,13 +76,6 @@ def test_book_mapper_published_year_becomes_string():
     assert book.published_date == "1965"
 
 
-def test_book_mapper_authors_coerced_from_string():
-    """Postgres might return a single-element array that drivers give back as str."""
-    book = BookMapper.from_db(_book_row(authors="Frank Herbert"))
-    assert isinstance(book.authors, list)
-    assert book.authors == ["Frank Herbert"]
-
-
 def test_book_mapper_from_google_books():
     fake_api_response = {
         "id": "gbooksXYZ",
@@ -95,7 +86,6 @@ def test_book_mapper_from_google_books():
             "publishedDate": "2011",
             "description": "A history of humankind.",
             "imageLinks": {"thumbnail": "http://example.com/thumb.jpg"},
-            "language": "en",
             "categories": ["History"],
         },
     }

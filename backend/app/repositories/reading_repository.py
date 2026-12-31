@@ -132,12 +132,7 @@ class ReadingRepository:
         book_id: UUID,
         pages_to_reduce: int,
         action: LogAction = "reduce",
-    ) -> dict:
-        if pages_to_reduce < 0:
-            raise ValueError("Pages to reduce must be positive")
-        if pages_to_reduce == 0:
-            return {"pages_reduced": 0, "sessions_deleted": 0}
-
+    ) -> int:
         stmt = (
             select(reading_sessions)
             .where(
@@ -149,8 +144,6 @@ class ReadingRepository:
             )
         )
         sessions = list(await self.conn.execute(stmt))
-        if not sessions:
-            raise ValueError("No reading sessions found for this book")
 
         # Take pages off the newest sessions first: delete each one that is
         # used up entirely, and trim the one the reduction ends inside.
@@ -177,11 +170,7 @@ class ReadingRepository:
                 delete(reading_sessions).where(reading_sessions.c.id.in_(to_delete))
             )
         await self._keep(user_id, book_id, action, changed)
-
-        return {
-            "pages_reduced": pages_to_reduce - remaining,
-            "sessions_deleted": len(to_delete),
-        }
+        return pages_to_reduce - remaining
 
     async def set_reading_progress(
         self,
@@ -190,9 +179,6 @@ class ReadingRepository:
         target_pages: int,
         session_date: date | None = None,
     ) -> None:
-        if target_pages < 0:
-            raise ValueError("Target pages cannot be negative")
-
         progress = await self.get_book_progress(user_id, book_id)
         difference = target_pages - (progress.pages_read if progress else 0)
 

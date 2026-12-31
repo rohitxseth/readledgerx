@@ -16,6 +16,7 @@ from app.chat import router_agent, ui
 from app.chat.prompt import SYSTEM_PROMPT
 from app.chat.router_agent import RouterAgent
 from app.chat.tools import TryAgain
+from app.schemas.chat import ChatRequest
 from app.schemas.models import BookProgress
 
 
@@ -30,19 +31,24 @@ class _RecordingLLM:
         raise RuntimeError("LLM must not be called for an intercepted request")
 
 
-def _agent(llm="recording"):
+async def _ignore(element):
+    pass
+
+
+def _agent(llm="recording", stream=_ignore, **context):
     return RouterAgent(
-        llm=_RecordingLLM() if llm == "recording" else llm, metadata={}, context={}
+        _RecordingLLM() if llm == "recording" else llm,
+        {"metadata": {}, "reading": [], **context},
+        stream,
     )
 
 
-def _text(message: str) -> dict:
-    return {"message": message, "message_type": "text", "action_data": None}
+def _text(message: str) -> ChatRequest:
+    return ChatRequest(message=message)
 
 
-def _click(action: str, payload: dict) -> dict:
-    return {"message": "", "message_type": "action_click",
-            "action_data": {"action": action, "payload": payload}}
+def _click(action: str, payload: dict) -> ChatRequest:
+    return ChatRequest(action_data={"action": action, "payload": payload})
 
 
 def _element_types(result: dict) -> list[str]:
@@ -78,12 +84,12 @@ REACHES_THE_AGENT = [
 
 @pytest.mark.parametrize("message", REACHES_THE_AGENT)
 def test_other_messages_are_not_intercepted(message):
-    assert _agent()._intercept(_text(message)) is None
+    assert _agent()._intercept(message) is None
 
 
 def test_action_clicks_are_not_intercepted():
     click = _click("log_reading", {"book_title": "Help"})
-    assert _agent()._intercept(click) is None
+    assert _agent()._intercept(click.message) is None
 
 
 # ---------------------------------------------------------------------------
@@ -163,7 +169,7 @@ def _streaming_agent(llm, events, **context):
     async def record(element):
         events.append(element)
 
-    return RouterAgent(llm=llm, metadata={}, context=context, stream_callback=record)
+    return _agent(llm, record, **context)
 
 
 def _typed(events: list[dict]) -> str:
@@ -206,19 +212,6 @@ async def test_a_failure_before_any_text_is_retried():
 
     assert llm.calls == 2
     assert result["response"]["elements"][0]["content"] == "Recovered"
-
-
-async def test_without_a_stream_a_partial_answer_is_retried():
-    """Over REST nothing reaches the client until the turn ends, so retrying is safe."""
-    llm = _ScriptedLLM(
-        [AIMessageChunk(content="Half"), RuntimeError("connection dropped")],
-        [AIMessageChunk(content="Whole answer")],
-    )
-    agent = _agent(llm=llm)
-    result = await agent.run(_text("hi"), history=[])
-
-    assert llm.calls == 2
-    assert result["response"]["elements"][0]["content"] == "Whole answer"
 
 
 async def test_a_tool_failure_propagates_without_rerunning_the_llm(monkeypatch):
@@ -270,7 +263,6 @@ def _tool_result(*elements: dict, suggests=False, in_words=False) -> dict:
     return {
         "elements": list(elements),
         "suggestions": ["Show my progress"],
-        "metadata_updates": {},
         "suggests": suggests,
         "in_words": in_words,
     }
@@ -350,8 +342,7 @@ async def test_a_button_runs_its_own_tool_and_the_llm_only_replies(tool_runs):
     llm = _ScriptedLLM(_says("Dune is on your list."))
     result = await _agent(llm=llm).run(_click("start_tracking", payload), history=[])
 
-    [(name, args)] = tool_runs
-    assert (name, args) == ("start_tracking", {**payload, "action_data": {"action": name, "payload": payload}})
+    assert tool_runs == [("start_tracking", payload)]
     assert llm.tool_choices == ["none"]
     assert _element_types(result) == ["book_progress", "text"]
 
@@ -592,14 +583,6 @@ async def test_an_empty_answer_is_an_error_not_a_blank_bubble():
     assert result["response"]["elements"][0]["style"] == "error"
 
 
-async def test_what_a_tool_remembers_is_saved(play):
-    play({**_logged(), "metadata_updates": {"recent_search_results": [1]}})
-    llm = _ScriptedLLM(_calls(LOG), _says("Done."))
-    result = await _agent(llm=llm).run(_text("books about sand"), history=[])
-
-    assert result["session_updates"] == {"metadata": {"recent_search_results": [1]}}
-
-
 def _reading(count=1, pages_read=60) -> list[BookProgress]:
     return [
         BookProgress(**{**_progress(f"Book {i}", pages_read), "book_id": uuid.uuid4()})
@@ -608,8 +591,7 @@ def _reading(count=1, pages_read=60) -> list[BookProgress]:
 
 
 def _briefing(**context) -> str:
-    agent = RouterAgent(llm=None, metadata={}, context=context)
-    return agent._build_messages([], _text("hi"))[-2].content
+    return _agent(**context)._build_messages([], _text("hi"))[-2].content
 
 
 def test_it_knows_the_date_and_the_reading_list():

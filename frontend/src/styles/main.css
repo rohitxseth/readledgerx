@@ -9,7 +9,6 @@
   --bg-app: #0a0a0a;
   --bg-primary: #1a1a1b;
   --bg-secondary: #272729;
-  --bg-tertiary: #1a1a1b;
   --text-primary: rgba(255, 255, 255, 0.9);
   --text-secondary: rgba(255, 255, 255, 0.6);
   --text-tertiary: rgba(255, 255, 255, 0.4);
@@ -211,7 +210,7 @@ body {
   border: 1px solid var(--border-color);
   border-radius: 4px;
   font-size: 1rem;
-  background: var(--bg-tertiary);
+  background: var(--bg-primary);
   color: var(--text-primary);
   transition: border-color 0.2s;
 }
@@ -305,25 +304,20 @@ body {
   gap: 0.75rem;
   padding: 1.25rem 2rem;
   border-bottom: 1px solid var(--border-color);
-  background: var(--bg-primary);
 }
 
 .book-icon {
   width: 28px;
   height: 28px;
   flex-shrink: 0;
-  color: var(--text-primary);
 }
 
 .logo-text {
   font-size: 1.5rem;
   font-weight: 600;
-  color: var(--text-primary);
-  margin: 0;
   flex: 1;
 }
 
-/* Connection dot */
 .connection-dot {
   width: 8px;
   height: 8px;
@@ -378,7 +372,6 @@ body {
   display: flex;
   flex-direction: column;
   gap: 1.5rem;
-  background: var(--bg-primary);
 }
 
 .messages::-webkit-scrollbar {
@@ -477,7 +470,6 @@ body {
   padding: 0.75rem 2rem;
   overflow-x: auto;
   border-top: 1px solid var(--border-color);
-  background: var(--bg-primary);
 }
 
 .suggestion-chip {
@@ -556,7 +548,6 @@ body {
   gap: 0.75rem;
   padding: 1.25rem 2rem;
   border-top: 1px solid var(--border-color);
-  background: var(--bg-primary);
 }
 
 .input-form input {
@@ -610,7 +601,7 @@ body {
 .bdui-text {
   font-size: 0.95rem;
   line-height: 1.6;
-  color: var(--text-primary);
+  white-space: pre-line;
   background: var(--bg-secondary);
   padding: 0.75rem 1rem;
   border-radius: 12px;
@@ -676,7 +667,9 @@ body {
 
 /* ===== Book Cards ===== */
 
-.book-progress-card {
+.book-card {
+  display: flex;
+  gap: 1rem;
   background: var(--bg-secondary);
   border: 1px solid var(--border-color);
   border-radius: 12px;
@@ -687,14 +680,9 @@ body {
   transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1), box-shadow 0.2s ease;
 }
 
-.book-progress-card:hover {
+.book-card:hover {
   transform: translateY(-2px);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
-}
-
-.book-card-content {
-  display: flex;
-  gap: 1rem;
 }
 
 .book-thumbnail {
@@ -748,22 +736,6 @@ body {
   color: var(--text-tertiary);
 }
 
-.book-preview-card {
-  background: var(--bg-secondary);
-  border: 1px solid var(--border-color);
-  border-radius: 12px;
-  padding: 1.25rem;
-  width: 100%;
-  max-width: 600px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
-  transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1), box-shadow 0.2s ease;
-}
-
-.book-preview-card:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
-}
-
 .book-subtitle {
   color: var(--text-secondary);
   font-size: 0.9rem;
@@ -805,12 +777,6 @@ body {
   flex-direction: column;
   gap: 1rem;
   width: 100%;
-}
-
-.bdui-paginated-list__items {
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
 }
 
 .bdui-pagination-controls {
@@ -867,7 +833,6 @@ body {
   font-size: 1.1rem;
   font-weight: 600;
   margin-bottom: 1.25rem;
-  color: var(--text-primary);
 }
 
 .bdui-help-card__grid {
@@ -908,8 +873,6 @@ body {
 .bdui-help-feature__title {
   font-size: 0.95rem;
   font-weight: 600;
-  margin: 0;
-  color: var(--text-primary);
 }
 
 .bdui-help-feature__desc {
@@ -920,7 +883,7 @@ body {
 }
 
 .bdui-help-feature__example {
-  background: var(--bg-tertiary);
+  background: var(--bg-primary);
   padding: 0.5rem 0.75rem;
   border-radius: 6px;
   font-size: 0.8rem;
@@ -943,19 +906,7 @@ body {
 }
 
 .bdui-help-feature__example-text {
-  color: var(--text-primary);
   font-family: monospace;
-}
-
-/* Inline code in markdown text */
-.inline-code {
-  background: var(--bg-tertiary);
-  color: var(--text-primary);
-  padding: 0.15em 0.4em;
-  border-radius: 4px;
-  font-size: 0.88em;
-  font-family: "SF Mono", "Fira Code", monospace;
-  border: 1px solid var(--border-color);
 }
 
 /* Error boundary fallback */
@@ -972,7 +923,7 @@ body {
 .error-boundary button {
   margin-top: 0.5rem;
   padding: 0.4rem 1rem;
-  background: var(--bg-tertiary);
+  background: var(--bg-primary);
   border: 1px solid var(--border-color);
   border-radius: 4px;
   color: var(--text-primary);

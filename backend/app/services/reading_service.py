@@ -4,11 +4,7 @@ from math import ceil
 from typing import get_args
 from uuid import UUID
 
-from app.core.exceptions import (
-    BusinessLogicError,
-    EntityNotFoundError,
-    ReadingLimitError,
-)
+from app.core.exceptions import BusinessLogicError, EntityNotFoundError
 from app.interfaces.repository_interfaces import IBookRepository, IReadingRepository
 from app.schemas.models import (
     Book,
@@ -60,12 +56,12 @@ class ReadingService:
                 remaining = book.page_count - already_read
 
                 if remaining <= 0:
-                    raise ReadingLimitError(
+                    raise BusinessLogicError(
                         f"You've already finished '{book.title}' ({book.page_count} pages). "
                         f"Use 'set' to adjust your progress."
                     )
                 if pages_read > remaining:
-                    raise ReadingLimitError(
+                    raise BusinessLogicError(
                         f"'{book.title}' only has {remaining} pages left "
                         f"({already_read}/{book.page_count} read). "
                         f"Try logging {remaining} pages instead."
@@ -113,16 +109,13 @@ class ReadingService:
     ) -> None:
         book = await self.book_repo.get_by_id(book_id)
         if book and book.page_count > 0 and target_pages > book.page_count:
-            raise ReadingLimitError(
+            raise BusinessLogicError(
                 f"'{book.title}' only has {book.page_count} pages. "
                 f"Can't set progress to page {target_pages}."
             )
         await self.reading_repo.set_reading_progress(
             user_id, book_id, target_pages, session_date
         )
-
-    async def remove_book_tracking(self, user_id: UUID, book_id: UUID) -> int:
-        return await self.reading_repo.remove_book_tracking(user_id, book_id)
 
     async def start_tracking(
         self, user_id: UUID, book_id: UUID, pages: int = 0
@@ -178,10 +171,9 @@ class ReadingService:
             await self.set_reading_progress(user_id, book_id, amount, session_date)
         else:
             await self._require_progress(user_id, book)
-            reduced = await self.reading_repo.reduce_reading_progress(
+            pages_reduced = await self.reading_repo.reduce_reading_progress(
                 user_id, book_id, amount
             )
-            pages_reduced = reduced["pages_reduced"]
 
         return ReadingLogResult(
             action=action,
@@ -363,7 +355,7 @@ class ReadingService:
     def _page_reached(cls, book: Book, pages_left: int) -> int:
         cls._validate_pages(pages_left)
         if pages_left > book.page_count:
-            raise ReadingLimitError(
+            raise BusinessLogicError(
                 f"'{book.title}' only has {book.page_count} pages in total."
             )
         return book.page_count - pages_left

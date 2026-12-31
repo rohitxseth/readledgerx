@@ -211,7 +211,7 @@ class FakeReadingRepository:
             if not s.pages_read:
                 self._sessions.remove(s)
         self._keep(user_id, book_id, action, changed)
-        return {"pages_reduced": pages_to_reduce - remaining, "sessions_deleted": 0}
+        return pages_to_reduce - remaining
 
     async def set_reading_progress(self, user_id, book_id, target_pages, session_date=None):
         progress = await self.get_book_progress(user_id, book_id)

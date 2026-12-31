@@ -10,6 +10,7 @@ from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
+from app.core.exceptions import BusinessLogicError, EntityNotFoundError
 from app.services.reading_service import ReadingService
 from tests.conftest import FakeBookRepository, FakeReadingRepository, make_book
 
@@ -66,19 +67,6 @@ async def test_get_all_progress_returns_all_books():
     all_progress = await svc.get_all_progress(user_id)
     book_ids = {p.book_id for p in all_progress}
     assert book_ids == {book_a, book_b}
-
-
-async def test_remove_book_tracking_clears_sessions():
-    user_id = uuid.uuid4()
-    book_id = uuid.uuid4()
-    reading_repo = FakeReadingRepository()
-
-    svc = _make_service(reading_repo=reading_repo)
-    await svc.add_reading_session(user_id, book_id, pages_read=100)
-
-    removed = await svc.remove_book_tracking(user_id, book_id)
-    assert removed == 1
-    assert reading_repo._sessions == []
 
 
 async def test_sessions_for_different_users_are_isolated():
@@ -216,16 +204,6 @@ async def test_non_positive_limit_returns_everything():
     assert len(await svc.get_all_progress(user, limit=None)) == 2
 
 
-async def test_default_call_is_unchanged_by_the_new_parameters():
-    user = uuid.uuid4()
-    repo = FakeReadingRepository()
-
-    svc = _make_service(reading_repo=repo)
-    await svc.add_reading_session(user, uuid.uuid4(), pages_read=10)
-
-    assert len(await svc.get_all_progress(user)) == 1
-
-
 async def test_last_read_breaks_same_day_ties_by_session_time():
     """read_on is a DATE, so two books read today tie on it.
 
@@ -272,9 +250,6 @@ async def test_last_read_still_prefers_a_newer_day_over_a_later_session():
 # ---------------------------------------------------------------------------
 # Operations moved out of the chat tool layer
 # ---------------------------------------------------------------------------
-
-from app.core.exceptions import BusinessLogicError, EntityNotFoundError  # noqa: E402
-
 
 def _service_with(book):
     repo = FakeReadingRepository(page_counts={book.id: book.page_count}, titles={book.id: book.title})

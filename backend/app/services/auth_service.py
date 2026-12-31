@@ -1,11 +1,12 @@
 import hmac
 import secrets
 from datetime import UTC, datetime, timedelta
+from uuid import UUID
 
 from app.interfaces.client_interfaces import IEmailClient
 from app.interfaces.repository_interfaces import ILoginCodeRepository
 from app.schemas.models import LoginCode
-from app.services.token_service import TokenService
+from app.services.token_service import LOGIN_LIFETIME, TokenService
 
 CODE_LIFETIME = timedelta(minutes=10)
 RESEND_AFTER = timedelta(minutes=1)
@@ -48,9 +49,9 @@ class AuthService:
         await self._codes.delete(email)
 
     def create_access_token(
-        self, data: dict, expires_delta: timedelta | None = None
+        self, user_id: UUID, lifetime: timedelta = LOGIN_LIFETIME
     ) -> str:
-        return self._token_service.create_token(data, expires_delta)
+        return self._token_service.create_token(user_id, lifetime)
 
     async def _usable_code(self, email: str, max_age: timedelta) -> LoginCode | None:
         sent = await self._codes.get(email)

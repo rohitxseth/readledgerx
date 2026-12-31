@@ -32,7 +32,7 @@ async function signIn(endpoint, body) {
   return data;
 }
 
-export async function errorMessage(response) {
+async function errorMessage(response) {
   const body = await response.json().catch(() => null);
   const detail = body?.detail;
   if (typeof detail === "string") return detail;

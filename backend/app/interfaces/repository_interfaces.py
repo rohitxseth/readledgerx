@@ -75,7 +75,7 @@ class IReadingRepository(Protocol):
 
     async def reduce_reading_progress(
         self, user_id: UUID, book_id: UUID, pages_to_reduce: int
-    ) -> dict: ...
+    ) -> int: ...
 
     async def set_reading_progress(
         self,

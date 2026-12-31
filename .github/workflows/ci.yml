@@ -49,29 +49,10 @@ jobs:
   image:
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    services:
-      postgres:
-        image: postgres:15-alpine
-        env:
-          POSTGRES_USER: user
-          POSTGRES_PASSWORD: password
-          POSTGRES_DB: readledger
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U user -d readledger"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
     steps:
       - uses: actions/checkout@v7.0.1
-      - run: docker build -t readledger .
-      - name: Start the container
-        run: >-
-          docker run -d --name app --network host
-          -e DATABASE_URL=postgresql://user:password@localhost:5432/readledger
-          -e JWT_SECRET_KEY=ci-only-secret-not-used-anywhere-else-0123456789
-          readledger
+      - run: echo "JWT_SECRET_KEY=ci-only-secret-not-used-anywhere-else-0123456789" > backend/.env
+      - run: docker compose up --build --detach
       - name: Check the API, the database and the frontend
         run: |
           curl -sS --fail --retry 20 --retry-delay 2 --retry-all-errors localhost:8000/livez
@@ -79,4 +60,4 @@ jobs:
           curl -sS --fail localhost:8000/ | grep '<div id="root">'
       - name: Container logs
         if: failure()
-        run: docker logs app
+        run: docker compose logs

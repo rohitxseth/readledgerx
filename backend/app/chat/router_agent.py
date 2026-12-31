@@ -24,13 +24,13 @@ from app.chat.tools import (
     TryAgain,
     execute_tool,
 )
+from app.schemas.chat import ChatActionData, ChatRequest
 
 logger = logging.getLogger(__name__)
 
 _LLM_MAX_RETRIES = 2
 _LLM_RETRY_DELAY_S = 1.0
 _MAX_LLM_CALLS = 3
-_MAX_HISTORY_TURNS = 20
 _MAX_LISTED_BOOKS = 20
 _TYPING_DELAY_S = 0.02
 
@@ -80,43 +80,33 @@ def _cards(elements: list[dict]) -> list[dict]:
     return list(latest.values())
 
 
-def _result(
-    elements: list[dict], suggestions: list[str], session_updates: dict | None = None
-) -> dict:
-    return {
-        "response": ui.composite(elements),
-        "session_updates": session_updates or {},
-        "suggestions": suggestions,
-    }
+def _result(elements: list[dict], suggestions: list[str]) -> dict:
+    return {"response": ui.composite(elements), "suggestions": suggestions}
 
 
 class RouterAgent:
     def __init__(
         self,
         llm: BaseChatModel | None,
-        metadata: dict,
         context: dict,
-        stream_callback: Callable[[dict], Awaitable[None]] | None = None,
+        stream_callback: Callable[[dict], Awaitable[None]],
     ):
         self.llm = llm
-        self.metadata = metadata
         self.context = context
-        self.stream_callback = stream_callback
+        self._stream = stream_callback
         self.calls: list[dict] = []
         self._known: set[str] = set()
         self._in_view: set[str] = set()
 
-    async def run(self, user_input: dict, history: list[dict]) -> dict:
-        intercepted = self._intercept(user_input)
+    async def run(self, request: ChatRequest, history: list[dict]) -> dict:
+        intercepted = self._intercept(request.message)
         if intercepted is not None:
             return intercepted
 
         if self.llm is None:
-            return self._error_result(
-                "AI service is not configured. Please set up Azure OpenAI or OpenAI credentials."
-            )
+            return self._error_result("The AI isn't set up. Add an OPENAI_API_KEY.")
 
-        messages = self._build_messages(history, user_input)
+        messages = self._build_messages(history, request)
         self._known = _numbers(" ".join(str(message.content) for message in messages))
         if history:
             last_reply = history[-1].get("ui_payload") or {}
@@ -124,9 +114,10 @@ class RouterAgent:
         results = []
         reply = ""
         llm_calls = _MAX_LLM_CALLS
-        if user_input.get("message_type") == "action_click":
-            click = self._as_tool_call(user_input.get("action_data") or {})
-            results = await self._run_tools(click, user_input, messages, alone=False)
+        if request.action_data:
+            self.context["clicked"] = True
+            click = self._as_tool_call(request.action_data)
+            results = await self._run_tools(click, messages, alone=False)
             llm_calls = 1
         for calls_left in reversed(range(llm_calls)):
             response = await self._call_llm(messages, may_use_tools=calls_left > 0)
@@ -136,7 +127,7 @@ class RouterAgent:
                 if response.content:
                     await self._stream({"type": "text_restart"})
                 alone = not results and len(response.tool_calls) == 1
-                results += await self._run_tools(response, user_input, messages, alone)
+                results += await self._run_tools(response, messages, alone)
                 if results and results[0]["complete"]:
                     reply = ui.spoken(results[0]["elements"])
                     break
@@ -190,9 +181,9 @@ class RouterAgent:
                 await asyncio.sleep(_LLM_RETRY_DELAY_S * attempt)
         return None
 
-    def _intercept(self, user_input: dict) -> dict | None:
+    def _intercept(self, message: str) -> dict | None:
         """Answer requests whose reply is fixed without calling the LLM."""
-        message = (user_input.get("message") or "").strip().lower().rstrip("?!.")
+        message = message.strip().lower().rstrip("?!.")
         if message in _HELP_PHRASES:
             return _result([ui.help_card()], _DEFAULT_SUGGESTIONS)
         if message in _SEARCH_PHRASES:
@@ -201,20 +192,12 @@ class RouterAgent:
         return None
 
     @staticmethod
-    def _as_tool_call(click: dict) -> AIMessage:
-        call = {
-            "name": click.get("action") or "",
-            "args": click.get("payload") or {},
-            "id": "click",
-        }
+    def _as_tool_call(click: ChatActionData) -> AIMessage:
+        call = {"name": click.action, "args": click.payload, "id": "click"}
         return AIMessage(content="", tool_calls=[call])
 
     async def _run_tools(
-        self,
-        response: AIMessage,
-        user_input: dict,
-        messages: list[BaseMessage],
-        alone: bool,
+        self, response: AIMessage, messages: list[BaseMessage], alone: bool
     ) -> list[dict]:
         already_run = [(call["name"], call["args"]) for call in self.calls]
         messages.append(response)
@@ -225,8 +208,9 @@ class RouterAgent:
             if (name, args) in already_run:
                 outcome = "Already done."
             else:
+                await self._stream(ui.progress(TOOL_STATUS.get(name, "One moment…")))
                 try:
-                    result = await self._run_tool(name, args, user_input)
+                    result = await execute_tool(name, args, self.context)
                 except TryAgain as advice:
                     outcome = str(advice)
                 else:
@@ -238,15 +222,6 @@ class RouterAgent:
                 self.calls.append({"name": name, "args": args, "outcome": outcome})
             messages.append(ToolMessage(content=outcome, tool_call_id=call["id"]))
         return results
-
-    async def _run_tool(self, name: str, args: dict, user_input: dict) -> dict:
-        if user_input.get("message_type") == "action_click":
-            args = {**args, "action_data": user_input.get("action_data") or {}}
-
-        await self._stream(ui.progress(TOOL_STATUS.get(name, "One moment…")))
-        result = await execute_tool(name, args, self.context)
-        self.metadata.update(result["metadata_updates"])
-        return result
 
     async def _show(self, name: str, result: dict, alone: bool) -> None:
         text = ui.spoken(result["elements"])
@@ -262,7 +237,7 @@ class RouterAgent:
             result["hidden"] = None
 
         result["complete"] = alone and result["suggests"] and not self._unknown(text)
-        if result["complete"] and self.stream_callback:
+        if result["complete"]:
             for word in re.findall(r"\S+\s*", text):
                 await self._type(word)
                 await asyncio.sleep(_TYPING_DELAY_S)
@@ -280,14 +255,9 @@ class RouterAgent:
         return text
 
     async def _type(self, content: str) -> str:
-        if not content or not self.stream_callback:
-            return ""
-        await self.stream_callback({"type": "text_chunk", "content": content})
+        if content:
+            await self._stream({"type": "text_chunk", "content": content})
         return content
-
-    async def _stream(self, element: dict) -> None:
-        if self.stream_callback:
-            await self.stream_callback(element)
 
     def _answer(self, reply: str, results: list[dict]) -> dict:
         if reply:
@@ -300,31 +270,29 @@ class RouterAgent:
             fixed_text = [element for element in elements if element["type"] == "text"]
             answer = [*fixed_text, *_cards(elements)]
 
-        remembered = any(result["metadata_updates"] for result in results)
-        return _result(
-            answer,
-            results[-1]["suggestions"],
-            {"metadata": self.metadata} if remembered else None,
-        )
+        return _result(answer, results[-1]["suggestions"])
 
     def _build_messages(
-        self, history: list[dict], user_input: dict
+        self, history: list[dict], request: ChatRequest
     ) -> list[BaseMessage]:
         messages = [
             SystemMessage(content=SYSTEM_PROMPT),
             SystemMessage(content=self._situation()),
         ]
-        for turn, msg in enumerate(history[-_MAX_HISTORY_TURNS:]):
-            content = msg.get("content") or ""
-            if msg.get("role") == "user":
-                messages.append(HumanMessage(content=content))
-            elif msg.get("role") == "assistant":
-                messages += _replay(msg.get("tool_calls") or [], turn)
-                messages.append(AIMessage(content=content))
+        for turn, past in enumerate(history):
+            if past["role"] == "user":
+                messages.append(HumanMessage(content=past["content"]))
+            else:
+                messages += _replay(past.get("tool_calls") or [], turn)
+                messages.append(AIMessage(content=past["content"]))
 
-        current = self._format_user_input(user_input)
-        if current:
-            messages.append(HumanMessage(content=current))
+        said = request.message
+        if click := request.action_data:
+            said = f"[Action: {click.action}]"
+            if click.payload:
+                said += f" Payload: {json.dumps(click.payload)}"
+        if said:
+            messages.append(HumanMessage(content=said))
         return messages
 
     def _situation(self) -> str:
@@ -334,7 +302,7 @@ class RouterAgent:
             f"Today is {today:%A} {today.day} {today:%B %Y} ({today:%Y-%m-%d}).",
         ]
 
-        reading = self.context.get("reading") or []
+        reading = self.context["reading"]
         if reading:
             lines.append(ui.describe_library(reading))
             lines.append("Their books, most recently read first:")
@@ -349,21 +317,6 @@ class RouterAgent:
         if len(reading) > _MAX_LISTED_BOOKS:
             lines.append(f"- and {len(reading) - _MAX_LISTED_BOOKS} more")
         return "\n".join(lines)
-
-    @staticmethod
-    def _format_user_input(user_input: dict) -> str:
-        message = user_input.get("message") or ""
-        if user_input.get("message_type") != "action_click":
-            return message
-
-        action_data = user_input.get("action_data") or {}
-        parts = [f"[Action: {action_data.get('action', '')}]"]
-        payload = action_data.get("payload", {})
-        if payload:
-            parts.append(f"Payload: {json.dumps(payload)}")
-        if message:
-            parts.append(message)
-        return " ".join(parts)
 
     @staticmethod
     def _error_result(message: str) -> dict:

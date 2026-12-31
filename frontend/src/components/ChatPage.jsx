@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useCallback } from "react";
+import { useState, useRef, useEffect } from "react";
 import {
   DEFAULT_SUGGESTIONS,
   DEMO_SUGGESTIONS,
@@ -7,6 +7,7 @@ import {
 import { getName, getToken, isDemo } from "../services/auth";
 import { useChatWebSocket } from "../hooks/useChatWebSocket";
 import BduiRenderer from "./BduiRenderer";
+import Icon from "./Icon";
 
 function ChatPage({ onLogout }) {
   const token = getToken();
@@ -19,7 +20,7 @@ function ChatPage({ onLogout }) {
     isLoading,
     suggestions,
     sendMessage,
-    sendAction
+    sendAction,
   } = useChatWebSocket(
     token,
     onLogout,
@@ -39,16 +40,13 @@ function ChatPage({ onLogout }) {
     if (!isLoading) inputRef.current?.focus();
   }, [messages, isLoading]);
 
-  const handleSend = useCallback(
-    (text) => {
-      if (sendMessage(typeof text === "string" ? text : input)) setInput("");
-    },
-    [input, sendMessage],
-  );
+  function handleSend(text) {
+    if (sendMessage(text)) setInput("");
+  }
 
   const onSubmit = (e) => {
     e.preventDefault();
-    handleSend();
+    handleSend(input);
   };
 
   const chips = suggestions.map((suggestion) => {
@@ -70,19 +68,7 @@ function ChatPage({ onLogout }) {
   return (
     <div className="chat-container">
       <div className="logo-header">
-        <svg
-          className="book-icon"
-          xmlns="http://www.w3.org/2000/svg"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
-          <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path>
-          <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path>
-        </svg>
+        <Icon name="book-open" className="book-icon" />
         <h1 className="logo-text">ReadLedger</h1>
         <div
           className={`connection-dot ${connected ? "connected" : "disconnected"}`}

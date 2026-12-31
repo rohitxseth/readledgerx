@@ -29,8 +29,6 @@ class Book(BaseModel):
     google_books_id: str | None = None
     subtitle: str | None = None
     categories: list[str] = Field(default_factory=list)
-    language: str | None = None
-    created_at: datetime | None = None
 
 
 class ReadingSession(BaseModel):
@@ -140,5 +138,5 @@ class UndoneChange(BaseModel):
 class UndoResult(BaseModel):
     action: LogAction
     session: ReadingSession | None = None
-    book: Book | None = None
+    book: Book
     progress: BookProgress | None = None  # None if it was the book's only entry

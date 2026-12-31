@@ -17,16 +17,19 @@ from app.chat.tools import (
     _book_ref,
     _compact_search_results,
     _describe_stats,
-    _listed_volume_id,
     _log_action,
     _parse_date,
-    _preferred_volume_id,
     _recent_results,
+    _volume_id,
 )
 from app.core.exceptions import BusinessLogicError, ExternalServiceError
 from app.schemas.models import BookPages, BookProgress, Forecast, ReadingStats
 from app.services.book_service import BookService
 from tests.conftest import FakeBookRepository, FakeSearchClient, make_book
+
+
+def _context(**more) -> dict:
+    return {"conn": None, "metadata": {}, "reading": [], **more}
 
 
 class _NoOpIntelligence:
@@ -70,11 +73,6 @@ def test_compact_handles_missing_description():
     assert _compact_search_results([book])[0]["description"] is None
 
 
-def test_compact_caps_the_number_of_results():
-    books = [make_book(title=f"Book {i}") for i in range(25)]
-    assert len(_compact_search_results(books)) == 10
-
-
 def test_compact_preserves_the_fields_tracking_needs():
     book = make_book(title="The Fountainhead", page_count=740)
     [compacted] = _compact_search_results([book])
@@ -112,16 +110,7 @@ def test_recent_results_read_from_metadata():
 
 
 def test_recent_results_default_to_empty():
-    assert _recent_results(None) == []
-    assert _recent_results({}) == []
-    assert _recent_results({"metadata": {}}) == []
-    assert _recent_results({"metadata": None}) == []
-
-
-def test_recent_results_tolerate_bad_shapes():
-    """Metadata is user-adjacent JSON; a wrong type must not crash a turn."""
-    assert _recent_results({"metadata": "not a dict"}) == []
-    assert _recent_results({"metadata": {"recent_search_results": "nope"}}) == []
+    assert _recent_results(_context()) == []
 
 
 # ---------------------------------------------------------------------------
@@ -133,43 +122,22 @@ def test_book_ref_pins_the_volume_id():
     assert _book_ref(book) == {"book_title": "Dune", "google_books_id": "vol_dune"}
 
 
-def test_book_ref_omits_missing_volume_id():
-    book = make_book(title="Dune", google_books_id=None)
-    assert _book_ref(book) == {"book_title": "Dune"}
-
-
-def test_preferred_volume_id_read_from_clicked_action():
-    args = {
-        "book_title": "Dune",
-        "action_data": {"action": "log_reading", "payload": {"google_books_id": "vol_dune"}},
-    }
-    assert _preferred_volume_id(args) == "vol_dune"
-
-
-def test_preferred_volume_id_absent_without_an_action():
-    assert _preferred_volume_id({"book_title": "Dune"}) is None
-    assert _preferred_volume_id({}) is None
-    assert _preferred_volume_id(None) is None
-    assert _preferred_volume_id({"action_data": {"payload": {}}}) is None
-
-
-def test_button_payload_feeds_preferred_volume_id():
+def test_a_clicked_button_names_its_own_volume():
     """The payload a button emits is the payload a click hands back."""
-    book = make_book(title="Dune", google_books_id="vol_dune")
-    clicked = {"action_data": {"action": "log_reading", "payload": _book_ref(book)}}
-    assert _preferred_volume_id(clicked) == "vol_dune"
+    payload = _book_ref(make_book(title="Dune", google_books_id="vol_dune"))
+    assert _volume_id(payload, _context(clicked=True)) == "vol_dune"
 
 
 SHOWN = {"metadata": {"recent_search_results": [{"google_books_id": "vol_2"}]}}
 
 
 def test_an_id_from_the_list_on_screen_is_used():
-    assert _listed_volume_id({"google_books_id": "vol_2"}, SHOWN) == "vol_2"
+    assert _volume_id({"google_books_id": "vol_2"}, SHOWN) == "vol_2"
 
 
 @pytest.mark.parametrize("args", [{"google_books_id": "made_up"}, {}])
 def test_an_id_that_was_never_shown_is_ignored(args):
-    assert _listed_volume_id(args, SHOWN) is None
+    assert _volume_id(args, SHOWN) is None
 
 
 @pytest.mark.parametrize("changes, action", [
@@ -191,10 +159,6 @@ def test_a_first_entry_has_nothing_to_replace():
 
 def test_dates_the_llm_works_out_are_kept():
     assert _parse_date("2026-12-20").date() == date(2026, 12, 20)
-
-
-def test_yesterday_is_understood():
-    assert _parse_date("yesterday").date() == (datetime.now(UTC) - timedelta(days=1)).date()
 
 
 @pytest.mark.parametrize("missing", [None, ""])
@@ -226,21 +190,20 @@ async def test_genuine_searches_still_return_results(monkeypatch, query, search_
     found = make_book(title="A Real Result")
     client = _patch_search(monkeypatch, results=[found])
 
-    result = await tools.execute_search_books(
-        {"query": query, "search_by": search_by}, {"conn": None}
-    )
+    context = _context()
+    result = await tools.execute_search_books({"query": query, "search_by": search_by}, context)
 
     assert client.last_query == query
     book_lists = [el for el in result["elements"] if el["type"] == "book_list"]
     assert book_lists and book_lists[0]["books"][0]["title"] == "A Real Result"
-    assert result["metadata_updates"]["recent_search_results"]
+    assert _recent_results(context)[0]["title"] == "A Real Result"
 
 
 async def test_a_question_about_a_book_is_not_a_search(monkeypatch):
     client = _patch_search(monkeypatch, results=[])
     with pytest.raises(TryAgain, match="Answer from what you know"):
         await tools.execute_search_books(
-            {"basis": "asked_about_a_book", "query": "Dune"}, {"conn": None}
+            {"basis": "asked_about_a_book", "query": "Dune"}, _context()
         )
     assert client.last_query is None
 
@@ -259,15 +222,16 @@ HYPERION = make_book(title="Hyperion", authors=["Dan Simmons"], description="Goo
 
 async def test_one_suggestion_gives_its_reason_once(monkeypatch):
     _patch_search(monkeypatch, results=[HYPERION])
+    context = _context()
     result = await tools.execute_recommend_books(
-        {"books": [_pick("Hyperion", "Dan Simmons", "Try *Hyperion*. ")]}, {"conn": None}
+        {"books": [_pick("Hyperion", "Dan Simmons", "Try *Hyperion*. ")]}, context
     )
 
     assert result["suggests"]
     assert result["elements"][0]["content"] == "Try *Hyperion*."
     assert _shown(result) == ["Hyperion"]
     assert result["elements"][1]["books"][0]["description"] is None
-    [remembered] = result["metadata_updates"]["recent_search_results"]
+    [remembered] = _recent_results(context)
     assert remembered["description"] == "Google's blurb"
 
 
@@ -277,7 +241,7 @@ async def test_they_get_one_book_unless_they_ask_for_more(monkeypatch, first):
     _patch_search(monkeypatch, results=books)
     result = await tools.execute_recommend_books(
         {"how_many": 1, "books": [_pick(first, "Dan Simmons"), _pick("Ilium", "Dan Simmons")]},
-        {"conn": None},
+        _context(),
     )
 
     assert result["suggests"]
@@ -287,7 +251,7 @@ async def test_they_get_one_book_unless_they_ask_for_more(monkeypatch, first):
 async def test_a_suggestion_can_be_added_with_one_tap(monkeypatch):
     _patch_search(monkeypatch, results=[HYPERION])
     result = await tools.execute_recommend_books(
-        {"books": [_pick("Hyperion", "Dan Simmons")]}, {"conn": None}
+        {"books": [_pick("Hyperion", "Dan Simmons")]}, _context()
     )
 
     assert result["suggestions"][0] == {
@@ -305,7 +269,7 @@ async def test_several_suggestions_carry_their_own_reasons(monkeypatch):
             "how_many": 2,
             "books": [_pick(book.title, "A. Writer", f"*{book.title}* is a joy.") for book in books],
         },
-        {"conn": None},
+        _context(),
     )
 
     assert not result["suggests"]
@@ -321,7 +285,7 @@ async def test_an_invented_book_is_dropped(monkeypatch):
             "how_many": 2,
             "books": [_pick("The Sand Kings of Mars", "Dan Simmons"), _pick("Hyperion", "Dan Simmons")],
         },
-        {"conn": None},
+        _context(),
     )
     assert _shown(result) == ["Hyperion"]
 
@@ -331,18 +295,19 @@ async def test_a_book_they_already_track_asks_for_another(monkeypatch):
     with pytest.raises(TryAgain, match="already track that. Suggest a different book"):
         await tools.execute_recommend_books(
             {"books": [_pick("Hyperion", "Dan Simmons")]},
-            {"conn": None, "reading": [_progress(title="Hyperion")]},
+            _context(reading=[_progress(title="Hyperion")]),
         )
 
 
 async def test_at_most_three_are_shown(monkeypatch):
     books = [make_book(title=f"Book {word}", authors=["A. Writer"]) for word in ["One", "Two", "Three", "Four"]]
     _patch_search(monkeypatch, results=books)
+    context = _context()
     result = await tools.execute_recommend_books(
-        {"how_many": 4, "books": [_pick(book.title, "A. Writer") for book in books]}, {"conn": None}
+        {"how_many": 4, "books": [_pick(book.title, "A. Writer") for book in books]}, context
     )
     assert _shown(result) == ["Book One", "Book Two", "Book Three"]
-    assert len(result["metadata_updates"]["recent_search_results"]) == 3
+    assert len(_recent_results(context)) == 3
 
 
 async def test_a_suggestion_nobody_can_check_is_never_shown(monkeypatch):
@@ -354,7 +319,7 @@ async def test_a_suggestion_nobody_can_check_is_never_shown(monkeypatch):
     monkeypatch.setattr(client, "search_books", down)
     with pytest.raises(TryAgain, match="wasn't found. Suggest a different book"):
         await tools.execute_recommend_books(
-            {"books": [_pick("Hyperion", "Dan Simmons")]}, {"conn": None}
+            {"books": [_pick("Hyperion", "Dan Simmons")]}, _context()
         )
 
 

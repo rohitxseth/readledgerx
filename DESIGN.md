@@ -1,23 +1,7 @@
-# ReadLedger — Low-Level Design
+# ReadLedger design
 
-This document covers the key design decisions in ReadLedger's backend, the reasoning
-behind each one, and — where it matters — what the decision costs and when I would
-reverse it.
-
----
-
-## Architecture Overview
-
-```
-Routers → Services → Repositories → Database
-             ↑              ↑
-         Interfaces     Interfaces
-         (Protocols)   (Protocols)
-```
-
-Every layer talks to the layer below it through an interface, not a concrete class.
-Services don't know what database you're using. Repositories don't know what business
-logic runs on top of them.
+The key decisions behind ReadLedger, the reasoning for each, and what it costs. The
+[README](./README.md) has the overview.
 
 The through-line for most of what follows: **push decisions to the boundary, keep the
 middle pure.** Input is validated where it enters, I/O happens behind interfaces, and
@@ -85,8 +69,8 @@ That yields three concrete properties:
    requires zero changes to service code — **OCP**
 3. Unit tests need no database, no network, and no mocking framework — **testability**
 
-The whole `backend/tests` suite runs in about three seconds with no I/O of any kind. That
-is the payoff, and it is the reason to prefer the structural interface.
+The whole `backend/tests` suite runs in about three seconds, with no database and no
+network. That is the payoff, and it is the reason to prefer the structural interface.
 
 **The honest caveat:** `@runtime_checkable` makes `isinstance(x, IBookRepository)` work,
 but it only verifies that *method names* exist — it does not check signatures, argument
@@ -186,6 +170,28 @@ says onto backend operations, then replies in its own words. Per message:
 2. Stream from the LLM with seven tool schemas bound
 3. If it calls tools → run them, show their cards, hand the results back and ask again
 4. If it writes text → check it as it streams, and that is the reply
+
+```mermaid
+sequenceDiagram
+    participant B as Browser
+    participant A as Agent
+    participant LLM
+    participant S as Services
+    participant DB as PostgreSQL
+
+    B->>A: "I read 40 pages of Dune"
+    Note over A,DB: one transaction for the whole turn
+    A->>LLM: today's date, their books, the conversation, 7 tool schemas
+    LLM-->>A: log_reading{basis:"read_it", book_title:"Dune", pages:40}
+    A->>S: resolve("Dune"), then log_reading(add, 40)
+    S->>DB: INSERT reading_sessions
+    A-->>B: element: the progress card
+    A->>LLM: the tool's result
+    LLM-->>A: "Logged 40 pages of Dune. You're at page 40 now."
+    A-->>B: text_chunk: the reply, each number checked as it streams
+    A->>DB: the reply, its elements and its tool calls
+    A-->>B: done
+```
 
 ### The loop is bounded, and it used to be a single pass
 
@@ -370,7 +376,19 @@ Chat responses are structured JSON element trees, not raw HTML or markdown strin
 ```
 
 The frontend's `BduiRenderer` switches on `element.type` and renders the matching React
-component.
+component: `text`, `book_progress`, `book_list`, `help_card`, `progress` or `composite`.
+
+They travel over one WebSocket. The frames of one turn:
+
+```
+→ {"type":"auth","token":"<JWT>"}
+← {"type":"auth_ok","user_id":"…","email":"…"}
+→ {"type":"message","session_id":null,"message":"log 30 pages of dune"}
+← {"type":"element","element":{…}}           progress messages, then any cards
+← {"type":"text_chunk","content":"…"}        the reply, as it is written
+← {"type":"text_restart"}                    drop that text: another version follows
+← {"type":"done","session_id":"…","message_id":"…","response":{…},"suggestions":[…]}
+```
 
 ### Why not just return markdown?
 
@@ -393,15 +411,14 @@ missing progress card.
 - **New widgets don't need a coordinated deploy.** A new element type is a backend change
   plus one `case` in the renderer — no feature flags, no version negotiation.
 - **Interaction is uniform.** A reply's `suggestions` appear as buttons above the message
-  box. Most send a sentence. One that carries an `action` and `payload` sends
-  `message_type: "action_click"` through the same WebSocket, and the agent handles it as
-  another turn, one that starts with the tool already chosen. The chat UI needs no endpoint
-  per button. The REST API (§8) is a separate adapter for programmatic clients,
-  not something the chat UI calls.
-- **Responses can be replayed.** Elements are persisted in `chat_messages.ui_payload`, and
-  `/chat/history` returns them, so a client can re-render a past conversation with its
-  original cards rather than a flattened transcript. The web UI doesn't do this yet: a
-  page reload starts a new session.
+  box. Most send a sentence. One that carries an `action` and a `payload` sends them back as
+  `action_data` through the same WebSocket, and the agent handles it as another turn, one
+  that starts with the tool already chosen. The chat UI needs no endpoint per button. The
+  REST API (§8) is a separate adapter for programmatic clients, not something the chat UI
+  calls.
+- **Responses can be replayed.** Elements are persisted in `chat_messages.ui_payload`, so a
+  past conversation could be shown again with its original cards rather than as a flattened
+  transcript. Nothing does this yet: a page reload starts a new session.
 
 ### What it costs
 
@@ -511,8 +528,8 @@ available, so it is never the first thing tried — stages 1 and 3 are a cache, 
 that matches a stored book at stage 1 costs one database query with no LLM and no HTTP.
 
 That query is not index-backed. `get_by_title` matches with `LOWER(title) LIKE '%…%'`,
-and a pattern with a leading wildcard can't use the B-tree `idx_books_title`, so Postgres
-scans `books`. The table is a shared catalogue that grows only when someone resolves a
+and a B-tree index can't serve a pattern with a leading wildcard, so Postgres scans
+`books`. The table is a shared catalogue that grows only when someone resolves a
 book nobody has resolved before, so the scan is cheap at this size. At scale the fix is a
 `pg_trgm` GIN index on `LOWER(title)`, which serves substring `LIKE` without changing the
 query.
@@ -614,6 +631,16 @@ The REST API exists to prove that. It is a second adapter over the same services
 its routes are one or two lines each: resolve the book, call the operation, return the
 result. If a route ever needs an `if`, a rule has leaked out of the service layer.
 
+| Operation | REST | Chat tool | Service call |
+|-----------|------|-----------|--------------|
+| Search | `GET /books/search` | `search_books` | `BookService.search` |
+| Track a book | `POST /books/track` | `start_tracking` | `ReadingService.start_tracking` |
+| Log, correct or remove | `POST /reading/log` | `log_reading` | `ReadingService.log_reading` |
+| Undo the last change | `DELETE /reading/last` | `undo_last_log` | `ReadingService.undo_last_log` |
+| Progress | `GET /progress` | `show_progress` | `ReadingService.get_all_progress` |
+| Totals, pace and finish dates | `GET /reading/stats` | `reading_stats` | `ReadingService.get_stats` |
+| Suggest books | chat only | `recommend_books` | `BookService.find` |
+
 ### Why this needed a second adapter to hold
 
 When the agent was the only caller, "tools contain no business logic" was a convention
@@ -641,8 +668,8 @@ a second client is what makes it a contract.
 ### One rule, one message, two renderings
 
 Services raise domain exceptions — `BusinessLogicError`, `EntityNotFoundError`,
-`BookResolutionError` — never `ValueError`. The REST layer maps them to `400` / `401` /
-`404` / `502` in one place (`main.py`); the agent renders the same message as chat text. So a
+`BookResolutionError` — never `ValueError`. The REST layer maps them to status codes in one
+place (`main.py`), and the agent turns them into replies in one place (`execute_tool`). So a
 violated rule produces the same sentence through both doors, and the equivalence tests
 assert exactly that, string for string.
 
@@ -722,12 +749,11 @@ identity map, or lazy-loading — none of which this app wants, and all of which
 implicit queries that are hard to reason about under async. The trade is writing the
 joins by hand. For a read pattern this specific, that is the better side of the trade.
 
-**`init_db.sql` rather than migrations.** The schema is applied once by the Postgres
-entrypoint. That is fine for a project with no production data and no second
-environment, and it is honestly the wrong tool the moment either exists — there is no
-way to evolve a schema in place. Alembic is the correct answer for anything beyond this;
-the current setup is chosen for reviewer setup time, not because migrations were
-considered unnecessary.
+**`init_db.sql` rather than migrations.** The container applies the schema every time it
+starts, and the script only adds what is missing. That has carried every change to the live
+database so far, all of them new tables and new columns. It can't change or drop a column,
+and nothing records which version a database is on. The first change that needs either is
+the time to move to Alembic.
 
 **Audit rows are written in the request's transaction.** Registration and login write
 their `audit_log` row through a repository on the same connection as the user write, so
@@ -756,18 +782,3 @@ so authenticating a request is a signature check plus one user lookup, with no s
 store. The cost is that logout cannot invalidate a live token — seven days is a long
 window for a leaked one. A production version wants shorter expiry plus refresh tokens,
 or a revocation list.
-
----
-
-## Design Summary
-
-| Pattern | Applied Where |
-|---------|--------------|
-| Protocol interfaces (DIP) | `interfaces/` → `services/` |
-| Composition Root | `core/dependencies.py` |
-| Domain Mappers (SRP) | `domain/mappers.py` |
-| Tool-calling agent, bounded and checked | `chat/router_agent.py`, `chat/tools.py` |
-| Backend-Driven UI | `chat/ui.py` + `BduiRenderer.jsx` |
-| Derived progress, never stored | `reading_sessions` → `BookProgress` |
-| Layered resolution w/ LLM fallback | `services/book_service.py` |
-| Ports & adapters (agent + REST) | `chat/tools.py`, `routers/` → `services/` |

@@ -160,7 +160,6 @@ def _book(row: str) -> tuple[Book, set[str]]:
         page_count=int(pages),
         google_books_id=volume_id,
         categories=topics.split()[:1],
-        language="en",
     )
     return book, _words(f"{title} {author} {topics}")
 
