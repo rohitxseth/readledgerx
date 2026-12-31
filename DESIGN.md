@@ -180,12 +180,12 @@ of a password with a reset link.
 The chat interface is backed by an LLM agent that uses tool-calling to map what someone
 says onto backend operations, then replies in its own words. Per message:
 
-1. Build the model input: the system prompt with today's date and the reader's books, the
-   20 most recent earlier messages with the lists that were on screen, then the current
+1. Build the model input: the system prompt, today's date and the reader's books, the 20
+   most recent earlier messages with the tool calls behind each reply, then the current
    message
 2. Stream from the LLM with seven tool schemas bound
 3. If it calls tools → run them, show their cards, hand the results back and ask again
-4. If it writes text → check it, and that is the reply
+4. If it writes text → check it as it streams, and that is the reply
 
 ### The loop is bounded, and it used to be a single pass
 
@@ -200,13 +200,12 @@ Now the model sees each result before it replies or acts again, for at most thre
 on a tool call. A call repeated with the same arguments in a later step is not run
 twice.
 
-It costs time and tokens. A message went from about 1,800 tokens to 4,200, nearly all of
-them cached, and a full reply from 0.6 to 1.5 seconds at the median. Cards still appear as
-soon as a tool has run, so what the reader asked for is on screen while the sentence under
-it is being written.
+It costs time and tokens. A message went from about 1,800 tokens to 4,800, nearly all of
+them cached, and a full reply from 0.6 to 1.5 seconds at the median. Something is on screen
+after about 0.8: a card appears as soon as its tool has run, and words as they are written.
 
-What the loop does not get is the arithmetic. *"What is my most read book?"* is still
-answered by `show_progress` with `sort_by` and `limit`, and *"when will I finish at 30
+What the loop does not get is the arithmetic. *"What is my most read book?"* is answered
+from totals that Python worked out and put in the prompt, and *"when will I finish at 30
 pages a day?"* by `reading_stats`. *"Only 40 pages left"* is passed on as `pages_left`,
 because the model once subtracted it wrongly. The model picks the question;
 `ReadingService` computes the answer.
@@ -219,10 +218,11 @@ been. *"I love Dune, 10/10"* marked it finished at 100%. Rules in the prompt hel
 did not hold.
 
 So `log_reading` and `start_tracking` require a `basis`, the first field the model fills
-in: `read_it`, `correction`, `plan_or_opinion`, `someone_else`. The model is good at that
-question once it is asked, and a refusal is then a dictionary lookup in `tools.py` rather
-than a hope. Turning on the model's own reasoning would be the usual fix, but the model
-in use doesn't accept tools and reasoning together on the chat completions API.
+in: `read_it`, `correction`, `plan_or_opinion`, `someone_else`, `gave_up`. The model is
+good at that question once it is asked, and a refusal is then a dictionary lookup in
+`tools.py` rather than a hope. Turning on the model's own reasoning would be the usual
+fix, but the model in use doesn't accept tools and reasoning together on the chat
+completions API.
 
 Two more cases where the prompt was not enough:
 
@@ -234,21 +234,59 @@ Two more cases where the prompt was not enough:
   the same sentence on separate lines. Replies are meant to be a sentence or two, so only
   the first line is used.
 
+### Words or cards
+
+Once the model could write a good sentence, most of the cards around it were noise. Asked
+what each book was about, it showed the same three cards as the reply above, and seven
+replies in ten in the evals carried at least one. Cards are now for looking at or choosing
+from: books the reader asked to see, search results, a suggestion, and whatever was just
+saved. Everything else is words.
+
+Three things make that hold:
+
+- **The answer is already there.** The prompt has the reader's books and the totals, so
+  *"how far am I in Dune?"* needs no tool, no card, and one call instead of two.
+- **The model says what was asked.** `show_progress` and `search_books` take a `basis` as
+  well. When it says the reader asked a question, no cards are shown. As a rule in the
+  prompt this held about half the time for *"what does each book point at?"*. As a field it
+  has held in every run since.
+- **Nothing is shown twice in a row.** A lookup whose books were all in the previous reply
+  adds no cards. The comparison includes pages read, so a book that has moved on is shown
+  again. Anything that saves always shows its card.
+
 ### What the reply may say
 
-After a tool has run, every number in the reply has to appear in the conversation, the
-results or the reader's own records. If one doesn't, the reply is dropped and the tool's
-own fixed sentence is shown, which is also what happens when the reply call fails. That is
-why a reply after a tool call is held until it is complete, while one that needed no tool
-streams as it is written.
+Every number in a reply has to appear in the conversation, the results or the reader's own
+records. Replies stream, so the check runs on the stream: text stops at a number until the
+number is complete, and one that isn't in the data is never sent. The client then drops the
+text it has (`text_restart`), the model is told which number was wrong, and it tries again
+if it has a call left. After that the tool's own fixed sentence is shown, which is also what
+happens when the reply call fails. In the evals, about one reply in two hundred is taken
+back.
+
+Numbers inside quotes and titles are ignored: *"I read 20 pages"* may be an example, and
+*1984* is a book.
 
 The check is deliberately crude, and it is worth being clear about what it misses:
 
 - It passes a wrong number that happens to appear somewhere in the data.
-- It rejects right ones the model added up itself. *"25 pages in all"* after logging 10 and
-  15 falls back to the fixed text: correct, but less friendly.
-- It doesn't apply when no tool ran. Someone asking whether 50 pages a day is a lot gets an
-  opinion, not a query result.
+- It rejects right ones the model added up itself, such as *"25 pages in all"* after logging
+  10 and 15.
+- It only reads digits. *"About a week"* goes unchecked.
+
+### Remembering what was done
+
+Earlier turns used to reach the model as text: what was said, and which books were on
+screen. The tool calls behind a reply were left out, so the conversation read as though
+someone had reported 20 pages and only been told *"nice"*. The prompt says that nothing is
+saved without a tool, and the model drew the obvious conclusion. *"Ok"*, sent after a saved
+entry, saved it again, four times out of four. More rules in the prompt only moved the
+problem to other phrasings.
+
+`chat_messages.tool_calls` now keeps each reply's calls with their results, and history is
+replayed in the form the model was trained on: the call, its result, the reply. In 240
+follow-ups to a saved entry, from *"thanks!"* to *"did you save it?"*, nothing was saved
+twice. Two were still misread as corrections, both of them *"wow really?"*.
 
 ### Suggestions
 
@@ -257,8 +295,14 @@ model laundered it into searches like `search_books("fiction")`, which returned 
 catalogues. The model knows books well; what it can't be trusted with is whether one
 exists. `recommend_books` therefore takes titles and authors, looks each one up in Google
 Books, and shows only those where `is_same_work` agrees on the title and the author's
-surname. The model's one-line reason goes on the card. Page counts, covers and ids come
-from Google.
+surname. Page counts, covers and ids come from Google. When a book can't be confirmed, the
+tool raises `TryAgain`, whose message goes to the model instead of the reader, and the model
+names another.
+
+It used to show four. Four cards with a reason each is a search result; a friend names one.
+The model now passes how many were asked for, one by default, and the sentence it would
+say. That sentence is the reply, so there is nothing left for a second call to add, and a
+suggestion takes 1.6 seconds instead of 2.6.
 
 ### Determinism where determinism is cheap
 
@@ -267,10 +311,10 @@ with a fixed help card. A known question with a fixed answer should not cost a n
 round-trip or risk a rephrasing. The intercept runs before the check for LLM credentials,
 so help keeps working even when no model is configured.
 
-Buttons skip the first LLM call too. A click already names a tool and its arguments, and
-asking the model to pass that on gave it the chance to do something else: once, *Start
-Tracking* also marked the book finished. The tool now runs directly and the model only
-writes the reply.
+The button that adds a suggested book skips the first LLM call too. A tap already names a
+tool and its arguments, and asking the model to pass that on gave it the chance to do
+something else: once, *Start Tracking* also marked the book finished. The tool runs directly
+and the model only writes the reply.
 
 The same instinct shapes the retry policy: two attempts with a short backoff, then the
 fixed text if a tool has already run, or a plain error element if not. An LLM call is
@@ -290,6 +334,16 @@ up one more fault, *"finished Dune"* followed by *"oops, I meant The Hobbit"*, a
 joined the set. The runner also reports time and tokens per message, so what a change costs
 shows up next to what it buys.
 
+It records what was shown and when, too, which is how the change to words was judged: on
+the same 245 conversations, replies that type out live went from 15% to 99%. It also showed
+what that change broke. An early draft answered *"how much is left now?"* by logging the
+last entry again in 10 tries out of 60, and looking into that turned up the *"ok"* bug
+above.
+
+One run says little about any single conversation, because a case that fails one time in ten
+usually passes. A rule that affects what is saved is only kept after the conversations
+around it have been repeated many times.
+
 ---
 
 ## 5. Backend-Driven UI (BDUI)
@@ -303,8 +357,7 @@ Chat responses are structured JSON element trees, not raw HTML or markdown strin
   "type": "composite",
   "elements": [
     {"type": "book_progress", "data": {...}},
-    {"type": "text", "content": "Another 50 pages of Dune down.", "style": "default"},
-    {"type": "action_buttons", "buttons": [...]}
+    {"type": "text", "content": "Another 50 pages of Dune down.", "style": "default"}
   ]
 }
 ```
@@ -316,11 +369,11 @@ component.
 
 That was the obvious alternative, and rejecting it is the actual decision here.
 
-A chat reply in this app is not prose — it is *"here is a progress bar, a book cover, and
-two things you can do next."* Markdown can only describe that as text. Getting a real
-progress bar out of a markdown reply means the client has to pattern-match the model's
-output to decide what widget to draw, which makes the UI a function of LLM phrasing. It
-breaks the moment the model words something differently.
+A chat reply in this app is often not just prose — it is *"here is a progress bar, a book
+cover, and something you can do next."* Markdown can only describe that as text. Getting a
+real progress bar out of a markdown reply means the client has to pattern-match the
+model's output to decide what widget to draw, which makes the UI a function of LLM
+phrasing. It breaks the moment the model words something differently.
 
 The element tree inverts that. The backend already knows it just logged 40 of 412 pages,
 so it says `book_progress` and the client draws a progress bar. **The LLM's phrasing
@@ -332,10 +385,11 @@ missing progress card.
 
 - **New widgets don't need a coordinated deploy.** A new element type is a backend change
   plus one `case` in the renderer — no feature flags, no version negotiation.
-- **Interaction is uniform.** A button carries `action` and `payload`; clicking it sends
-  `message_type: "action_click"` back through the same WebSocket, and the agent handles it
-  as another turn, one that starts with the tool already chosen. The chat UI needs no
-  endpoint per button. The REST API (§8) is a separate adapter for programmatic clients,
+- **Interaction is uniform.** A reply's `suggestions` appear as buttons above the message
+  box. Most send a sentence. One that carries an `action` and `payload` sends
+  `message_type: "action_click"` through the same WebSocket, and the agent handles it as
+  another turn, one that starts with the tool already chosen. The chat UI needs no endpoint
+  per button. The REST API (§8) is a separate adapter for programmatic clients,
   not something the chat UI calls.
 - **Responses can be replayed.** Elements are persisted in `chat_messages.ui_payload`, and
   `/chat/history` returns them, so a client can re-render a past conversation with its
@@ -352,6 +406,8 @@ missing progress card.
   rather than a crash — the failure mode is chosen, but it is still a failure mode.
 - **The payload is now a schema.** Old rows in `ui_payload` must stay renderable forever,
   so element shapes can only ever gain fields. Renaming a field means migrating history.
+  Replies once ended in a row of buttons, an `action_buttons` element. The code is gone, old
+  rows still have it, and the renderer skips it.
 - **It only pays off for generated UI.** For a CRUD screen this would be pure overhead.
   It earns its keep here because the server decides what the response *is*, turn by turn.
 
@@ -478,9 +534,9 @@ Matching is ordered by how sure it is, because a loose substring test cuts both 
    *"Dune Messiah"* and does not. Without that floor, searching for a sequel would
    hijack every later mention of the original.
 
-Action buttons carry the same identity. A button emitted for a resolved book includes
-its `google_books_id`, and a click resolves that id directly rather than re-matching
-on a title string, because titles are not unique. *"Track the second one"* works the same
+The button that adds a suggested book carries the same identity. It includes the book's
+`google_books_id`, and a tap resolves that id directly rather than re-matching on a title
+string, because titles are not unique. *"Track the second one"* works the same
 way: the lists on screen are part of the model's input with their ids, and an id is used
 only if it belongs to a book that was actually shown. The book keeps the page count it was
 shown with, because Google can report a different one when asked for the volume itself.
