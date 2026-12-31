@@ -76,6 +76,20 @@ async def test_the_total_cap_stops_everyone_without_charging_the_user(counters):
     assert counters.counts[f"user:{other.id}"] == 1
 
 
+async def test_codes_are_capped_per_email_and_in_total(counters, monkeypatch):
+    monkeypatch.setattr(settings, "daily_codes_per_email", 2)
+    monkeypatch.setattr(settings, "daily_codes_total", 3)
+    for email in ("a@example.com", "a@example.com", "b@example.com"):
+        await usage_limits.charge_code(email)
+
+    with pytest.raises(UsageLimitError, match="to this email today"):
+        await usage_limits.charge_code("a@example.com")
+    with pytest.raises(UsageLimitError, match="or try the demo"):
+        await usage_limits.charge_code("c@example.com")
+    assert counters.counts["codes"] == 3
+    assert not any("example.com" in scope for scope in counters.counts)
+
+
 async def test_rest_returns_429_over_the_cap(counters):
     counters.counts[f"user:{USER.id}"] = 2
     app.dependency_overrides = {get_current_user: lambda: USER}

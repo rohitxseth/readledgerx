@@ -15,7 +15,14 @@ os.environ.setdefault("JWT_SECRET_KEY", "test-only-secret-not-used-in-production
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from app.schemas.models import Book, BookProgress, DailyPages, ReadingSession, User
+from app.schemas.models import (
+    Book,
+    BookProgress,
+    DailyPages,
+    LoginCode,
+    ReadingSession,
+    User,
+)
 
 # Base for the fake's monotonic created_at values.
 _EPOCH = datetime(2020, 1, 1, tzinfo=UTC)
@@ -211,18 +218,15 @@ class FakeUserRepository:
     async def get_by_email(self, email):
         return self.users.get(email)
 
-    async def create(self, email, hashed_password):
+    async def create(self, email, name):
         user = User(
-            id=uuid.uuid4(),
-            email=email,
-            created_at=datetime.now(UTC),
-            hashed_password=hashed_password,
+            id=uuid.uuid4(), email=email, created_at=datetime.now(UTC), name=name
         )
         self.users[email] = user
         return user
 
-    async def update_last_login(self, user_id):
-        pass
+    async def record_login(self, user_id, name):
+        (await self.get_by_id(user_id)).name = name
 
     async def delete_created_before(self, cutoff, email_domain):
         self.users = {
@@ -230,6 +234,34 @@ class FakeUserRepository:
             for email, u in self.users.items()
             if not email.endswith(email_domain) or u.created_at >= cutoff
         }
+
+
+class FakeLoginCodeRepository:
+    def __init__(self):
+        self.codes: dict[str, LoginCode] = {}
+
+    async def get(self, email):
+        return self.codes.get(email)
+
+    async def save(self, email, code):
+        self.codes[email] = code
+
+    async def add_wrong_guess(self, email):
+        self.codes[email].wrong_guesses += 1
+
+    async def delete(self, email):
+        self.codes.pop(email, None)
+
+    async def delete_sent_before(self, cutoff):
+        self.codes = {e: c for e, c in self.codes.items() if c.sent_at >= cutoff}
+
+
+class FakeEmailClient:
+    def __init__(self):
+        self.codes: dict[str, str] = {}
+
+    async def send_login_code(self, email, code):
+        self.codes[email] = code
 
 
 class FakeAuditRepository:

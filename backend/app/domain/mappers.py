@@ -16,7 +16,7 @@ class UserMapper:
             id=row["id"],
             email=row["email"],
             created_at=row["created_at"],
-            hashed_password=row["password_hash"],
+            name=row["name"],
         )
 
 

@@ -23,11 +23,20 @@ users = Table(
     metadata,
     Column("id", UUID(as_uuid=True), primary_key=True, server_default=FetchedValue()),
     Column("email", Text),
-    Column("password_hash", Text),
+    Column("name", Text),
     Column("auth_provider", Text),
     Column("is_active", Boolean),
     Column("last_login_at", TIMESTAMP(timezone=True)),
     Column("created_at", TIMESTAMP(timezone=True)),
+)
+
+login_codes = Table(
+    "login_codes",
+    metadata,
+    Column("email", Text, primary_key=True),
+    Column("code_hash", Text),
+    Column("sent_at", TIMESTAMP(timezone=True)),
+    Column("wrong_guesses", Integer),
 )
 
 books = Table(

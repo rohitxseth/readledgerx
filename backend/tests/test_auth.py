@@ -1,50 +1,23 @@
 """
-Tests for AuthService, BcryptPasswordHasher, and TokenService.
+Tests for AuthService and TokenService.
 
 These are all pure unit tests — no DB, no HTTP.
 """
 
+from datetime import timedelta
 
-from app.services.auth_service import AuthService
-from app.services.password_hasher import BcryptPasswordHasher, IPasswordHasher
+import pytest
+
+from app.services.auth_service import (
+    CODE_LIFETIME,
+    MAX_WRONG_GUESSES,
+    RESEND_AFTER,
+    AuthService,
+)
 from app.services.token_service import TokenService
+from tests.conftest import FakeEmailClient, FakeLoginCodeRepository
 
-# ---------------------------------------------------------------------------
-# IPasswordHasher protocol conformance
-# ---------------------------------------------------------------------------
-
-def test_bcrypt_satisfies_protocol():
-    assert isinstance(BcryptPasswordHasher(), IPasswordHasher)
-
-
-# ---------------------------------------------------------------------------
-# BcryptPasswordHasher
-# ---------------------------------------------------------------------------
-
-def test_bcrypt_hash_is_not_plaintext():
-    h = BcryptPasswordHasher()
-    hashed = h.hash("hunter2")
-    assert hashed != "hunter2"
-    assert hashed.startswith("$2b$")
-
-
-def test_bcrypt_verify_correct_password():
-    h = BcryptPasswordHasher()
-    hashed = h.hash("correct-horse-battery")
-    assert h.verify("correct-horse-battery", hashed) is True
-
-
-def test_bcrypt_verify_wrong_password():
-    h = BcryptPasswordHasher()
-    hashed = h.hash("correct-horse-battery")
-    assert h.verify("wrong-guess", hashed) is False
-
-
-def test_bcrypt_two_hashes_of_same_password_differ():
-    # bcrypt salts every hash — same plaintext produces different ciphertext
-    h = BcryptPasswordHasher()
-    assert h.hash("password") != h.hash("password")
-
+EMAIL = "reader@example.com"
 
 # ---------------------------------------------------------------------------
 # TokenService
@@ -80,46 +53,105 @@ def test_wrong_secret_returns_none():
     assert svc_b.decode_token(token) is None
 
 
+def test_a_digest_depends_on_the_value_and_the_secret():
+    svc_a = TokenService(secret_key="secret-a")
+    svc_b = TokenService(secret_key="secret-b")
+    digests = {svc_a.digest("1"), svc_a.digest("2"), svc_b.digest("1")}
+    assert len(digests) == 3
+    assert svc_a.digest("1") == svc_a.digest("1")
+
+
 # ---------------------------------------------------------------------------
-# AuthService — wires hasher + token service
+# AuthService
 # ---------------------------------------------------------------------------
 
-def test_auth_service_uses_injected_hasher():
-    """AuthService delegates hashing to whatever IPasswordHasher is injected."""
 
-    class UpperCaseHasher:
-        """Trivial fake — just uppercases the password."""
-        def hash(self, password: str) -> str:
-            return password.upper()
-        def verify(self, plain: str, hashed: str) -> bool:
-            return plain.upper() == hashed
-
-    svc = AuthService(hasher=UpperCaseHasher(), token_service=TokenService())
-    assert svc.hash_password("hello") == "HELLO"
-    assert svc.verify_password("hello", "HELLO") is True
-    assert svc.verify_password("wrong", "HELLO") is False
+@pytest.fixture
+def auth():
+    codes, inbox = FakeLoginCodeRepository(), FakeEmailClient()
+    return AuthService(codes, inbox, TokenService()), codes, inbox.codes
 
 
-def test_auth_service_create_and_decode_token():
-    token_svc = TokenService(secret_key="unit-test-key", algorithm="HS256")
-    auth = AuthService(hasher=BcryptPasswordHasher(), token_service=token_svc)
-
-    token = auth.create_access_token({"sub": "abc"})
-    payload = auth.decode_token(token)
-    assert payload["sub"] == "abc"
+def _wrong(code: str) -> str:
+    return f"{(int(code) + 1) % 10**6:06}"
 
 
-def test_auth_service_decode_token_uses_own_token_service():
-    """decode_token must use the injected token_service, not a hidden singleton."""
-    svc_a = TokenService(secret_key="key-a", algorithm="HS256")
-    svc_b = TokenService(secret_key="key-b", algorithm="HS256")
+async def test_the_emailed_code_works_and_others_do_not(auth):
+    service, _, inbox = auth
+    await service.send_code(EMAIL)
 
-    auth_a = AuthService(hasher=BcryptPasswordHasher(), token_service=svc_a)
-    auth_b = AuthService(hasher=BcryptPasswordHasher(), token_service=svc_b)
+    assert len(inbox[EMAIL]) == 6 and inbox[EMAIL].isdigit()
+    assert await service.check_code(EMAIL, _wrong(inbox[EMAIL])) is False
+    assert await service.check_code(EMAIL, inbox[EMAIL]) is True
 
-    token_from_a = auth_a.create_access_token({"sub": "user"})
 
-    # auth_b can't decode a token signed with key-a
-    assert auth_b.decode_token(token_from_a) is None
-    # but auth_a can
-    assert auth_a.decode_token(token_from_a) is not None
+async def test_a_code_only_works_for_the_email_it_was_sent_to(auth):
+    service, codes, inbox = auth
+    await service.send_code(EMAIL)
+    codes.codes["other@example.com"] = codes.codes[EMAIL]
+
+    assert await service.check_code("other@example.com", inbox[EMAIL]) is False
+    assert await service.check_code("stranger@example.com", inbox[EMAIL]) is False
+
+
+async def test_only_a_keyed_hash_of_the_code_is_stored(auth):
+    service, codes, inbox = auth
+    await service.send_code(EMAIL)
+    other_key = AuthService(codes, FakeEmailClient(), TokenService(secret_key="other"))
+
+    assert inbox[EMAIL] not in codes.codes[EMAIL].model_dump_json()
+    assert await other_key.check_code(EMAIL, inbox[EMAIL]) is False
+
+
+async def test_a_code_expires(auth):
+    service, codes, inbox = auth
+    await service.send_code(EMAIL)
+
+    codes.codes[EMAIL].sent_at -= CODE_LIFETIME - timedelta(seconds=5)
+    assert await service.check_code(EMAIL, inbox[EMAIL]) is True
+    codes.codes[EMAIL].sent_at -= timedelta(seconds=5)
+    assert await service.check_code(EMAIL, inbox[EMAIL]) is False
+
+
+async def test_the_right_code_stops_working_after_five_wrong_ones(auth):
+    service, _, inbox = auth
+    await service.send_code(EMAIL)
+
+    for _ in range(MAX_WRONG_GUESSES - 1):
+        await service.check_code(EMAIL, _wrong(inbox[EMAIL]))
+    assert await service.check_code(EMAIL, inbox[EMAIL]) is True
+    await service.check_code(EMAIL, _wrong(inbox[EMAIL]))
+    assert await service.check_code(EMAIL, inbox[EMAIL]) is False
+
+
+async def test_a_new_code_replaces_the_old_one_and_its_wrong_guesses(auth):
+    service, codes, inbox = auth
+    await service.send_code(EMAIL)
+    old = inbox[EMAIL]
+    codes.codes[EMAIL].wrong_guesses = MAX_WRONG_GUESSES
+    while inbox[EMAIL] == old:
+        await service.send_code(EMAIL)
+
+    assert await service.check_code(EMAIL, old) is False
+    assert await service.check_code(EMAIL, inbox[EMAIL]) is True
+
+
+async def test_a_code_is_fresh_for_a_minute_unless_it_is_used_up(auth):
+    service, codes, _ = auth
+    assert await service.has_fresh_code(EMAIL) is False
+    await service.send_code(EMAIL)
+    assert await service.has_fresh_code(EMAIL) is True
+
+    codes.codes[EMAIL].wrong_guesses = MAX_WRONG_GUESSES
+    assert await service.has_fresh_code(EMAIL) is False
+    codes.codes[EMAIL].wrong_guesses = 0
+    codes.codes[EMAIL].sent_at -= RESEND_AFTER
+    assert await service.has_fresh_code(EMAIL) is False
+
+
+async def test_expired_codes_are_cleared_when_the_next_one_is_sent(auth):
+    service, codes, _ = auth
+    await service.send_code("gone@example.com")
+    codes.codes["gone@example.com"].sent_at -= CODE_LIFETIME
+    await service.send_code(EMAIL)
+    assert set(codes.codes) == {EMAIL}
