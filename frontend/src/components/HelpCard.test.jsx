@@ -17,15 +17,13 @@ const helpCard = {
   ],
 };
 
-test("clicking an example sends it as a typed message, not an action", () => {
+test("clicking an example sends it as a typed message", () => {
   const onSend = vi.fn();
-  const onAction = vi.fn();
-  render(<BduiRenderer element={helpCard} onSend={onSend} onAction={onAction} />);
+  render(<BduiRenderer element={helpCard} onSend={onSend} />);
 
   fireEvent.click(screen.getByText('"Log 20 pages for Dune"'));
 
   expect(onSend).toHaveBeenCalledWith("Log 20 pages for Dune");
-  expect(onAction).not.toHaveBeenCalled();
 });
 
 test("examples inside a composite reach the same handler", () => {

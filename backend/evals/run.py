@@ -47,8 +47,7 @@ class Outcome:
 
 
 async def _record(name: str, args: dict, context: dict) -> dict:
-    given = {key: value for key, value in args.items() if key != "action_data"}
-    _calls.get().append(f"{name}{given}")
+    _calls.get().append(f"{name}{args}")
     return await _execute_tool(name, args, context)
 
 
@@ -158,7 +157,6 @@ async def _talk(outcome: Outcome, user) -> None:
         if isinstance(turn, Click):
             request = ChatRequest(
                 session_id=session_id,
-                message_type="action_click",
                 action_data={"action": turn.action, "payload": turn.payload},
             )
         else:

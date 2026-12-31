@@ -19,7 +19,9 @@ router = APIRouter(prefix="/books", tags=["books"])
 class BookReference(BaseModel):
     title: str | None = Field(None, max_length=300)
     google_volume_id: str | None = Field(
-        None, max_length=50, validation_alias=AliasChoices("google_volume_id", "google_books_id")
+        None,
+        max_length=50,
+        validation_alias=AliasChoices("google_volume_id", "google_books_id"),
     )
 
     @model_validator(mode="after")
@@ -39,7 +41,9 @@ class TrackRequest(BookReference):
     dependencies=[Depends(charge_current_user)],
 )
 async def search_books(
-    q: str = Query(..., max_length=300, description="An author, title, genre or topic."),
+    q: str = Query(
+        ..., max_length=300, description="An author, title, genre or topic."
+    ),
     search_by: str | None = Query(
         None, description="'title' or 'author' to narrow the search."
     ),

@@ -15,7 +15,7 @@ function LandingPage({ onDemo, onSendCode, onVerify }) {
     try {
       await onDemo();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Something went wrong.");
+      setError(err.message);
       setStarting(false);
     }
   }
@@ -24,7 +24,7 @@ function LandingPage({ onDemo, onSendCode, onVerify }) {
 
   return (
     <main className="landing">
-      <section className="landing-intro">
+      <section>
         <p className="landing-brand">
           ReadLedger <a href="#account">Log in</a>
         </p>

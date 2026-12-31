@@ -92,7 +92,7 @@ async def verify(
         user = await user_repo.create(request.email, name)
         await audit.record(user.id, "user_registered", {"email": user.email})
 
-    token = auth_service.create_access_token({"sub": str(user.id)})
+    token = auth_service.create_access_token(user.id)
     return AuthResponse(
         token=token, user_id=str(user.id), user_email=user.email, user_name=name
     )
@@ -106,7 +106,7 @@ async def start_demo(
     """Sign in as a new guest with sample books, without registering."""
     await charge_demo()
     user = await demo_service.create_guest()
-    token = auth_service.create_access_token({"sub": str(user.id)}, DEMO_SESSION)
+    token = auth_service.create_access_token(user.id, DEMO_SESSION)
     return AuthResponse(
         token=token, user_id=str(user.id), user_email=user.email, user_name=user.name
     )

@@ -1,19 +1,9 @@
 import logging
-import warnings
 
 from langchain_core.language_models import BaseChatModel
 from pydantic import BaseModel, Field
 
 from app.schemas.models import Book, NormalizedQuery
-
-# LangChain's structured output trips a spurious pydantic serializer warning
-# on every call.
-warnings.filterwarnings(
-    "ignore",
-    message=".*Expected `none` - serialized value may not be as expected.*",
-    category=UserWarning,
-    module="pydantic.main",
-)
 
 logger = logging.getLogger(__name__)
 

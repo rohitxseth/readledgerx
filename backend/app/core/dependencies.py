@@ -66,27 +66,17 @@ def get_reading_service(conn: AsyncConnection = db_connection) -> ReadingService
 def get_demo_service(conn: AsyncConnection = db_connection) -> DemoService:
     return DemoService(
         user_repo=UserRepository(conn),
-        book_repo=BookRepository(conn),
         reading_repo=ReadingRepository(conn),
-        search_client=GoogleBooksClient(),
+        books=get_book_service(conn),
     )
 
 
 async def authenticate(token: str, user_repo: IUserRepository) -> User:
-    payload = TokenService().decode_token(token)
-    if not payload:
+    claims = TokenService().decode_token(token)
+    if not claims:
         raise AuthenticationError("Invalid authentication credentials")
 
-    subject = payload.get("sub")
-    if not subject:
-        raise AuthenticationError("Invalid token payload")
-
-    try:
-        user_id = UUID(subject)
-    except ValueError:
-        raise AuthenticationError("Invalid user ID format") from None
-
-    user = await user_repo.get_by_id(user_id)
+    user = await user_repo.get_by_id(UUID(claims["sub"]))
     if not user:
         raise EntityNotFoundError("User not found")
     return user

@@ -121,10 +121,10 @@ async def via_rest(world: World, method: str, url: str, **kwargs) -> httpx.Respo
         app.dependency_overrides = {}
 
 
-async def via_agent(world: World, monkeypatch, tool: str, args: dict) -> dict:
+async def via_agent(world: World, monkeypatch, tool: str, args: dict, **more) -> dict:
     monkeypatch.setattr(tools, "get_book_service", lambda conn: world.books)
     monkeypatch.setattr(tools, "get_reading_service", lambda conn: world.reading)
-    context = {"conn": None, "user": USER, "session_id": "s1", "metadata": {}}
+    context = {"conn": None, "user": USER, "metadata": {}, "reading": [], **more}
     return await tools.execute_tool(tool, args, context)
 
 
@@ -197,10 +197,8 @@ async def test_track_by_volume_id(monkeypatch):
     rest_world, agent_world = World(stored=()), World(stored=())
 
     r = await via_rest(rest_world, "POST", "/books/track", json={"google_volume_id": "vol_hobbit"})
-    a = await via_agent(agent_world, monkeypatch, "start_tracking", {
-        "book_title": "The Hobbit",
-        "action_data": {"action": "start_tracking", "payload": {"google_books_id": "vol_hobbit"}},
-    })
+    payload = {"book_title": "The Hobbit", "google_books_id": "vol_hobbit"}
+    a = await via_agent(agent_world, monkeypatch, "start_tracking", payload, clicked=True)
 
     assert r.status_code == 200
     rest_resolve, agent_resolve = rest_world.books.calls[0], agent_world.books.calls[0]
@@ -378,7 +376,7 @@ async def test_unknown_book_is_a_404_and_a_not_found_reply(monkeypatch):
     assert r.status_code == 404
     assert rest_world.books.names == agent_world.books.names == ["resolve"]
     assert rest_world.reading.calls == agent_world.reading.calls == []
-    assert "couldn't find a book" in text(a).lower()
+    assert r.json()["detail"] == text(a) == "Couldn't find a book matching 'Nonexistent'."
 
 
 # ---------------------------------------------------------------------------

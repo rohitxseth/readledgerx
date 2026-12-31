@@ -24,14 +24,10 @@ class BookService:
         self.search_client = search_client
         self.intelligence = intelligence
 
-    async def search(
-        self, query: str, search_by: str | None = None, max_results: int = 10
-    ) -> list[Book]:
-        if not (query or "").strip():
+    async def search(self, query: str, search_by: str | None = None) -> list[Book]:
+        if not query.strip():
             raise BusinessLogicError("Give something to search for.")
-        return await self.search_client.search_books(
-            query.strip(), search_by=search_by, max_results=max_results
-        )
+        return await self.search_client.search_books(query.strip(), search_by=search_by)
 
     async def find(self, title: str, author: str) -> Book | None:
         results = await self.search_client.search_books(f"{title} {author}")

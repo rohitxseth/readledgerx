@@ -1,30 +1,23 @@
 import hashlib
 import hmac
 from datetime import UTC, datetime, timedelta
+from uuid import UUID
 
 from jose import JWTError, jwt
 
 from app.config.settings import settings
 
+ALGORITHM = "HS256"
+LOGIN_LIFETIME = timedelta(days=7)
+
 
 class TokenService:
-    def __init__(
-        self,
-        secret_key: str = settings.jwt_secret_key,
-        algorithm: str = settings.algorithm,
-        default_expiry_minutes: int = 60 * 24 * 7,
-    ):
+    def __init__(self, secret_key: str = settings.jwt_secret_key):
         self._secret_key = secret_key
-        self._algorithm = algorithm
-        self._default_expiry_minutes = default_expiry_minutes
 
-    def create_token(self, data: dict, expires_delta: timedelta | None = None) -> str:
-        expire = datetime.now(UTC) + (
-            expires_delta or timedelta(minutes=self._default_expiry_minutes)
-        )
-        return jwt.encode(
-            {**data, "exp": expire}, self._secret_key, algorithm=self._algorithm
-        )
+    def create_token(self, user_id: UUID, lifetime: timedelta = LOGIN_LIFETIME) -> str:
+        claims = {"sub": str(user_id), "exp": datetime.now(UTC) + lifetime}
+        return jwt.encode(claims, self._secret_key, algorithm=ALGORITHM)
 
     def digest(self, value: str) -> str:
         return hmac.new(
@@ -33,6 +26,6 @@ class TokenService:
 
     def decode_token(self, token: str) -> dict | None:
         try:
-            return jwt.decode(token, self._secret_key, algorithms=[self._algorithm])
+            return jwt.decode(token, self._secret_key, algorithms=[ALGORITHM])
         except JWTError:
             return None

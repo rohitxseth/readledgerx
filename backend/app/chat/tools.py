@@ -1,6 +1,6 @@
 import asyncio
 import logging
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import get_args
 
 from app.chat import ui
@@ -352,42 +352,16 @@ TOOL_STATUS = {
 
 LOOKUPS = {"search_books", "show_progress", "recommend_books"}
 
-_MAX_RECENT_RESULTS = 10
 _MAX_STORED_DESCRIPTION = 1000
 _MAX_RECOMMENDATIONS = 3
 
-_RANKED_HEADERS = {
-    ("pages_read", True): "Your most read book:",
-    ("pages_read", False): "Your books, most read first:",
-    ("percent_complete", True): "The book you're closest to finishing:",
-    ("percent_complete", False): "Your books, closest to finishing first:",
-    ("last_read", True): "What you read most recently:",
-    ("last_read", False): "Your books, most recently read first:",
-}
-
-_FILTER_HEADERS = {
-    "completed": "Books you've **completed**:",
-    "in_progress": "Books you're **currently reading**:",
-    "not_started": "Books you've tracked but **not started**:",
-}
-
-_FILTER_LABELS = {
-    "completed": "completed",
-    "in_progress": "currently reading",
-    "not_started": "not started",
-}
-
 
 def _reply(
-    elements: list[dict],
-    suggestions: list[str | dict],
-    metadata_updates: dict | None = None,
-    suggests: bool = False,
+    elements: list[dict], suggestions: list[str | dict], suggests: bool = False
 ) -> dict:
     return {
         "elements": elements,
         "suggestions": suggestions,
-        "metadata_updates": metadata_updates or {},
         "suggests": suggests,
         "in_words": False,
     }
@@ -395,50 +369,36 @@ def _reply(
 
 def _compact_search_results(books: list[Book]) -> list[dict]:
     compact = []
-    for book in books[:_MAX_RECENT_RESULTS]:
+    for book in books:
         data = book.model_dump(mode="json")
-        description = data.get("description")
-        if description and len(description) > _MAX_STORED_DESCRIPTION:
+        description = data["description"] or ""
+        if len(description) > _MAX_STORED_DESCRIPTION:
             data["description"] = description[:_MAX_STORED_DESCRIPTION].rstrip() + "…"
         compact.append(data)
     return compact
 
 
-def _recent_results(context: dict | None) -> list[dict]:
-    metadata = (context or {}).get("metadata") or {}
-    if not isinstance(metadata, dict):
-        return []
-    results = metadata.get("recent_search_results")
-    return results if isinstance(results, list) else []
+def _recent_results(context: dict) -> list[dict]:
+    return context["metadata"].get("recent_search_results") or []
 
 
-def _preferred_volume_id(args: dict | None) -> str | None:
-    action_data = (args or {}).get("action_data") or {}
-    payload = action_data.get("payload") or {}
-    return payload.get("google_books_id")
+def _remember_results(context: dict, books: list[Book]) -> None:
+    context["metadata"]["recent_search_results"] = _compact_search_results(books)
 
 
-def _listed_volume_id(args: dict, context: dict) -> str | None:
-    shown = {book.get("google_books_id") for book in _recent_results(context)}
+def _volume_id(args: dict, context: dict) -> str | None:
     volume_id = args.get("google_books_id")
-    return volume_id if volume_id in shown else None
+    shown = {book["google_books_id"] for book in _recent_results(context)}
+    return volume_id if context.get("clicked") or volume_id in shown else None
 
 
 def _book_ref(book: Book) -> dict:
-    ref = {"book_title": book.title}
-    if book.google_books_id:
-        ref["google_books_id"] = book.google_books_id
-    return ref
+    return {"book_title": book.title, "google_books_id": book.google_books_id}
 
 
 def _parse_date(date_str: str | None) -> datetime | None:
     if not date_str:
         return None
-    normalized = date_str.lower().strip()
-    if normalized == "today":
-        return datetime.now(UTC)
-    if normalized == "yesterday":
-        return datetime.now(UTC) - timedelta(days=1)
     try:
         return datetime.fromisoformat(date_str)
     except ValueError:
@@ -447,49 +407,12 @@ def _parse_date(date_str: str | None) -> datetime | None:
         ) from None
 
 
-async def _resolve_book(
-    title: str, context: dict, args: dict
-) -> tuple[Book | None, dict | None]:
-    volume_id = _preferred_volume_id(args) or _listed_volume_id(args, context)
-    if not title and not volume_id:
-        return None, _reply(
-            [
-                ui.text(
-                    "Which book? Try: **I read 50 pages of Harry Potter**",
-                    style="warning",
-                )
-            ],
-            ["Show my progress", "Help"],
-        )
-
-    try:
-        book = await get_book_service(context["conn"]).resolve(
-            title,
-            volume_id=volume_id,
-            recent_results=_recent_results(context),
-            reader_id=context["user"].id,
-        )
-    except ExternalServiceError as e:
-        return None, _reply(
-            [ui.text(f"Search failed: {e.message}", style="error")],
-            ["Try again", "Help"],
-        )
-    except BookResolutionError:
-        return None, _reply(
-            [
-                ui.text(
-                    f"I couldn't find a book matching **'{title}'**.", style="warning"
-                )
-            ],
-            ["Search books", "Help"],
-        )
-    return book, None
-
-
-def _refusal(args: dict) -> dict | None:
-    reason = _NOT_SAVED.get(args.get("basis"))
-    return reason and _reply(
-        [ui.text(reason, style="info")], ["Show my progress", "Help"]
+async def _resolve_book(args: dict, context: dict) -> Book:
+    return await get_book_service(context["conn"]).resolve(
+        args.get("book_title"),
+        volume_id=_volume_id(args, context),
+        recent_results=_recent_results(context),
+        reader_id=context["user"].id,
     )
 
 
@@ -503,29 +426,18 @@ def _log_action(args: dict, context: dict) -> str:
 
 
 async def execute_log_reading(args: dict, context: dict) -> dict:
-    if refusal := _refusal(args):
-        return refusal
-
-    book, error = await _resolve_book(args.get("book_title", ""), context, args)
-    if error:
-        return error
-
-    try:
-        read_on = _parse_date(args.get("date"))
-        result = await get_reading_service(context["conn"]).log_reading(
-            context["user"].id,
-            book.id,
-            action=_log_action(args, context),
-            pages=args.get("pages"),
-            percentage=args.get("percentage"),
-            pages_left=args.get("pages_left"),
-            on_page=args.get("on_page"),
-            session_date=read_on,
-        )
-    except DomainException as e:
-        return _reply(
-            [ui.text(e.message, style="warning")], ["Show my progress", "Help"]
-        )
+    book = await _resolve_book(args, context)
+    read_on = _parse_date(args.get("date"))
+    result = await get_reading_service(context["conn"]).log_reading(
+        context["user"].id,
+        book.id,
+        action=_log_action(args, context),
+        pages=args.get("pages"),
+        percentage=args.get("percentage"),
+        pages_left=args.get("pages_left"),
+        on_page=args.get("on_page"),
+        session_date=read_on,
+    )
 
     back = result.restored
     aside = f" **'{back.title}'** is back on page {back.pages_read}." if back else ""
@@ -562,20 +474,9 @@ async def execute_search_books(args: dict, context: dict) -> dict:
         raise TryAgain("There is nothing to look up. Answer from what you know.")
 
     query = args.get("query", "")
-    search_by = args.get("search_by")
-
-    try:
-        books = await get_book_service(context["conn"]).search(
-            query, search_by=search_by
-        )
-    except ExternalServiceError as e:
-        return _reply(
-            [ui.text(f"Search failed: {e.message}", style="error")],
-            ["Try again", "Help"],
-        )
-    except DomainException as e:
-        return _reply([ui.text(e.message, style="warning")], ["Help"])
-
+    books = await get_book_service(context["conn"]).search(
+        query, search_by=args.get("search_by")
+    )
     if not books:
         return _reply(
             [
@@ -587,40 +488,28 @@ async def execute_search_books(args: dict, context: dict) -> dict:
             ["Search for another book", "Help"],
         )
 
-    header = (
-        f"Books by **{query}**:"
-        if search_by == "author"
-        else f"Books matching **'{query}'**:"
-    )
+    _remember_results(context, books)
     return _reply(
         [
-            ui.text(header),
+            ui.text(f"Books matching **'{query}'**:"),
             ui.book_list([book.model_dump(mode="json") for book in books]),
         ],
         ["Track the first one", "Search for another book", "Show my progress"],
-        {"recent_search_results": _compact_search_results(books)},
     )
 
 
 async def execute_show_progress(args: dict, context: dict) -> dict:
-    book_title = args.get("book_title")
-    filter_by = args.get("filter")
-    sort_by = args.get("sort_by")
-    limit = args.get("limit")
     user = context["user"]
     reading_service = get_reading_service(context["conn"])
 
-    if book_title:
-        book, error = await _resolve_book(book_title, context, args)
-        if error:
-            return error
-
+    if args.get("book_title"):
+        book = await _resolve_book(args, context)
         progress = await reading_service.get_book_progress(user.id, book.id)
         if not progress:
             return _reply(
                 [
                     ui.text(
-                        f"You haven't started reading **'{book_title}'** yet.",
+                        f"You haven't started reading **'{book.title}'** yet.",
                         style="info",
                     )
                 ],
@@ -629,76 +518,52 @@ async def execute_show_progress(args: dict, context: dict) -> dict:
                     "Show my progress",
                 ],
             )
-
         return _reply(
-            ui.single_book_progress(
-                f"Your progress on **'{book.title}'**:",
-                progress.model_dump(mode="json"),
-            ),
+            [
+                ui.text(f"Your progress on **'{book.title}'**:"),
+                ui.book_progress_card(progress.model_dump(mode="json")),
+            ],
             ["Log pages", "Show all my books", "Search books"],
         )
 
+    filter_by, limit = args.get("filter"), args.get("limit")
     all_progress = await reading_service.get_all_progress(
-        user.id, filter_by=filter_by, sort_by=sort_by, limit=limit
+        user.id, filter_by=filter_by, sort_by=args.get("sort_by"), limit=limit
     )
-
     if not all_progress and filter_by:
         return _reply(
-            [
-                ui.text(
-                    f"No books matching filter: **{_FILTER_LABELS.get(filter_by, filter_by)}**.",
-                    style="info",
-                )
-            ],
+            [ui.text(f"No books are {filter_by.replace('_', ' ')}.", style="info")],
             ["Show all my books", "Search books"],
         )
-
     if not all_progress:
         return _reply(
             [ui.text("You haven't tracked any reading yet!", style="info")],
             ["Search books", "What should I read next?", "Help"],
         )
 
-    single = len(all_progress) == 1 and limit == 1
-    header = _RANKED_HEADERS.get((sort_by, single)) or _FILTER_HEADERS.get(
-        filter_by, "Your reading progress:"
+    books = [progress.model_dump(mode="json") for progress in all_progress]
+    return _reply(
+        [
+            ui.text("Your reading progress:"),
+            ui.book_progress_card(books[0]) if limit == 1 else ui.book_list(books),
+        ],
+        ["Log pages", "What should I read next?", "Search books"],
     )
-
-    if single:
-        elements = ui.single_book_progress(
-            header, all_progress[0].model_dump(mode="json")
-        )
-    else:
-        elements = [
-            ui.text(header),
-            ui.book_list([p.model_dump(mode="json") for p in all_progress]),
-        ]
-    return _reply(elements, ["Log pages", "What should I read next?", "Search books"])
 
 
 async def execute_start_tracking(args: dict, context: dict) -> dict:
-    if refusal := _refusal(args):
-        return refusal
-
-    book, error = await _resolve_book(args.get("book_title", ""), context, args)
-    if error:
-        return error
-
-    try:
-        result = await get_reading_service(context["conn"]).start_tracking(
-            context["user"].id, book.id, pages=args.get("pages") or 0
-        )
-    except DomainException as e:
-        return _reply(
-            [ui.text(e.message, style="warning")], ["Show my progress", "Help"]
-        )
+    book = await _resolve_book(args, context)
+    result = await get_reading_service(context["conn"]).start_tracking(
+        context["user"].id, book.id, pages=args.get("pages") or 0
+    )
 
     progress = result.progress.model_dump(mode="json")
     if not result.created and not result.pages_logged:
         return _reply(
-            ui.single_book_progress(
-                f"You're already tracking **'{book.title}'**!", progress
-            ),
+            [
+                ui.text(f"You're already tracking **'{book.title}'**!"),
+                ui.book_progress_card(progress),
+            ],
             ["Log pages", "Show all my books", "Search books"],
         )
 
@@ -722,14 +587,10 @@ async def execute_start_tracking(args: dict, context: dict) -> dict:
 
 
 async def execute_undo_last_log(args: dict, context: dict) -> dict:
-    try:
-        result = await get_reading_service(context["conn"]).undo_last_log(
-            context["user"].id
-        )
-    except DomainException as e:
-        return _reply([ui.text(e.message, style="info")], ["Show my progress", "Help"])
-
-    title = result.book.title if result.book else "that book"
+    result = await get_reading_service(context["conn"]).undo_last_log(
+        context["user"].id
+    )
+    title = result.book.title
     if result.session is None:
         message = f"Undone: **'{title}'** is back to where it was."
     elif pages := result.session.pages_read:
@@ -786,26 +647,15 @@ def _describe_stats(stats: ReadingStats, args: dict) -> str:
 
 
 async def execute_reading_stats(args: dict, context: dict) -> dict:
-    book = None
-    if args.get("book_title"):
-        book, error = await _resolve_book(args["book_title"], context, args)
-        if error:
-            return error
-
-    try:
-        finish_by = _parse_date(args.get("finish_by"))
-        stats = await get_reading_service(context["conn"]).get_stats(
-            context["user"].id,
-            period=args.get("period") or "this_week",
-            book_id=book.id if book else None,
-            pages_per_day=args.get("pages_per_day"),
-            finish_by=finish_by.date() if finish_by else None,
-        )
-    except DomainException as e:
-        return _reply(
-            [ui.text(e.message, style="warning")], ["Show my progress", "Help"]
-        )
-
+    book = await _resolve_book(args, context) if args.get("book_title") else None
+    finish_by = _parse_date(args.get("finish_by"))
+    stats = await get_reading_service(context["conn"]).get_stats(
+        context["user"].id,
+        period=args.get("period") or "this_week",
+        book_id=book.id if book else None,
+        pages_per_day=args.get("pages_per_day"),
+        finish_by=finish_by.date() if finish_by else None,
+    )
     return _reply(
         [ui.text(_describe_stats(stats, args))],
         ["How about last week?", "Show my progress", "What should I read next?"],
@@ -826,7 +676,7 @@ async def execute_recommend_books(args: dict, context: dict) -> dict:
     service = get_book_service(context["conn"])
     found = await asyncio.gather(*(_look_up(service, pick) for pick in picks))
 
-    tracked = {book.title.casefold() for book in context.get("reading") or []}
+    tracked = {book.title.casefold() for book in context["reading"]}
     matches = [
         (book, (pick.get("pitch") or "").strip() or f"How about *{book.title}*?")
         for book, pick in zip(found, picks, strict=True)
@@ -836,8 +686,7 @@ async def execute_recommend_books(args: dict, context: dict) -> dict:
         reason = "They already track that." if any(found) else "That wasn't found."
         raise TryAgain(f"{reason} Suggest a different book.")
 
-    books = [book for book, _ in matches]
-    remembered = {"recent_search_results": _compact_search_results(books)}
+    _remember_results(context, [book for book, _ in matches])
     if how_many == 1:
         [(book, pitch)] = matches
         card = {**book.model_dump(mode="json"), "description": None}
@@ -848,7 +697,6 @@ async def execute_recommend_books(args: dict, context: dict) -> dict:
                 "Something shorter",
                 "Something different",
             ],
-            remembered,
             suggests=True,
         )
 
@@ -859,7 +707,6 @@ async def execute_recommend_books(args: dict, context: dict) -> dict:
     return _reply(
         [ui.text("Here's what I'd read next:"), ui.book_list(cards)],
         ["Track the first one", "Something shorter", "Something different"],
-        remembered,
     )
 
 
@@ -875,10 +722,24 @@ _TOOL_DISPATCH = {
 
 
 async def execute_tool(tool_name: str, args: dict, context: dict) -> dict:
-    handler = _TOOL_DISPATCH.get(tool_name)
-    if not handler:
+    basis = args.get("basis")
+    if basis in _NOT_SAVED:
+        return _problem(_NOT_SAVED[basis], "info")
+    if tool_name not in _TOOL_DISPATCH:
         logger.warning("Unknown tool requested: %s", tool_name)
-        return _reply([ui.text(f"Unknown tool: {tool_name}", style="error")], ["Help"])
-    result = await handler(args, context)
-    result["in_words"] = args.get("basis") == "asked_a_question"
+        return _problem(f"Unknown tool: {tool_name}", "error")
+
+    try:
+        result = await _TOOL_DISPATCH[tool_name](args, context)
+    except ExternalServiceError as e:
+        return _problem(f"Search failed: {e.message}", "error", "Try again")
+    except BookResolutionError as e:
+        return _problem(e.message, "warning", "Search books")
+    except DomainException as e:
+        return _problem(e.message, "warning")
+    result["in_words"] = basis == "asked_a_question"
     return result
+
+
+def _problem(message: str, style: str, suggestion: str = "Show my progress") -> dict:
+    return _reply([ui.text(message, style=style)], [suggestion, "Help"])

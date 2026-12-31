@@ -39,6 +39,13 @@ const BOOK = {
 
 const text = (content) => ({ type: "text", content, style: "default" });
 
+const done = (elements, suggestions = []) => ({
+  type: "done",
+  session_id: "s1",
+  response: { elements },
+  suggestions,
+});
+
 function receive(...frames) {
   act(() => {
     frames.forEach((frame) => socket.onmessage({ data: JSON.stringify(frame) }));
@@ -69,7 +76,7 @@ test("a reply is typed as it arrives", () => {
 
   receive(
     { type: "text_chunk", content: " page 62." },
-    { type: "done", response: { elements: [text("You're on page 62.")] }, suggestions: [] },
+    done([text("You're on page 62.")]),
   );
   expect(reply()).toEqual(["You're on page 62."]);
   expect(typing()).toBeNull();
@@ -88,7 +95,7 @@ test("text and cards keep the order they arrive in", () => {
   expect(before[0]).toBe("Try Hyperion.");
   expect(before[1]).toContain("482 pages");
 
-  receive({ type: "done", response: { elements: [text("Try *Hyperion*."), BOOK] } });
+  receive(done([text("Try *Hyperion*."), BOOK]));
   expect(reply()).toEqual(before);
 });
 
@@ -109,22 +116,20 @@ test("a reply that starts over keeps its cards and drops its text", () => {
 test("a suggestion chip can add the book itself", () => {
   const payload = { book_title: "Hyperion", google_books_id: "v1" };
   say("what should I read next?");
-  receive({
-    type: "done",
-    response: { elements: [text("Try *Hyperion*.")] },
-    suggestions: [{ label: "Add to my books", action: "start_tracking", payload }, "Something shorter"],
-  });
+  receive(
+    done(
+      [text("Try *Hyperion*.")],
+      [{ label: "Add to my books", action: "start_tracking", payload }, "Something shorter"],
+    ),
+  );
 
   fireEvent.click(screen.getByText("Add to my books"));
-  expect(socket.sent.at(-1)).toMatchObject({
-    message_type: "action_click",
-    action_data: { action: "start_tracking", payload },
-  });
+  expect(socket.sent.at(-1).action_data).toEqual({ action: "start_tracking", payload });
   expect(document.querySelectorAll(".message.user")[1].textContent).toBe("Add to my books");
 
-  receive({ type: "done", response: { elements: [text("Added.")] }, suggestions: ["Something shorter"] });
+  receive(done([text("Added.")], ["Something shorter"]));
   fireEvent.click(screen.getByText("Something shorter"));
-  expect(socket.sent.at(-1)).toMatchObject({ message: "Something shorter", message_type: "text" });
+  expect(socket.sent.at(-1)).toEqual({ type: "message", session_id: "s1", message: "Something shorter" });
 });
 
 test("a connection lost halfway ends the reply and frees the message box", () => {

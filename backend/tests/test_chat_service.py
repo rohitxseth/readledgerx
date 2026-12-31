@@ -16,8 +16,6 @@ from sqlalchemy.dialects import postgresql
 from starlette.testclient import TestClient
 
 from app.chat import chat_service, session_manager, ui
-from app.core.dependencies import get_current_user
-from app.database import get_db
 from app.main import app
 from app.routers import chat as chat_router
 from app.schemas.chat import ChatRequest
@@ -25,6 +23,14 @@ from app.services.reading_service import ReadingService
 from tests.conftest import FakeBookRepository, FakeReadingRepository, make_user
 
 USER = make_user()
+
+
+async def _ignore(frame):
+    pass
+
+
+async def _say(message: str, send=_ignore) -> dict:
+    return await chat_service.process_message(ChatRequest(message=message), USER, None, send)
 
 
 class _Result:
@@ -114,18 +120,13 @@ def stored_turn(monkeypatch):
     session = {"id": uuid.uuid4(), "user_id": USER.id, "metadata": {}}
     saved: list[dict] = []
 
-    async def create_session(conn, user_id, name=None):
+    async def create_session(conn, user_id):
         return session
 
-    async def add_message(
-        conn,
-        session_id,
-        role,
-        content=None,
-        message_type="text",
-        ui_payload=None,
-        tool_calls=None,
-    ):
+    async def save_metadata(conn, session_id, metadata):
+        session["metadata"] = metadata
+
+    async def add_message(conn, session_id, role, content, ui_payload=None, tool_calls=None):
         saved.append(
             {
                 "role": role,
@@ -136,10 +137,11 @@ def stored_turn(monkeypatch):
         )
         return f"msg-{len(saved)}"
 
-    async def get_conversation_history(conn, session_id, limit=50):
-        return [dict(m) for m in saved[-limit:]]
+    async def get_conversation_history(conn, session_id):
+        return [dict(m) for m in saved]
 
     monkeypatch.setattr(chat_service, "create_session", create_session)
+    monkeypatch.setattr(chat_service, "save_metadata", save_metadata)
     monkeypatch.setattr(chat_service, "add_message", add_message)
     monkeypatch.setattr(
         chat_service, "get_conversation_history", get_conversation_history
@@ -153,9 +155,7 @@ def stored_turn(monkeypatch):
 
 
 async def test_the_reply_carries_the_real_message_id(stored_turn):
-    reply = await chat_service.process_message(
-        ChatRequest(message="help"), USER, conn=None
-    )
+    reply = await _say("help")
 
     assert reply["message_id"] == "msg-2"  # the assistant row, not a generated uuid
     assert [m["role"] for m in stored_turn] == ["user", "assistant"]
@@ -163,7 +163,7 @@ async def test_the_reply_carries_the_real_message_id(stored_turn):
 
 async def test_the_stored_reply_is_what_was_said(stored_turn, monkeypatch):
     monkeypatch.setattr(chat_service, "get_llm", lambda: _RecordingLLM())
-    await chat_service.process_message(ChatRequest(message="hi"), USER, conn=None)
+    await _say("hi")
 
     assert stored_turn[1]["content"] == "Sure."
     assert stored_turn[1]["ui_payload"]["elements"][0]["content"] == "Sure."
@@ -172,16 +172,15 @@ async def test_the_stored_reply_is_what_was_said(stored_turn, monkeypatch):
 async def test_what_a_reply_did_is_stored_with_it(stored_turn, monkeypatch):
     calls = [{"name": "undo_last_log", "args": {}, "outcome": "Undone."}]
 
-    async def run(self, user_input, history):
+    async def run(self, request, history):
         self.calls += calls
         return {
             "response": ui.composite([ui.text("Undone.")]),
-            "session_updates": {},
             "suggestions": [],
         }
 
     monkeypatch.setattr(chat_service.RouterAgent, "run", run)
-    await chat_service.process_message(ChatRequest(message="undo"), USER, None)
+    await _say("undo")
 
     assert [m["tool_calls"] for m in stored_turn] == [None, calls]
 
@@ -189,36 +188,50 @@ async def test_what_a_reply_did_is_stored_with_it(stored_turn, monkeypatch):
 async def test_a_turn_knows_what_was_logged_last(stored_turn, monkeypatch):
     seen = []
 
-    async def run(self, user_input, history):
+    async def run(self, request, history):
         seen.append(self.context["last_log"])
         for name, args in [("log_reading", {"pages": 20}), ("show_progress", {})]:
             self.calls.append({"name": name, "args": args, "outcome": "Done."})
         return {
             "response": ui.composite([]),
-            "session_updates": {},
             "suggestions": [],
         }
 
     monkeypatch.setattr(chat_service.RouterAgent, "run", run)
     for _ in range(2):
-        await chat_service.process_message(ChatRequest(message="20 pages"), USER, None)
+        await _say("20 pages")
 
     assert seen == [{}, {"pages": 20}]
+
+
+async def test_what_a_tool_remembers_reaches_the_next_turn(stored_turn, monkeypatch):
+    seen = []
+
+    async def run(self, request, history):
+        seen.append(dict(self.context["metadata"]))
+        self.context["metadata"]["recent_search_results"] = [1]
+        return {"response": ui.composite([]), "suggestions": []}
+
+    monkeypatch.setattr(chat_service.RouterAgent, "run", run)
+    for _ in range(2):
+        await _say("books about sand")
+
+    assert seen == [{}, {"recent_search_results": [1]}]
 
 
 async def test_text_and_cards_stream_as_different_frames(stored_turn, monkeypatch):
     sent = []
 
-    async def run(self, user_input, history):
+    async def run(self, request, history):
         for element in [{"type": "text_chunk", "content": "Hm"}, {"type": "text_restart"}, ui.book_list([])]:
-            await self.stream_callback(element)
-        return {"response": ui.composite([]), "session_updates": {}, "suggestions": []}
+            await self._stream(element)
+        return {"response": ui.composite([]), "suggestions": []}
 
     async def send(frame):
         sent.append({key: value for key, value in frame.items() if key != "session_id"})
 
     monkeypatch.setattr(chat_service.RouterAgent, "run", run)
-    await chat_service.process_message(ChatRequest(message="hi"), USER, None, send)
+    await _say("hi", send)
 
     assert sent[:3] == [
         {"type": "text_chunk", "content": "Hm"},
@@ -233,7 +246,7 @@ async def test_a_storage_failure_fails_the_turn(stored_turn, monkeypatch):
 
     monkeypatch.setattr(chat_service, "add_message", add_message)
     with pytest.raises(RuntimeError, match="database unavailable"):
-        await chat_service.process_message(ChatRequest(message="help"), USER, conn=None)
+        await _say("help")
 
 
 # ---------------------------------------------------------------------------
@@ -267,27 +280,6 @@ async def test_history_is_the_newest_messages_oldest_first():
     assert [m["content"] for m in history] == ["m3", "m4", "m5"]
 
 
-def test_the_history_route_returns_the_newest_messages_oldest_first(monkeypatch):
-    session_id = uuid.uuid4()
-    conn = _QueryConn([{"content": f"m{i}"} for i in (5, 4)])
-
-    async def load_session(conn, session_id):
-        return {"id": session_id, "user_id": USER.id}
-
-    async def db():
-        yield conn
-
-    monkeypatch.setattr(chat_router, "load_session", load_session)
-    app.dependency_overrides = {get_current_user: lambda: USER, get_db: db}
-    try:
-        r = TestClient(app).get(f"/chat/history?session_id={session_id}&limit=2")
-    finally:
-        app.dependency_overrides = {}
-
-    assert r.status_code == 200
-    assert [m["content"] for m in r.json()["messages"]] == ["m4", "m5"]
-
-
 class _RecordingLLM:
     """Answers every call with plain text and keeps the messages it was sent."""
 
@@ -314,9 +306,7 @@ async def test_the_current_message_reaches_the_llm_once(stored_turn, monkeypatch
     llm = _RecordingLLM()
     monkeypatch.setattr(chat_service, "get_llm", lambda: llm)
 
-    await chat_service.process_message(
-        ChatRequest(message="log 20 pages of Dune"), USER, conn=None
-    )
+    await _say("log 20 pages of Dune")
 
     assert _transcript(llm.calls[0]) == [("HumanMessage", "log 20 pages of Dune")]
 
@@ -325,10 +315,8 @@ async def test_earlier_turns_come_before_the_current_message(stored_turn, monkey
     llm = _RecordingLLM()
     monkeypatch.setattr(chat_service, "get_llm", lambda: llm)
 
-    await chat_service.process_message(
-        ChatRequest(message="log 20 pages of Dune"), USER, conn=None
-    )
-    await chat_service.process_message(ChatRequest(message="undo that"), USER, conn=None)
+    await _say("log 20 pages of Dune")
+    await _say("undo that")
 
     assert _transcript(llm.calls[1]) == [
         ("HumanMessage", "log 20 pages of Dune"),

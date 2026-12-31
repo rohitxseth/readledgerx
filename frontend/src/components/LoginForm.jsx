@@ -30,7 +30,7 @@ function LoginForm({ onSendCode, onVerify }) {
     try {
       await action();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Something went wrong.");
+      setError(err.message);
       setCode("");
       if (step === "name") setStep("code");
     }
