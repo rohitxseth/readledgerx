@@ -247,7 +247,7 @@ WebSocket frames for one turn:
 
 - **Services depend only on Protocols, and one composition root builds everything.** `BookService` and `ReadingService` are constructed from Protocol-typed dependencies and never name a concrete class. `tests/test_architecture.py` enforces both halves. It fails if a module in `services/` imports from `repositories/`, `integrations/` or the LLM-backed `BookIntelligenceService`, and it fails if any module other than `app/core/dependencies.py` constructs one of those implementations. ([DESIGN.md §1](./DESIGN.md#1-protocol-based-dependency-injection), [Composition root](./DESIGN.md#composition-root))
 - **Progress is derived from session rows and never stored.** `reading_sessions` has one row per logged entry. Pages read is a `SUM` at query time, and the percentage is computed from that and the book's page count. With no progress column, there is nothing to drift. Undo deletes the newest row, and lowering progress trims or deletes the newest rows. ([§6](./DESIGN.md#6-derived-reading-progress))
-- **The audit write shares the registration's transaction.** `/auth/register` writes the user and its `audit_log` row through two repositories on the same request-scoped connection, opened with `engine.begin()`, so both commit or neither does. Login writes `last_login_at` and its audit row the same way. ([Other decisions](./DESIGN.md#other-decisions-worth-naming))
+- **The audit write shares the registration's transaction.** `/auth/register` writes the user and its `audit_log` row through two repositories on the same request-scoped connection, opened with `engine.begin()`, so both commit or neither does, and the response waits for that commit. Login writes `last_login_at` and its audit row the same way. ([Other decisions](./DESIGN.md#other-decisions-worth-naming))
 - **One error boundary per chat turn.** `ws_chat` runs each turn in one transaction. Tools turn expected domain errors, such as an unknown book or too many pages, into ordinary replies. Anything unexpected propagates to one `try/except` in `ws_chat`, which rolls back the whole turn (user message, tool writes, assistant reply) and sends an error frame. LLM calls are the exception: the agent retries once if nothing has streamed yet, and the resolution pipeline falls back as described above. Over REST, `main.py` maps the same domain exceptions to 400, 401, 404 and 502. ([Other decisions](./DESIGN.md#other-decisions-worth-naming))
 - **A bounded agent loop that Python checks.** The model may use tools twice before it has to reply. Cards are built from service results and never pass through the model. What the model does write is checked before it is saved or shown. ([§4](./DESIGN.md#4-langchain-router-agent))
 
@@ -276,7 +276,7 @@ The root `Dockerfile` builds one image that serves the API, the WebSocket and th
 
 ```bash
 cd backend
-uv run pytest        # 307 tests, about 5 s
+uv run pytest        # 308 tests, about 5 s
 
 cd ../frontend
 npm install
@@ -295,7 +295,7 @@ The backend suite needs no database, network, LLM or `.env`. Repositories, the G
 | Mappers | 9 |
 | Public deployment (caps, input sizes, config) | 9 |
 | Demo guests and the Google Books key | 7 |
-| Architecture (import and construction rules) | 3 |
+| Architecture (import, construction and transaction rules) | 4 |
 
 ### Evals
 

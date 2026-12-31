@@ -649,6 +649,9 @@ event to an in-process bus whose handler opened its own connection. It ran befor
 registration committed, hit the foreign key to a user that wasn't visible yet, and the
 bus swallowed the error, so no registration was ever audited. A queue earns its place
 when a side effect has to survive the request failing; an audit row is the opposite case.
+The response also waits for the commit (`scope="function"` in `core/dependencies.py`).
+FastAPI's default is to respond first, which let a fast client present its new token
+before the user it names existed.
 
 **A chat turn is one transaction with one failure boundary.** The user message, any tool
 writes, the session metadata and the assistant reply share one connection. Apart from

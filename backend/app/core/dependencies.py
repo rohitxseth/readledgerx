@@ -24,6 +24,7 @@ from app.services.reading_service import ReadingService
 from app.services.token_service import TokenService
 
 security = HTTPBearer()
+db_connection = Depends(get_db, scope="function")
 
 
 def get_llm() -> BaseChatModel | None:
@@ -34,15 +35,15 @@ def get_auth_service() -> AuthService:
     return AuthService(hasher=BcryptPasswordHasher(), token_service=TokenService())
 
 
-def get_user_repository(conn: AsyncConnection = Depends(get_db)) -> UserRepository:
+def get_user_repository(conn: AsyncConnection = db_connection) -> UserRepository:
     return UserRepository(conn)
 
 
-def get_audit_repository(conn: AsyncConnection = Depends(get_db)) -> AuditRepository:
+def get_audit_repository(conn: AsyncConnection = db_connection) -> AuditRepository:
     return AuditRepository(conn)
 
 
-def get_book_service(conn: AsyncConnection = Depends(get_db)) -> BookService:
+def get_book_service(conn: AsyncConnection = db_connection) -> BookService:
     return BookService(
         repo=BookRepository(conn),
         search_client=GoogleBooksClient(),
@@ -50,14 +51,14 @@ def get_book_service(conn: AsyncConnection = Depends(get_db)) -> BookService:
     )
 
 
-def get_reading_service(conn: AsyncConnection = Depends(get_db)) -> ReadingService:
+def get_reading_service(conn: AsyncConnection = db_connection) -> ReadingService:
     return ReadingService(
         reading_repo=ReadingRepository(conn),
         book_repo=BookRepository(conn),
     )
 
 
-def get_demo_service(conn: AsyncConnection = Depends(get_db)) -> DemoService:
+def get_demo_service(conn: AsyncConnection = db_connection) -> DemoService:
     return DemoService(
         user_repo=UserRepository(conn),
         book_repo=BookRepository(conn),

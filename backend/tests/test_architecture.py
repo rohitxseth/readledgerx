@@ -5,9 +5,15 @@ in the README stay true.
 """
 
 import ast
+from collections.abc import Iterator
 from pathlib import Path
 
+from fastapi.dependencies.models import Dependant
+from fastapi.routing import APIRoute
+
+from app.database import get_db
 from app.interfaces.client_interfaces import IBookIntelligence
+from app.main import app
 from app.services.book_intelligence import BookIntelligenceService
 
 APP = Path(__file__).resolve().parents[1] / "app"
@@ -82,6 +88,23 @@ def test_only_the_composition_root_constructs_implementations():
         for name in _calls(path) & implementations
     }
     assert offenders == set()
+
+
+def _connections(dependant: Dependant) -> Iterator[Dependant]:
+    for dependency in dependant.dependencies:
+        if dependency.call is get_db:
+            yield dependency
+        yield from _connections(dependency)
+
+
+def test_every_route_commits_before_it_responds():
+    scopes = {
+        connection.scope
+        for route in app.routes
+        if isinstance(route, APIRoute)
+        for connection in _connections(route.dependant)
+    }
+    assert scopes == {"function"}
 
 
 def test_book_intelligence_satisfies_its_protocol():
