@@ -9,6 +9,9 @@ import { useChatWebSocket } from "../hooks/useChatWebSocket";
 import BduiRenderer from "./BduiRenderer";
 import Icon from "./Icon";
 
+const touchScreen = () =>
+  window.matchMedia?.("(pointer: coarse)").matches ?? false;
+
 function ChatPage({ onLogout }) {
   const token = getToken();
   const demo = isDemo();
@@ -37,7 +40,7 @@ function ChatPage({ onLogout }) {
   }, [messages]);
 
   useEffect(() => {
-    if (!isLoading) inputRef.current?.focus();
+    if (!isLoading && !touchScreen()) inputRef.current?.focus();
   }, [messages, isLoading]);
 
   function handleSend(text) {

@@ -143,3 +143,19 @@ test("a connection lost halfway ends the reply and frees the message box", () =>
   receive({ type: "auth_ok" });
   expect(screen.getByRole("textbox").disabled).toBe(false);
 });
+
+test("the message box takes the cursor back after a reply, except on a touch screen", () => {
+  const box = screen.getByRole("textbox");
+  const chat = () => {
+    box.blur();
+    say("hi");
+    receive(done([text("Hello.")]));
+  };
+
+  chat();
+  expect(document.activeElement).toBe(box);
+
+  vi.stubGlobal("matchMedia", () => ({ matches: true }));
+  chat();
+  expect(document.activeElement).not.toBe(box);
+});
