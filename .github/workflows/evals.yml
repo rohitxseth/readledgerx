@@ -13,27 +13,13 @@ jobs:
     defaults:
       run:
         working-directory: backend
-    services:
-      postgres:
-        image: postgres:15-alpine
-        env:
-          POSTGRES_USER: user
-          POSTGRES_PASSWORD: password
-          POSTGRES_DB: readledger
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U user -d readledger"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
     env:
-      DATABASE_URL: postgresql://user:password@localhost:5432/readledger
       JWT_SECRET_KEY: ci-only-secret-not-used-anywhere-else-0123456789
       OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: astral-sh/setup-uv@v10.4.2
       - run: uv sync --frozen
+      - run: touch .env && docker compose up --detach --wait postgres-db
       - run: uv run --frozen python -m app.init_db
       - run: uv run --frozen python -m evals.run
