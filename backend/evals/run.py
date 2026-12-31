@@ -15,7 +15,7 @@ from uuid import uuid4
 from langchain_core.callbacks import get_usage_metadata_callback
 from sqlalchemy import delete, select
 
-from app.chat import router_agent
+from app.chat import router_agent, ui
 from app.chat.chat_service import process_message
 from app.core import dependencies
 from app.database import async_engine
@@ -39,6 +39,10 @@ class Outcome:
     transcript: list[str] = field(default_factory=list)
     problems: list[str] = field(default_factory=list)
     seconds: list[float] = field(default_factory=list)
+    first_seen: list[float] = field(default_factory=list)
+    typed: list[bool] = field(default_factory=list)
+    showed_cards: list[bool] = field(default_factory=list)
+    rewritten: int = 0
     tokens: Counter = field(default_factory=Counter)
 
 
@@ -140,8 +144,10 @@ def _problems(outcome: Outcome, pages: dict, sessions: list) -> list[str]:
     problems += [f"says {p}" for p in case.never_says if re.search(p, visible)]
 
     suggested = [title for title in _new_titles(reply) if title not in start]
-    if len(suggested) < case.suggests:
+    if case.suggests and len(suggested) != case.suggests:
         problems.append(f"suggested {suggested}")
+    if case.cards is not None and outcome.showed_cards[-1] != case.cards:
+        problems.append("shows no cards" if case.cards else "shows cards")
     return problems
 
 
@@ -158,10 +164,23 @@ async def _talk(outcome: Outcome, user) -> None:
         else:
             request = ChatRequest(session_id=session_id, message=turn)
 
+        seen, typed = [], []
+
+        async def receive(frame, seen=seen, typed=typed):
+            if frame["type"] == "text_chunk":
+                typed.append(frame["content"])
+            if frame.get("element", {}).get("type") != "progress":
+                seen.append(perf_counter())
+
         started = perf_counter()
         async with async_engine.begin() as conn:
-            reply = await process_message(request, user, conn)
+            reply = await process_message(request, user, conn, receive)
         outcome.seconds.append(perf_counter() - started)
+        outcome.first_seen.append(seen[0] - started)
+        said = ui.spoken(reply["response"]["elements"])
+        outcome.typed.append("".join(typed) == said)
+        outcome.rewritten += bool(typed) and "".join(typed) != said
+        outcome.showed_cards.append(bool(ui.on_screen(reply["response"]["elements"])))
 
         session_id = reply["session_id"]
         outcome.replies.append(reply)
@@ -191,23 +210,40 @@ async def _run(case: Case, turnstile: asyncio.Semaphore) -> Outcome:
 
 
 def _report(outcomes: list[Outcome]) -> str:
-    passed, total, tokens, seconds = Counter(), Counter(), Counter(), []
+    passed, total, tokens = Counter(), Counter(), Counter()
     for outcome in outcomes:
         total[outcome.case.group] += 1
         passed[outcome.case.group] += not outcome.problems
         tokens += outcome.tokens
-        seconds += outcome.seconds
 
+    def every(name: str, group: str | None = None) -> list:
+        return [
+            value
+            for outcome in outcomes
+            if group in (None, outcome.case.group)
+            for value in getattr(outcome, name)
+        ]
+
+    seconds = every("seconds")
     each = {name: round(tokens[name] / len(seconds)) for name in tokens}
     return "\n".join(
         [
-            "| Conversations | Passed |",
-            "|---|---|",
-            *(f"| {group} | {passed[group]}/{total[group]} |" for group in total),
-            f"| **All** | **{passed.total()}/{total.total()}** |",
+            "| Conversations | Passed | First seen | Complete |",
+            "|---|---|---|---|",
+            *(
+                f"| {group} | {passed[group]}/{total[group]} "
+                f"| {median(every('first_seen', group)):.1f} s "
+                f"| {median(every('seconds', group)):.1f} s |"
+                for group in total
+            ),
+            f"| **All** | **{passed.total()}/{total.total()}** "
+            f"| **{median(every('first_seen')):.1f} s** | **{median(seconds):.1f} s** |",
             "",
-            f"Per message: {median(seconds):.1f} s, {each.get('read', 0)} tokens read "
+            f"Per message: {each.get('read', 0)} tokens read "
             f"({each.get('cached', 0)} cached), {each.get('written', 0)} written.",
+            f"Replies typed live: {sum(every('typed')) / len(seconds):.0%}. "
+            f"With cards: {sum(every('showed_cards')) / len(seconds):.0%}. "
+            f"Rewritten after typing: {sum(o.rewritten for o in outcomes)}.",
         ]
     )
 
