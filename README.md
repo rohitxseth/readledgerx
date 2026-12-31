@@ -121,7 +121,7 @@ The two adapters map onto the same service calls:
 
 A rule violation reads the same through both. Logging 500 pages of a 412-page book returns `400` with *"'Dune' only has 412 pages left (0/412 read). Try logging 412 pages instead."* over REST, and that sentence as the chat reply. `tests/test_adapter_equivalence.py` runs every shared operation through both adapters against identical fakes and asserts the same service calls, the same resulting state and the same result or error message.
 
-The API also has `/auth/register`, `/auth/login`, `/auth/demo` (a guest account with sample books, deleted after 8 days), `/chat/sessions`, `/chat/history`, and `POST /chat/message`, which runs one chat turn without streaming. Every API route except `/auth/*` and `/health` requires `Authorization: Bearer <JWT>`; the WebSocket takes the token in its first frame.
+The API also has `/auth/register`, `/auth/login`, `/auth/demo` (a guest account with sample books, signed in for 15 minutes), `/chat/sessions`, `/chat/history`, and `POST /chat/message`, which runs one chat turn without streaming. Every API route except `/auth/*` and `/health` requires `Authorization: Bearer <JWT>`; the WebSocket takes the token in its first frame.
 
 ### One chat turn
 
@@ -247,7 +247,7 @@ WebSocket frames for one turn:
 
 - **Services depend only on Protocols, and one composition root builds everything.** `BookService` and `ReadingService` are constructed from Protocol-typed dependencies and never name a concrete class. `tests/test_architecture.py` enforces both halves. It fails if a module in `services/` imports from `repositories/`, `integrations/` or the LLM-backed `BookIntelligenceService`, and it fails if any module other than `app/core/dependencies.py` constructs one of those implementations. ([DESIGN.md §1](./DESIGN.md#1-protocol-based-dependency-injection), [Composition root](./DESIGN.md#composition-root))
 - **Progress is derived from session rows and never stored.** `reading_sessions` has one row per logged entry. Pages read is a `SUM` at query time, and the percentage is computed from that and the book's page count. With no progress column, there is nothing to drift. Undo deletes the newest row, and lowering progress trims or deletes the newest rows. ([§6](./DESIGN.md#6-derived-reading-progress))
-- **The audit write shares the registration's transaction.** `/auth/register` writes the user and its `audit_log` row through two repositories on the same request-scoped connection, opened with `engine.begin()`, so both commit or neither does. Login writes `last_login_at` and its audit row the same way. ([Other decisions](./DESIGN.md#other-decisions-worth-naming))
+- **The audit write shares the registration's transaction.** `/auth/register` writes the user and its `audit_log` row through two repositories on the same request-scoped connection, opened with `engine.begin()`, so both commit or neither does, and the response waits for that commit. Login writes `last_login_at` and its audit row the same way. ([Other decisions](./DESIGN.md#other-decisions-worth-naming))
 - **One error boundary per chat turn.** `ws_chat` runs each turn in one transaction. Tools turn expected domain errors, such as an unknown book or too many pages, into ordinary replies. Anything unexpected propagates to one `try/except` in `ws_chat`, which rolls back the whole turn (user message, tool writes, assistant reply) and sends an error frame. LLM calls are the exception: the agent retries once if nothing has streamed yet, and the resolution pipeline falls back as described above. Over REST, `main.py` maps the same domain exceptions to 400, 401, 404 and 502. ([Other decisions](./DESIGN.md#other-decisions-worth-naming))
 - **A bounded agent loop that Python checks.** The model may use tools twice before it has to reply. Cards are built from service results and never pass through the model. What the model does write is checked before it is saved or shown. ([§4](./DESIGN.md#4-langchain-router-agent))
 
@@ -257,7 +257,7 @@ The root `Dockerfile` builds one image that serves the API, the WebSocket and th
 
 - **Secrets to set:** `DATABASE_URL` (a plain `postgresql://` URL works; use the direct connection, not the pooled one), `OPENAI_API_KEY` and `GOOGLE_BOOKS_API_KEY`. Render generates `JWT_SECRET_KEY`.
 - **Daily caps:** `DAILY_REQUESTS_PER_USER`, `DAILY_REQUESTS_TOTAL`, `DAILY_SIGNUPS_TOTAL` and `DAILY_DEMOS_TOTAL` bound what a public instance can spend. They reset at midnight UTC and default to 0 (unlimited). Over the limit, REST returns `429` and the chat replies with the reason.
-- **Demo guests:** each visitor gets their own account, so nobody sees anyone else's changes. Expired guests are deleted when the next one starts.
+- **Demo guests:** each visitor gets their own account, so nobody sees anyone else's changes. The login lasts 15 minutes, and guests older than a day are deleted when the next one starts.
 - **Releases:** pushing to `deploy-production` deploys once GitHub Actions passes. It runs both test suites, then builds the image and starts it against an empty PostgreSQL.
 - **Health checks:** point the host at `/livez`, which leaves the database idle. `/health` also checks the database.
 
@@ -269,18 +269,18 @@ The root `Dockerfile` builds one image that serves the API, the WebSocket and th
 - **Dates are in UTC.** "Today" can be a day behind or ahead of the reader's own.
 - **Book data follows Google Books.** Search keeps English-language results only, and a volume with no page count is stored as 500 pages, so progress on it is approximate.
 - **Past conversations aren't shown in the UI.** A page reload starts a new chat session. `/chat/sessions` and `/chat/history` exist, but the frontend doesn't call them.
-- **No token revocation.** JWTs expire after 7 days; logout only removes the token from the browser.
+- **No token revocation.** JWTs expire after 7 days, or 15 minutes in the demo; logout only removes the token from the browser.
 - **No migrations.** `init_db.sql` only creates what is missing, so changing an existing table needs a manual step.
 
 ## Tests
 
 ```bash
 cd backend
-uv run pytest        # 306 tests, about 5 s
+uv run pytest        # 308 tests, about 5 s
 
 cd ../frontend
 npm install
-npm test             # 15 tests (Vitest + Testing Library)
+npm test             # 20 tests (Vitest + Testing Library)
 ```
 
 The backend suite needs no database, network, LLM or `.env`. Repositories, the Google Books client and the LLM are in-memory fakes, and the REST routes and the WebSocket handler run in-process.
@@ -290,12 +290,12 @@ The backend suite needs no database, network, LLM or `.env`. Repositories, the G
 | Chat agent, tools and turn handling | 105 |
 | Domain services (`BookService`, `ReadingService`) | 89 |
 | REST and chat adapter equivalence | 40 |
-| Auth (service and routes) | 20 |
+| Auth (service and routes) | 21 |
 | Matching titles, authors and editions | 24 |
 | Mappers | 9 |
 | Public deployment (caps, input sizes, config) | 9 |
 | Demo guests and the Google Books key | 7 |
-| Architecture (import and construction rules) | 3 |
+| Architecture (import, construction and transaction rules) | 4 |
 
 ### Evals
 

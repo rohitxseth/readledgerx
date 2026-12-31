@@ -1,5 +1,12 @@
 import { useState, useEffect } from "react";
-import { register, login, logout, getToken, startDemo } from "../services/auth";
+import {
+  register,
+  login,
+  logout,
+  getToken,
+  startDemo,
+  demoHasEnded,
+} from "../services/auth";
 import ChatPage from "./ChatPage";
 import LandingPage from "./LandingPage";
 
@@ -8,7 +15,7 @@ function App() {
 
   useEffect(() => {
     const savedToken = getToken();
-    if (savedToken) {
+    if (savedToken && !demoHasEnded()) {
       setToken(savedToken);
     }
   }, []);
