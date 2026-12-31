@@ -33,10 +33,8 @@ async def process_message(
     await add_message(conn, session_id, "user", user_content, body.message_type.value)
 
     async def stream_callback(element: dict) -> None:
-        if element.get("type") == "text_chunk":
-            await send_fn(
-                {"type": "text_chunk", "session_id": str(session_id), **element}
-            )
+        if element["type"] in ("text_chunk", "text_restart"):
+            await send_fn({"session_id": str(session_id), **element})
         else:
             await send_fn(
                 {"type": "element", "session_id": str(session_id), "element": element}
@@ -67,6 +65,7 @@ async def process_message(
         ui.spoken(response["elements"])[:1000],
         "assistant",
         ui_payload=response,
+        tool_calls=agent.calls or None,
     )
 
     reply = {

@@ -7,6 +7,26 @@ import {
   DEFAULT_SUGGESTIONS,
 } from "../config/constants";
 
+const NEW_REPLY = {
+  role: "assistant",
+  elements: [],
+  progressMsg: null,
+  _streaming: true,
+};
+
+const DROPPED = {
+  type: "text",
+  style: "error",
+  content: "The connection dropped before I could finish. Please try again.",
+};
+
+function addText(elements, content) {
+  const last = elements[elements.length - 1];
+  return last?.type === "text"
+    ? [...elements.slice(0, -1), { ...last, content: last.content + content }]
+    : [...elements, { type: "text", content }];
+}
+
 export function useChatWebSocket(
   token,
   onLogout,
@@ -23,9 +43,6 @@ export function useChatWebSocket(
   const timersRef = useRef({ ping: null, reconnect: null });
   const intentionalCloseRef = useRef(false);
 
-  // Accumulates streaming content for the current assistant turn
-  const streamingRef = useRef({ text: "", elements: [] });
-
   const clearTimers = useCallback(() => {
     clearInterval(timersRef.current.ping);
     clearTimeout(timersRef.current.reconnect);
@@ -37,6 +54,15 @@ export function useChatWebSocket(
     if (wsRef.current?.readyState === WebSocket.OPEN) {
       wsRef.current.send(JSON.stringify(payload));
     }
+  }, []);
+
+  const updateReply = useCallback((change) => {
+    setMessages((prev) => {
+      const last = prev[prev.length - 1];
+      return last?._streaming
+        ? [...prev.slice(0, -1), { ...last, ...change(last) }]
+        : prev;
+    });
   }, []);
 
   const createSocket = useCallback(() => {
@@ -68,68 +94,36 @@ export function useChatWebSocket(
           break;
 
         case "text_chunk":
-          streamingRef.current.text += data.content || "";
-          setMessages((prev) => {
-            const updated = [...prev];
-            const last = updated[updated.length - 1];
-            if (last?.role === "assistant" && last._streaming) {
-              updated[updated.length - 1] = {
-                ...last,
-                streamText: streamingRef.current.text,
-              };
-            }
-            return updated;
-          });
+          updateReply(({ elements }) => ({
+            elements: addText(elements, data.content || ""),
+            progressMsg: null,
+          }));
+          break;
+
+        case "text_restart":
+          updateReply(({ elements }) => ({
+            elements: elements.filter(({ type }) => type !== "text"),
+          }));
           break;
 
         case "element":
           if (!data.element) break;
-          if (data.element.type === "progress") {
-            setMessages((prev) => {
-              const updated = [...prev];
-              const last = updated[updated.length - 1];
-              if (last?.role === "assistant" && last._streaming) {
-                updated[updated.length - 1] = {
-                  ...last,
-                  progressMsg: data.element.message,
-                };
-              }
-              return updated;
-            });
-            break;
-          }
-          streamingRef.current.elements.push(data.element);
-          setMessages((prev) => {
-            const updated = [...prev];
-            const last = updated[updated.length - 1];
-            if (last?.role === "assistant" && last._streaming) {
-              updated[updated.length - 1] = {
-                ...last,
-                elements: [...streamingRef.current.elements],
-                progressMsg: null,
-              };
-            }
-            return updated;
-          });
+          updateReply(({ elements }) =>
+            data.element.type === "progress"
+              ? { progressMsg: data.element.message }
+              : { elements: [...elements, data.element], progressMsg: null },
+          );
           break;
 
         case "done":
           if (data.session_id) setSessionId(data.session_id);
           if (data.suggestions?.length) setSuggestions(data.suggestions);
 
-          setMessages((prev) => {
-            const updated = [...prev];
-            const last = updated[updated.length - 1];
-            if (last?.role === "assistant" && last._streaming) {
-              updated[updated.length - 1] = {
-                role: "assistant",
-                response: data.response,
-                _streaming: false,
-              };
-            }
-            return updated;
-          });
-          streamingRef.current = { text: "", elements: [] };
+          updateReply(() => ({
+            elements: data.response.elements,
+            progressMsg: null,
+            _streaming: false,
+          }));
           setIsLoading(false);
           break;
 
@@ -139,21 +133,10 @@ export function useChatWebSocket(
             return;
           }
 
-          setMessages((prev) => {
-            const updated = [...prev];
-            const last = updated[updated.length - 1];
-            if (last?.role === "assistant" && last._streaming) {
-              updated[updated.length - 1] = {
-                role: "assistant",
-                response: data.element,
-                _streaming: false,
-              };
-            } else {
-              updated.push({ role: "assistant", response: data.element });
-            }
-            return updated;
-          });
-          streamingRef.current = { text: "", elements: [] };
+          setMessages((prev) => [
+            ...prev.filter(({ _streaming }) => !_streaming),
+            { role: "assistant", elements: data.element.elements },
+          ]);
           setIsLoading(false);
           break;
       }
@@ -162,6 +145,12 @@ export function useChatWebSocket(
     ws.onclose = () => {
       clearTimers();
       setConnected(false);
+      setIsLoading(false);
+      updateReply(({ elements }) => ({
+        elements: [...elements, DROPPED],
+        progressMsg: null,
+        _streaming: false,
+      }));
 
       if (!intentionalCloseRef.current) {
         const delay = Math.min(
@@ -172,7 +161,7 @@ export function useChatWebSocket(
         timersRef.current.reconnect = setTimeout(() => createSocket(), delay);
       }
     };
-  }, [token, onLogout, clearTimers, sendPayload]);
+  }, [token, onLogout, clearTimers, sendPayload, updateReply]);
 
   useEffect(() => {
     if (!token) return;
@@ -193,11 +182,10 @@ export function useChatWebSocket(
   const sendMessage = useCallback((msg) => {
     if (!msg.trim() || isLoading || !connected) return false;
 
-    streamingRef.current = { text: "", elements: [] };
     setMessages((prev) => [
       ...prev,
       { role: "user", content: msg.trim() },
-      { role: "assistant", _streaming: true, streamText: "", elements: [], progressMsg: null },
+      NEW_REPLY,
     ]);
     setIsLoading(true);
 
@@ -213,11 +201,10 @@ export function useChatWebSocket(
   const sendAction = useCallback((action, payload, label) => {
     if (isLoading || !connected) return false;
 
-    streamingRef.current = { text: "", elements: [] };
     setMessages((prev) => [
       ...prev,
       { role: "user", content: label },
-      { role: "assistant", _streaming: true, streamText: "", elements: [], progressMsg: null },
+      NEW_REPLY,
     ]);
     setIsLoading(true);
 

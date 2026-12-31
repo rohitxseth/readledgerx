@@ -13,6 +13,7 @@ import pytest
 
 from app.chat import tools
 from app.chat.tools import (
+    TryAgain,
     _book_ref,
     _compact_search_results,
     _describe_stats,
@@ -20,7 +21,6 @@ from app.chat.tools import (
     _parse_date,
     _preferred_volume_id,
     _recent_results,
-    _refusal,
 )
 from app.core.exceptions import BusinessLogicError, ExternalServiceError
 from app.schemas.models import BookPages, BookProgress, Forecast, ReadingStats
@@ -171,12 +171,6 @@ def test_an_id_that_was_never_shown_is_ignored(args):
     assert _listed_volume_id(args, SHOWN) is None
 
 
-@pytest.mark.parametrize("volume_id, refused", [("vol_2", False), ("made_up", True), (None, True)])
-def test_a_pick_past_the_list_is_refused_unless_the_book_is_on_it(volume_id, refused):
-    args = {"basis": "not_listed", "google_books_id": volume_id}
-    assert bool(_refusal(args, SHOWN)) is refused
-
-
 def test_dates_the_llm_works_out_are_kept():
     assert _parse_date("2026-12-20").date() == date(2026, 12, 20)
 
@@ -224,8 +218,17 @@ async def test_genuine_searches_still_return_results(monkeypatch, query, search_
     assert result["metadata_updates"]["recent_search_results"]
 
 
-def _pick(title, author, reason="It fits.") -> dict:
-    return {"title": title, "author": author, "reason": reason}
+async def test_a_question_about_a_book_is_not_a_search(monkeypatch):
+    client = _patch_search(monkeypatch, results=[])
+    with pytest.raises(TryAgain, match="Answer from what you know"):
+        await tools.execute_search_books(
+            {"basis": "asked_about_a_book", "query": "Dune"}, {"conn": None}
+        )
+    assert client.last_query is None
+
+
+def _pick(title, author, pitch="It fits.") -> dict:
+    return {"title": title, "author": author, "pitch": pitch}
 
 
 def _shown(result: dict) -> list[str]:
@@ -236,59 +239,105 @@ def _shown(result: dict) -> list[str]:
 HYPERION = make_book(title="Hyperion", authors=["Dan Simmons"], description="Google's blurb")
 
 
-async def test_a_recommendation_is_shown_with_its_reason(monkeypatch):
+async def test_one_suggestion_gives_its_reason_once(monkeypatch):
     _patch_search(monkeypatch, results=[HYPERION])
     result = await tools.execute_recommend_books(
-        {"books": [_pick("Hyperion", "Dan Simmons", "Epic like Dune.")]}, {"conn": None}
+        {"books": [_pick("Hyperion", "Dan Simmons", "Try *Hyperion*. ")]}, {"conn": None}
     )
 
+    assert result["suggests"]
+    assert result["elements"][0]["content"] == "Try *Hyperion*."
     assert _shown(result) == ["Hyperion"]
-    assert result["elements"][1]["books"][0]["description"] == "Epic like Dune."
+    assert result["elements"][1]["books"][0]["description"] is None
     [remembered] = result["metadata_updates"]["recent_search_results"]
     assert remembered["description"] == "Google's blurb"
+
+
+@pytest.mark.parametrize("first", ["Hyperion", "The Sand Kings of Mars"])
+async def test_they_get_one_book_unless_they_ask_for_more(monkeypatch, first):
+    books = [make_book(title=title, authors=["Dan Simmons"]) for title in ["Hyperion", "Ilium"]]
+    _patch_search(monkeypatch, results=books)
+    result = await tools.execute_recommend_books(
+        {"how_many": 1, "books": [_pick(first, "Dan Simmons"), _pick("Ilium", "Dan Simmons")]},
+        {"conn": None},
+    )
+
+    assert result["suggests"]
+    assert _shown(result) == ["Hyperion" if first == "Hyperion" else "Ilium"]
+
+
+async def test_a_suggestion_can_be_added_with_one_tap(monkeypatch):
+    _patch_search(monkeypatch, results=[HYPERION])
+    result = await tools.execute_recommend_books(
+        {"books": [_pick("Hyperion", "Dan Simmons")]}, {"conn": None}
+    )
+
+    assert result["suggestions"][0] == {
+        "label": "Add to my books",
+        "action": "start_tracking",
+        "payload": {"book_title": "Hyperion", "google_books_id": HYPERION.google_books_id},
+    }
+
+
+async def test_several_suggestions_carry_their_own_reasons(monkeypatch):
+    books = [make_book(title=title, authors=["A. Writer"]) for title in ["Emma", "Persuasion"]]
+    _patch_search(monkeypatch, results=books)
+    result = await tools.execute_recommend_books(
+        {
+            "how_many": 2,
+            "books": [_pick(book.title, "A. Writer", f"*{book.title}* is a joy.") for book in books],
+        },
+        {"conn": None},
+    )
+
+    assert not result["suggests"]
+    assert [book["description"] for book in result["elements"][1]["books"]] == [
+        "Emma is a joy.", "Persuasion is a joy.",
+    ]
 
 
 async def test_an_invented_book_is_dropped(monkeypatch):
     _patch_search(monkeypatch, results=[HYPERION])
     result = await tools.execute_recommend_books(
-        {"books": [_pick("The Sand Kings of Mars", "Dan Simmons"), _pick("Hyperion", "Dan Simmons")]},
+        {
+            "how_many": 2,
+            "books": [_pick("The Sand Kings of Mars", "Dan Simmons"), _pick("Hyperion", "Dan Simmons")],
+        },
         {"conn": None},
     )
     assert _shown(result) == ["Hyperion"]
 
 
-async def test_a_book_they_already_track_is_dropped(monkeypatch):
+async def test_a_book_they_already_track_asks_for_another(monkeypatch):
     _patch_search(monkeypatch, results=[HYPERION])
-    result = await tools.execute_recommend_books(
-        {"books": [_pick("Hyperion", "Dan Simmons")]},
-        {"conn": None, "reading": [_progress(title="Hyperion")]},
-    )
-    assert _shown(result) == []
-    assert result["metadata_updates"] == {}
+    with pytest.raises(TryAgain, match="already track that. Suggest a different book"):
+        await tools.execute_recommend_books(
+            {"books": [_pick("Hyperion", "Dan Simmons")]},
+            {"conn": None, "reading": [_progress(title="Hyperion")]},
+        )
 
 
 async def test_at_most_three_are_shown(monkeypatch):
     books = [make_book(title=f"Book {word}", authors=["A. Writer"]) for word in ["One", "Two", "Three", "Four"]]
     _patch_search(monkeypatch, results=books)
     result = await tools.execute_recommend_books(
-        {"books": [_pick(book.title, "A. Writer") for book in books]}, {"conn": None}
+        {"how_many": 4, "books": [_pick(book.title, "A. Writer") for book in books]}, {"conn": None}
     )
     assert _shown(result) == ["Book One", "Book Two", "Book Three"]
     assert len(result["metadata_updates"]["recent_search_results"]) == 3
 
 
-async def test_recommending_survives_google_books_being_down(monkeypatch):
+async def test_a_suggestion_nobody_can_check_is_never_shown(monkeypatch):
     client = _patch_search(monkeypatch, results=[])
 
     async def down(*args, **kwargs):
         raise ExternalServiceError("Google Books", "Rate limit exceeded.")
 
     monkeypatch.setattr(client, "search_books", down)
-    result = await tools.execute_recommend_books(
-        {"books": [_pick("Hyperion", "Dan Simmons")]}, {"conn": None}
-    )
-    assert _shown(result) == []
-    assert "couldn't confirm" in result["elements"][0]["content"]
+    with pytest.raises(TryAgain, match="wasn't found. Suggest a different book"):
+        await tools.execute_recommend_books(
+            {"books": [_pick("Hyperion", "Dan Simmons")]}, {"conn": None}
+        )
 
 
 def _progress(title="Dune", pages_read=60, total_pages=412) -> BookProgress:

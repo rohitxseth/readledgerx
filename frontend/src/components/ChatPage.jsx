@@ -51,6 +51,22 @@ function ChatPage({ onLogout }) {
     handleSend();
   };
 
+  const chips = suggestions.map((suggestion) => {
+    const { label, action, payload } = suggestion;
+    return (
+      <button
+        key={label || suggestion}
+        className="suggestion-chip"
+        onClick={() =>
+          action ? sendAction(action, payload, label) : handleSend(suggestion)
+        }
+        disabled={!connected}
+      >
+        {label || suggestion}
+      </button>
+    );
+  });
+
   return (
     <div className="chat-container">
       <div className="logo-header">
@@ -91,18 +107,7 @@ function ChatPage({ onLogout }) {
                 ? `Hi ${name}, what would you like to do?`
                 : "What would you like to do?"}
             </p>
-            <div className="empty-state__suggestions">
-              {suggestions.map((s, i) => (
-                <button
-                  key={i}
-                  className="suggestion-chip"
-                  onClick={() => handleSend(s)}
-                  disabled={!connected}
-                >
-                  {s}
-                </button>
-              ))}
-            </div>
+            <div className="empty-state__suggestions">{chips}</div>
           </div>
         )}
 
@@ -114,40 +119,23 @@ function ChatPage({ onLogout }) {
 
             {msg.role === "assistant" && (
               <div className="assistant-bubble">
-                {msg._streaming &&
-                  msg.elements?.map((el, i) => (
-                    <BduiRenderer
-                      key={i}
-                      element={el}
-                      onAction={sendAction}
-                      onSend={handleSend}
-                    />
-                  ))}
-
-                {msg._streaming && msg.streamText && (
+                {msg.elements.length > 0 && (
                   <BduiRenderer
-                    element={{ type: "text", content: msg.streamText }}
-                  />
-                )}
-
-                {msg._streaming && msg.progressMsg && (
-                  <div className="bdui-progress">
-                    <div className="bdui-progress__spinner" />
-                    <span className="bdui-progress__message">
-                      {msg.progressMsg}
-                    </span>
-                  </div>
-                )}
-
-                {!msg._streaming && msg.response && (
-                  <BduiRenderer
-                    element={msg.response}
-                    onAction={sendAction}
+                    element={{ type: "composite", elements: msg.elements }}
                     onSend={handleSend}
+                    typing={msg._streaming}
                   />
                 )}
 
-                {msg._streaming && !msg.streamText && !msg.progressMsg && (
+                {msg.progressMsg && (
+                  <BduiRenderer
+                    element={{ type: "progress", message: msg.progressMsg }}
+                  />
+                )}
+
+                {msg._streaming &&
+                  !msg.progressMsg &&
+                  msg.elements[msg.elements.length - 1]?.type !== "text" && (
                   <div className="typing-indicator">
                     <span></span>
                     <span></span>
@@ -162,18 +150,7 @@ function ChatPage({ onLogout }) {
       </div>
 
       {suggestions.length > 0 && messages.length > 0 && !isLoading && (
-        <div className="suggestion-bar">
-          {suggestions.map((s, i) => (
-            <button
-              key={i}
-              className="suggestion-chip"
-              onClick={() => handleSend(s)}
-              disabled={!connected}
-            >
-              {s}
-            </button>
-          ))}
-        </div>
+        <div className="suggestion-bar">{chips}</div>
       )}
 
       <form onSubmit={onSubmit} className="input-form">
