@@ -67,6 +67,17 @@ reading_sessions = Table(
     Column("created_at", TIMESTAMP(timezone=True)),
 )
 
+reading_removals = Table(
+    "reading_removals",
+    metadata,
+    Column("id", UUID(as_uuid=True), primary_key=True, server_default=FetchedValue()),
+    Column("user_id", UUID(as_uuid=True), ForeignKey("users.id")),
+    Column("book_id", UUID(as_uuid=True), ForeignKey("books.id")),
+    Column("action", Text),
+    Column("sessions", JSONB),
+    Column("created_at", TIMESTAMP(timezone=True)),
+)
+
 chat_sessions = Table(
     "chat_sessions",
     metadata,

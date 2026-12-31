@@ -1,3 +1,4 @@
+from contextlib import AbstractAsyncContextManager
 from datetime import date, datetime
 from typing import Protocol, runtime_checkable
 from uuid import UUID
@@ -8,6 +9,7 @@ from app.schemas.models import (
     DailyPages,
     LoginCode,
     ReadingSession,
+    UndoneChange,
     User,
 )
 
@@ -85,4 +87,6 @@ class IReadingRepository(Protocol):
 
     async def remove_book_tracking(self, user_id: UUID, book_id: UUID) -> int: ...
 
-    async def delete_latest_session(self, user_id: UUID) -> ReadingSession | None: ...
+    async def undo_last_change(self, user_id: UUID) -> UndoneChange | None: ...
+
+    def atomic(self) -> AbstractAsyncContextManager: ...

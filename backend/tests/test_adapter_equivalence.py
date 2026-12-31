@@ -401,6 +401,60 @@ async def test_undo_last_log(monkeypatch):
     assert "25 pages" in text(a) and "The Hobbit" in text(a)
 
 
+@pytest.mark.parametrize("change", [{"action": "reduce", "pages": 12}, {"on_page": 5}, {"action": "remove"}])
+async def test_undo_puts_a_book_back(monkeypatch, change):
+    rest_world, agent_world = World(), World()
+    for world in (rest_world, agent_world):
+        await world.seed(DUNE, 40)
+        await world.seed(HOBBIT, 25)
+    before = rest_world.state()
+
+    await via_rest(rest_world, "POST", "/reading/log", json={"title": "Dune", **change})
+    await via_agent(agent_world, monkeypatch, "log_reading", {"book_title": "Dune", **change})
+    assert rest_world.state() == agent_world.state() != before
+    r = await via_rest(rest_world, "DELETE", "/reading/last")
+    a = await via_agent(agent_world, monkeypatch, "undo_last_log", {})
+
+    assert rest_world.state() == agent_world.state() == before
+    assert r.json()["session"] is None
+    assert r.json()["progress"] == card(a)
+    assert text(a) == "Undone: **'Dune'** is back to where it was."
+
+
+@pytest.mark.parametrize("change, corrected, says", [
+    ({"action": "reduce", "pages": 12}, {"pages": 12}, "Reduced progress by **12 pages** for **'The Hobbit'**."),
+    ({"on_page": 20}, {"on_page": 20}, "Changed your last entry to **page 20** of **'The Hobbit'**."),
+    ({"action": "remove"}, {}, "I've removed **'The Hobbit'** from your tracking list."),
+])
+async def test_a_change_to_the_wrong_book_moves_to_the_right_one(monkeypatch, change, corrected, says):
+    rest_world, agent_world = World(), World()
+    for world in (rest_world, agent_world):
+        await world.seed(DUNE, 40)
+        await world.seed(HOBBIT, 25)
+    corrected = {"action": "replace", **corrected}
+
+    await via_rest(rest_world, "POST", "/reading/log", json={"title": "Dune", **change})
+    await via_agent(agent_world, monkeypatch, "log_reading", {"book_title": "Dune", **change})
+    r = await via_rest(rest_world, "POST", "/reading/log", json={"title": "The Hobbit", **corrected})
+    a = await via_agent(agent_world, monkeypatch, "log_reading", {"book_title": "The Hobbit", **corrected})
+
+    assert rest_world.state() == agent_world.state()
+    assert (str(DUNE.id), 40) in rest_world.state()[0]
+    assert r.json()["restored"]["pages_read"] == 40
+    assert text(a) == f"{says} **'Dune'** is back on page 40."
+
+
+async def test_removing_a_book_that_is_not_there_says_so(monkeypatch):
+    rest_world, agent_world = World(), World()
+
+    r = await via_rest(rest_world, "POST", "/reading/log", json={"title": "Dune", "action": "remove"})
+    a = await via_agent(agent_world, monkeypatch, "log_reading", {"book_title": "Dune", "action": "remove"})
+
+    assert rest_world.state() == agent_world.state()
+    assert r.json()["sessions_removed"] == 0
+    assert text(a) == "**'Dune'** isn't on your list. \"Undo that\" brings back a book you just removed."
+
+
 async def test_nothing_to_undo(monkeypatch):
     rest_world, agent_world = World(), World()
 

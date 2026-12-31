@@ -229,8 +229,10 @@ Three more cases where the prompt was not enough:
 
 - **Corrections are one operation.** *"Make that 30"* was first an undo followed by a log.
   When the log was refused, the undo had already happened and an entry was gone.
-  `ReadingService.log_reading(action="replace")` does both, and puts the old entry back if
-  the new one is refused.
+  `ReadingService.log_reading(action="replace")` does both inside a savepoint, so a refused
+  correction changes nothing. It repeats the kind of change it corrects. After *"take 12
+  pages off Dune"*, *"oops, I meant The Hobbit"* takes them off *The Hobbit* instead of
+  adding them, and after a removal it removes the book that was meant.
 - **A new entry is not a correction.** About one plain entry in twenty that named an earlier
   day came back as a replacement, which would have overwritten the last one. If the model
   says the reader read something on another day, it is saved as a new entry, whatever action
@@ -448,9 +450,13 @@ there is nothing for it to disagree with.
 
 Three things follow from it that are worth having:
 
-- **Undo is one row.** `undo_last_log` deletes the newest session row, whichever book it
-  was for. Rows are stamped with `clock_timestamp()` rather than `now()`, which is fixed
-  for a whole transaction, so two books logged in one message still have an order.
+- **Undo is exact.** `undo_last_log` takes back the latest change, whichever book it was
+  for. A new entry is one row to delete. Lowering progress or removing a book first copies
+  the rows it touches to `reading_removals`, and undo puts them back with their own dates.
+  Before that table, undo always deleted the newest row, so *"undo that"* after a removal
+  took an entry from another book. Rows are stamped with `clock_timestamp()` rather than
+  `now()`, which is fixed for a whole transaction, so two books logged in one message still
+  have an order.
 - **Corrections are natural.** *"I meant 20, not 40"* replaces the newest row, and *"take 12
   pages off"* walks the sessions backwards from the most recent and trims them. With a
   stored counter it is arithmetic on a number nobody can audit; here it is an operation on
@@ -476,9 +482,9 @@ Three things follow from it that are worth having:
   second source of truth.
 - **Corrections rewrite rows rather than adding them.** `reduce` and `set` UPDATE and
   DELETE existing sessions, so the table reflects current progress, not a history of
-  every edit. The sum stays correct either way. If an audit trail of corrections
-  mattered, they would become compensating rows instead — which also means relaxing
-  `CHECK (pages >= 0)`.
+  every edit. The sum stays correct either way. What they take off is kept for undo, and
+  nothing else reads it. If an audit trail of corrections mattered, they would become
+  compensating rows instead — which also means relaxing `CHECK (pages >= 0)`.
 
 ---
 
@@ -601,8 +607,8 @@ near-duplicate rows for every spelling variation.
 
 The chat agent translates sentences into service calls, and results into sentences. It
 decides *which* operation a message means; it does not decide *what that operation does*.
-Every rule — how a percentage becomes a page count, what "already tracking" means, which
-entry "undo" removes, whether 500 pages fits in a 412-page book — belongs to the services.
+Every rule — how a percentage becomes a page count, what "already tracking" means, what
+"undo" takes back, whether 500 pages fits in a 412-page book — belongs to the services.
 
 The REST API exists to prove that. It is a second adapter over the same services, and
 its routes are one or two lines each: resolve the book, call the operation, return the
