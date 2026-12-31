@@ -207,7 +207,8 @@ after about 0.8: a card appears as soon as its tool has run, and words as they a
 What the loop does not get is the arithmetic. *"What is my most read book?"* is answered
 from totals that Python worked out and put in the prompt, and *"when will I finish at 30
 pages a day?"* by `reading_stats`. *"Only 40 pages left"* is passed on as `pages_left`,
-because the model once subtracted it wrongly. The model picks the question;
+because the model once subtracted it wrongly, and *"I'm on page 250"* as `on_page`, so that
+moving it to another book doesn't add 250 pages there. The model picks the question;
 `ReadingService` computes the answer.
 
 ### The model says why, Python decides
@@ -224,12 +225,16 @@ good at that question once it is asked, and a refusal is then a dictionary looku
 fix, but the model in use doesn't accept tools and reasoning together on the chat
 completions API.
 
-Two more cases where the prompt was not enough:
+Three more cases where the prompt was not enough:
 
 - **Corrections are one operation.** *"Make that 30"* was first an undo followed by a log.
   When the log was refused, the undo had already happened and an entry was gone.
   `ReadingService.log_reading(action="replace")` does both, and puts the old entry back if
   the new one is refused.
+- **A new entry is not a correction.** About one plain entry in twenty that named an earlier
+  day came back as a replacement, which would have overwritten the last one. If the model
+  says the reader read something on another day, it is saved as a new entry, whatever action
+  the model asked for.
 - **A reply is one line.** About one reply in a hundred came back twice, as two versions of
   the same sentence on separate lines. Replies are meant to be a sentence or two, so only
   the first line is used.

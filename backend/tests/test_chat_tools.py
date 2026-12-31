@@ -18,6 +18,7 @@ from app.chat.tools import (
     _compact_search_results,
     _describe_stats,
     _listed_volume_id,
+    _log_action,
     _parse_date,
     _preferred_volume_id,
     _recent_results,
@@ -169,6 +170,23 @@ def test_an_id_from_the_list_on_screen_is_used():
 @pytest.mark.parametrize("args", [{"google_books_id": "made_up"}, {}])
 def test_an_id_that_was_never_shown_is_ignored(args):
     assert _listed_volume_id(args, SHOWN) is None
+
+
+@pytest.mark.parametrize("changes, action", [
+    ({}, "replace"),
+    ({"date": "2026-12-26"}, "add"),
+    ({"date": "2026-12-26", "pages": None, "percentage": 100}, "set"),
+    ({"date": "2026-12-26", "basis": "correction"}, "replace"),
+    ({"date": "2026-12-26", "action": "set"}, "set"),
+])
+def test_reading_on_another_day_never_replaces_the_last_entry(changes, action):
+    args = {"basis": "read_it", "action": "replace", "pages": 17, "date": "2026-12-31", **changes}
+    assert _log_action(args, {"last_log": {"date": "2026-12-31"}}) == action
+
+
+def test_a_first_entry_has_nothing_to_replace():
+    args = {"basis": "read_it", "action": "replace", "pages": 17, "date": "2026-12-31"}
+    assert _log_action(args, {"last_log": {}}) == "add"
 
 
 def test_dates_the_llm_works_out_are_kept():

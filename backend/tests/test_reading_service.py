@@ -469,6 +469,26 @@ async def test_a_replacement_keeps_the_day_and_stays_the_last_entry(library):
     assert (undone.session.pages_read, undone.session.session_date) == (25, yesterday)
 
 
+async def test_a_page_moves_to_the_right_book(library):
+    service, user_id, dune, hobbit = library
+    await service.add_reading_session(user_id, hobbit.id, 200, _days_ago(3))
+    await service.log_reading(user_id, dune.id, on_page=250)
+
+    result = await service.log_reading(user_id, hobbit.id, action="replace", on_page=250)
+
+    assert (result.action, result.progress.pages_read) == ("replace", 250)
+    assert await service.get_book_progress(user_id, dune.id) is None
+
+
+async def test_pages_read_count_even_if_a_page_comes_along(library):
+    service, user_id, dune, _ = library
+    await service.add_reading_session(user_id, dune.id, 100, _days_ago(1))
+
+    result = await service.log_reading(user_id, dune.id, pages=20, on_page=20)
+
+    assert (result.action, result.progress.pages_read) == ("add", 120)
+
+
 async def test_a_percentage_replaces_how_far_they_are(library):
     service, user_id, dune, hobbit = library
     await service.add_reading_session(user_id, hobbit.id, 200, _days_ago(3))

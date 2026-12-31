@@ -231,6 +231,7 @@ async def test_tracking_twice_is_idempotent_in_both(monkeypatch):
     ({"pages": 40}, 40),
     ({"percentage": 25}, 103),      # int(0.25 * 412) — the conversion now lives in the service
     ({"pages_left": 40}, 372),
+    ({"on_page": 90}, 90),
 ])
 async def test_log(monkeypatch, amount, expected_pages):
     rest_world, agent_world = World(), World()
@@ -244,7 +245,8 @@ async def test_log(monkeypatch, amount, expected_pages):
         "log_reading", (USER.id, DUNE.id),
         {
             "action": "add", "pages": amount.get("pages"), "percentage": amount.get("percentage"),
-            "pages_left": amount.get("pages_left"), "session_date": None,
+            "pages_left": amount.get("pages_left"), "on_page": amount.get("on_page"),
+            "session_date": None,
         },
     )]
     assert rest_world.state() == agent_world.state()
@@ -302,6 +304,18 @@ async def test_a_replacement_that_does_not_fit_changes_nothing(monkeypatch):
     assert r.json()["detail"] == text(a)
     assert "only has 372 pages left" in text(a)
     assert rest_world.state() == agent_world.state() == before
+
+
+@pytest.mark.parametrize("right, named", [
+    ({"pages": 30}, "30 pages"), ({"on_page": 30}, "page 30"), ({"percentage": 50}, "page 150"),
+])
+async def test_a_correction_says_what_it_changed_to(monkeypatch, right, named):
+    world = World()
+    await world.seed(DUNE, 20)
+    a = await via_agent(
+        world, monkeypatch, "log_reading", {"book_title": "The Hobbit", "action": "replace", **right}
+    )
+    assert text(a) == f"Changed your last entry to **{named}** of **'The Hobbit'**."
 
 
 async def test_a_dated_log_names_the_day(monkeypatch):

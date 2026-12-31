@@ -49,6 +49,7 @@ async def process_message(
             "session_id": session_id,
             "metadata": metadata,
             "reading": await get_reading_service(conn).get_all_progress(user.id),
+            "last_log": _last_log(history),
         },
         stream_callback=stream_callback if send_fn else None,
     )
@@ -87,6 +88,12 @@ async def _resolve_session(
         if session and session["user_id"] == user.id:
             return session
     return await create_session(conn, user.id, body.session_name)
+
+
+def _last_log(history: list[dict]) -> dict:
+    calls = [call for message in history for call in message.get("tool_calls") or []]
+    logs = [call["args"] for call in calls if call["name"] == "log_reading"]
+    return logs[-1] if logs else {}
 
 
 def _build_user_input(body: ChatRequest) -> tuple[dict, str]:

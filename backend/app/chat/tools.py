@@ -85,10 +85,11 @@ LOG_READING_DEF = {
                     "enum": list(get_args(LogAction)),
                     "description": (
                         "'add' for pages just read (the default). 'set' for where "
-                        "they are now, or to correct it: a page, a percentage, or "
+                        "they are now, or to correct it: on_page, a percentage, or "
                         "100 percent when they finished it. 'replace' when what they "
                         "just logged had the wrong number of pages or the wrong book, "
-                        "even a finished one: repeat that entry with the right ones. "
+                        "even a finished one: repeat that entry with the right ones, "
+                        "and the same number if only the book was wrong. "
                         "'reduce' to take pages off. 'remove' to stop tracking the book "
                         "and drop everything logged for it, never just one entry."
                     ),
@@ -96,8 +97,14 @@ LOG_READING_DEF = {
                 "pages": {
                     "type": "integer",
                     "description": (
-                        "From what they said. Leave it out if they gave no number, "
-                        "and they will be asked."
+                        "How many they read, from what they said. Leave it out if they "
+                        "never gave a number, and they will be asked."
+                    ),
+                },
+                "on_page": {
+                    "type": "integer",
+                    "description": (
+                        "Instead of pages, when they say which page they are on."
                     ),
                 },
                 "percentage": {"type": "number"},
@@ -484,6 +491,15 @@ def _refusal(args: dict) -> dict | None:
     )
 
 
+def _log_action(args: dict, context: dict) -> str:
+    action = args.get("action") or "add"
+    last_log = context.get("last_log") or {}
+    another_day = args.get("date") != last_log.get("date")
+    if action == "replace" and args.get("basis") == "read_it" and another_day:
+        return "add" if args.get("percentage") is None else "set"
+    return action
+
+
 async def execute_log_reading(args: dict, context: dict) -> dict:
     if refusal := _refusal(args):
         return refusal
@@ -497,10 +513,11 @@ async def execute_log_reading(args: dict, context: dict) -> dict:
         result = await get_reading_service(context["conn"]).log_reading(
             context["user"].id,
             book.id,
-            action=args.get("action", "add"),
+            action=_log_action(args, context),
             pages=args.get("pages"),
             percentage=args.get("percentage"),
             pages_left=args.get("pages_left"),
+            on_page=args.get("on_page"),
             session_date=read_on,
         )
     except DomainException as e:
@@ -521,11 +538,12 @@ async def execute_log_reading(args: dict, context: dict) -> dict:
 
     earlier = read_on and read_on.date() != datetime.now(UTC).date()
     day = f" for {read_on.day} {read_on:%B}" if earlier else ""
+    amount = f"{result.pages} pages" if args.get("pages") else f"page {result.pages}"
     message = {
         "add": f"Logged **{result.pages} pages** of **'{book.title}'**{day}.",
         "reduce": f"Reduced progress by **{result.pages_reduced} pages** for **'{book.title}'**.",
         "set": f"Set progress to **page {result.pages}** for **'{book.title}'**.",
-        "replace": f"Changed your last entry to **{result.pages} pages** of **'{book.title}'**{day}.",
+        "replace": f"Changed your last entry to **{amount}** of **'{book.title}'**{day}.",
     }[result.action]
 
     elements = [ui.text(message, style="success")]

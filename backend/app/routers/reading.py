@@ -33,6 +33,7 @@ class LogReadingRequest(BookReference):
     pages: int | None = None
     percentage: float | None = None
     pages_left: int | None = None
+    on_page: int | None = None
     date: dt.date | None = None
 
 
@@ -57,6 +58,7 @@ async def log_reading(
         pages=body.pages,
         percentage=body.percentage,
         pages_left=body.pages_left,
+        on_page=body.on_page,
         session_date=body.date,
     )
 
