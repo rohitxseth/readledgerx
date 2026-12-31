@@ -26,7 +26,6 @@ CONCRETE = ("app.repositories", "app.integrations", "app.services.book_intellige
 # factory that builds the LLM client.
 _OTHER_IMPLEMENTATIONS = {
     "BookIntelligenceService",
-    "BcryptPasswordHasher",
     "TokenService",
     "get_langchain_llm",
 }

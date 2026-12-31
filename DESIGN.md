@@ -109,14 +109,16 @@ Mappers are pure static classes responsible for one thing: converting a raw DB r
 API response) into a domain model.
 
 ```python
-class UserMapper:
+class ReadingSessionMapper:
     @staticmethod
-    def from_db(row: dict) -> User:
-        return User(
+    def from_db(row: dict) -> ReadingSession:
+        return ReadingSession(
             id=row["id"],
-            email=row["email"],
+            user_id=row["user_id"],
+            book_id=row["book_id"],
+            pages_read=row["pages"],
+            session_date=row["read_on"],
             created_at=row["created_at"],
-            hashed_password=row["password_hash"],
         )
 ```
 
@@ -124,32 +126,50 @@ The key benefit: if a DB column is renamed, you change the mapper — nothing el
 domain model doesn't know about DB column names, and the repository doesn't know how to
 construct domain objects.
 
-That last line is the pattern doing real work: the database column is `password_hash`,
-the domain field is `hashed_password`, and the mapper is where that translation lives. The same applies to
-`reading_sessions`, where the columns are `pages` and `read_on` but the domain speaks in
-`pages_read` and `session_date`.
+`pages_read` and `session_date` are the pattern doing real work: the database columns are
+`pages` and `read_on`, and the mapper is where that translation lives.
 
 ---
 
-## 3. Password Hashing Behind a Protocol
+## 3. Login by Emailed Code
 
-**Files:** `app/services/password_hasher.py`, `app/services/auth_service.py`, `app/routers/auth.py`
+**Files:** `app/services/auth_service.py`, `app/repositories/login_code_repository.py`,
+`app/integrations/resend.py`, `app/routers/auth.py`
 
-```python
-class IPasswordHasher(Protocol):
-    def hash(self, password: str) -> str: ...
-    def verify(self, plain: str, hashed: str) -> bool: ...
-```
+There are no passwords. `POST /auth/code` emails a six-digit code, and `POST /auth/verify`
+exchanges it for a JWT. The code proves that the reader owns the address, so logging in and
+registering are one flow. If there is no account yet, `/auth/verify` answers
+`{"name_needed": true}` and the client sends the same code again with a name. An account
+exists only once its email is proven.
 
-`AuthService` takes any `IPasswordHasher`. The composition root wires in
-`BcryptPasswordHasher`; the auth-route tests inject a trivial hasher so they don't spend a
-quarter of a second on every bcrypt round.
+Six digits are easy to type and easy to guess, so the rules around them carry the security:
 
-bcrypt accepts at most 72 bytes of input, and bcrypt 5 raises rather than truncating. The
-limit is checked on the request schema **in bytes, not characters**: 40 accented letters
-are 80 bytes, and they get a 422 with a readable message instead of a 500 from inside the
-hasher. The same schema lowercases the email, for registration and login alike, so
-`Reader@Example.com` and `reader@example.com` are one account.
+- A code works once, for 10 minutes. Five wrong guesses use it up.
+- Only an HMAC of the email and the code is stored, keyed with the JWT secret. A plain hash
+  would protect nothing, because there are only a million codes to try.
+- `/auth/code` answers the same for every address, so it doesn't reveal who has an account.
+- Asking again within a minute sends nothing. The first code still works, and a second one
+  would cancel it while its email is on the way.
+- Daily caps per address and in total keep one visitor from flooding an inbox or using up
+  the email quota.
+
+**A wrong guess is returned, not raised.** An exception would roll back the request's
+transaction and the count of wrong guesses with it, which would leave a code open to
+unlimited guessing. The route returns a 401 response instead, so the count commits. The row
+is read with `FOR UPDATE`, so parallel guesses wait for each other rather than all seeing
+the same count.
+
+`AuthService` takes an `ILoginCodeRepository` and an `IEmailClient`, both Protocols. The
+tests pass an in-memory store and an inbox they can read the code from. Without a
+`RESEND_API_KEY`, `ResendClient` writes the code to the log, so local development needs no
+email account.
+
+The request schema lowercases the email, so `Reader@Example.com` and `reader@example.com`
+are one account.
+
+**The trade-off:** the inbox is the only way in. A late or filtered email keeps a reader out
+until it arrives, and anyone who can read the inbox can log in. The second is equally true
+of a password with a reset link.
 
 ---
 
@@ -606,14 +626,14 @@ def get_book_service(conn) -> BookService:
 ```
 
 This is the only module that constructs the repositories, the Google Books client, the
-LLM client (through `get_langchain_llm`), `BookIntelligenceService`, the password hasher
+LLM client (through `get_langchain_llm`), `BookIntelligenceService`, the email client
 and the token service. Everything else receives them already built and talks in
 abstractions.
 
 `tests/test_architecture.py` enforces that. It walks the syntax tree of every module in
 `app/` and fails if any module other than `dependencies.py` calls one of those
 constructors. When the check was added it found three leaks: the WebSocket handshake
-built its own `UserRepository`, `AuthService` defaulted its hasher and token service,
+built its own `UserRepository`, `AuthService` defaulted its dependencies,
 and `RouterAgent` fetched its own LLM client. Each now receives the dependency from the
 composition root, and `AuthService` and `RouterAgent` no longer have defaults to fall
 back on.

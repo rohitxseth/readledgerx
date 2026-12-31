@@ -4,13 +4,14 @@ import {
   DEMO_SUGGESTIONS,
   MAX_MESSAGE_CHARS,
 } from "../config/constants";
-import { getToken, isDemo } from "../services/auth";
+import { getName, getToken, isDemo } from "../services/auth";
 import { useChatWebSocket } from "../hooks/useChatWebSocket";
 import BduiRenderer from "./BduiRenderer";
 
 function ChatPage({ onLogout }) {
   const token = getToken();
   const demo = isDemo();
+  const name = getName();
 
   const {
     messages,
@@ -85,7 +86,11 @@ function ChatPage({ onLogout }) {
       <div className="messages">
         {messages.length === 0 && (
           <div className="empty-state">
-            <p className="empty-state__title">What would you like to do?</p>
+            <p className="empty-state__title">
+              {name
+                ? `Hi ${name}, what would you like to do?`
+                : "What would you like to do?"}
+            </p>
             <div className="empty-state__suggestions">
               {suggestions.map((s, i) => (
                 <button

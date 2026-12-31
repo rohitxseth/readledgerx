@@ -36,6 +36,7 @@ Edit `backend/.env`:
 | `JWT_SECRET_KEY` | Required. The backend refuses to start with the placeholder or with anything shorter than 32 characters. Generate one: `python3 -c "import secrets; print(secrets.token_urlsafe(32))"` |
 | `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_API_KEY`, `AZURE_OPENAI_DEPLOYMENT` | Your Azure OpenAI values. To use OpenAI instead, delete these three lines, then uncomment `OPENAI_API_KEY` and set it (it must start with `sk-`). The placeholders are non-empty, so leaving them in selects Azure. |
 | `GOOGLE_BOOKS_API_KEY` | A key from a Google Cloud project with the Books API enabled. Google rejects the placeholder value, and keyless requests share a public daily quota that runs out, so search is unreliable without a key. |
+| `RESEND_API_KEY` | Optional. Without it, login codes are printed in the backend's log instead of emailed. |
 
 Then start everything:
 
@@ -43,7 +44,7 @@ Then start everything:
 docker compose up --build
 ```
 
-This starts PostgreSQL (the schema in `backend/init_db.sql` is applied on first start), the API on port 8000 and the frontend on port 5173. Open <http://localhost:5173>, register an account and start typing.
+This starts PostgreSQL (the schema in `backend/init_db.sql` is applied on first start), the API on port 8000 and the frontend on port 5173. Open <http://localhost:5173> and log in with any email address. The code to type is in the backend's log: `docker compose logs readledger-backend | grep code`.
 
 - Health check: `curl localhost:8000/health` returns `{"status":"healthy","database":"connected"}`
 - REST API docs: <http://localhost:8000/docs>
@@ -104,7 +105,7 @@ flowchart TD
 ```
 
 - Services type every dependency as a Protocol. `BookService` takes an `IBookRepository`, an `IBookSearchClient` and an `IBookIntelligence`; it never sees a database connection or an LLM client.
-- `app/core/dependencies.py` is the one composition root. It is the only module that constructs repositories, the Google Books client, the LLM client, the password hasher and the token service, and `tests/test_architecture.py` fails if any other module in `app/` does. REST routes receive services through FastAPI `Depends`; the chat adapter calls the same provider functions with the turn's connection.
+- `app/core/dependencies.py` is the one composition root. It is the only module that constructs repositories, the Google Books client, the LLM client, the email client and the token service, and `tests/test_architecture.py` fails if any other module in `app/` does. REST routes receive services through FastAPI `Depends`; the chat adapter calls the same provider functions with the turn's connection.
 - Tests replace each Protocol with an in-memory fake, most of them in `tests/conftest.py`. None of the fakes import the interface they satisfy.
 
 The two adapters map onto the same service calls:
@@ -121,7 +122,7 @@ The two adapters map onto the same service calls:
 
 A rule violation reads the same through both. Logging 500 pages of a 412-page book returns `400` with *"'Dune' only has 412 pages left (0/412 read). Try logging 412 pages instead."* over REST, and that sentence as the chat reply. `tests/test_adapter_equivalence.py` runs every shared operation through both adapters against identical fakes and asserts the same service calls, the same resulting state and the same result or error message.
 
-The API also has `/auth/register`, `/auth/login`, `/auth/demo` (a guest account with sample books, signed in for 15 minutes), `/chat/sessions`, `/chat/history`, and `POST /chat/message`, which runs one chat turn without streaming. Every API route except `/auth/*` and `/health` requires `Authorization: Bearer <JWT>`; the WebSocket takes the token in its first frame.
+The API also has `/auth/code` (emails a login code), `/auth/verify` (exchanges it for a token), `/auth/demo` (a guest account with sample books, signed in for 15 minutes), `/chat/sessions`, `/chat/history`, and `POST /chat/message`, which runs one chat turn without streaming. Every API route except `/auth/*` and `/health` requires `Authorization: Bearer <JWT>`; the WebSocket takes the token in its first frame.
 
 ### One chat turn
 
@@ -247,7 +248,8 @@ WebSocket frames for one turn:
 
 - **Services depend only on Protocols, and one composition root builds everything.** `BookService` and `ReadingService` are constructed from Protocol-typed dependencies and never name a concrete class. `tests/test_architecture.py` enforces both halves. It fails if a module in `services/` imports from `repositories/`, `integrations/` or the LLM-backed `BookIntelligenceService`, and it fails if any module other than `app/core/dependencies.py` constructs one of those implementations. ([DESIGN.md §1](./DESIGN.md#1-protocol-based-dependency-injection), [Composition root](./DESIGN.md#composition-root))
 - **Progress is derived from session rows and never stored.** `reading_sessions` has one row per logged entry. Pages read is a `SUM` at query time, and the percentage is computed from that and the book's page count. With no progress column, there is nothing to drift. Undo deletes the newest row, and lowering progress trims or deletes the newest rows. ([§6](./DESIGN.md#6-derived-reading-progress))
-- **The audit write shares the registration's transaction.** `/auth/register` writes the user and its `audit_log` row through two repositories on the same request-scoped connection, opened with `engine.begin()`, so both commit or neither does, and the response waits for that commit. Login writes `last_login_at` and its audit row the same way. ([Other decisions](./DESIGN.md#other-decisions-worth-naming))
+- **Login is an emailed code, with no passwords.** Six digits work once, for 10 minutes and at most five wrong guesses. Only a keyed hash is stored, and a wrong guess is counted even though the request fails. ([§3](./DESIGN.md#3-login-by-emailed-code))
+- **The audit write shares the registration's transaction.** `/auth/verify` writes a new user and its `audit_log` row through two repositories on the same request-scoped connection, opened with `engine.begin()`, so both commit or neither does, and the response waits for that commit. Login writes `last_login_at` and its audit row the same way. ([Other decisions](./DESIGN.md#other-decisions-worth-naming))
 - **One error boundary per chat turn.** `ws_chat` runs each turn in one transaction. Tools turn expected domain errors, such as an unknown book or too many pages, into ordinary replies. Anything unexpected propagates to one `try/except` in `ws_chat`, which rolls back the whole turn (user message, tool writes, assistant reply) and sends an error frame. LLM calls are the exception: the agent retries once if nothing has streamed yet, and the resolution pipeline falls back as described above. Over REST, `main.py` maps the same domain exceptions to 400, 401, 404 and 502. ([Other decisions](./DESIGN.md#other-decisions-worth-naming))
 - **A bounded agent loop that Python checks.** The model may use tools twice before it has to reply. Cards are built from service results and never pass through the model. What the model does write is checked before it is saved or shown. ([§4](./DESIGN.md#4-langchain-router-agent))
 
@@ -255,8 +257,8 @@ WebSocket frames for one turn:
 
 The root `Dockerfile` builds one image that serves the API, the WebSocket and the built frontend from one origin. `render.yaml` runs it on Render with a hosted PostgreSQL such as Neon; the container applies `init_db.sql` each time it starts.
 
-- **Secrets to set:** `DATABASE_URL` (a plain `postgresql://` URL works; use the direct connection, not the pooled one), `OPENAI_API_KEY` and `GOOGLE_BOOKS_API_KEY`. Render generates `JWT_SECRET_KEY`.
-- **Daily caps:** `DAILY_REQUESTS_PER_USER`, `DAILY_REQUESTS_TOTAL`, `DAILY_SIGNUPS_TOTAL` and `DAILY_DEMOS_TOTAL` bound what a public instance can spend. They reset at midnight UTC and default to 0 (unlimited). Over the limit, REST returns `429` and the chat replies with the reason.
+- **Secrets to set:** `DATABASE_URL` (a plain `postgresql://` URL works; use the direct connection, not the pooled one), `OPENAI_API_KEY`, `GOOGLE_BOOKS_API_KEY` and `RESEND_API_KEY`. Resend also needs DNS records for the domain in `EMAIL_FROM`. Render generates `JWT_SECRET_KEY`.
+- **Daily caps:** `DAILY_REQUESTS_PER_USER`, `DAILY_REQUESTS_TOTAL`, `DAILY_SIGNUPS_TOTAL`, `DAILY_DEMOS_TOTAL`, `DAILY_CODES_PER_EMAIL` and `DAILY_CODES_TOTAL` bound what a public instance can spend. They reset at midnight UTC and default to 0 (unlimited). Over the limit, REST returns `429` and the chat replies with the reason.
 - **Demo guests:** each visitor gets their own account, so nobody sees anyone else's changes. The login lasts 15 minutes, and guests older than a day are deleted when the next one starts.
 - **Releases:** pushing to `deploy-production` deploys once GitHub Actions passes. It runs both test suites, then builds the image and starts it against an empty PostgreSQL.
 - **Health checks:** point the host at `/livez`, which leaves the database idle. `/health` also checks the database.
@@ -270,17 +272,17 @@ The root `Dockerfile` builds one image that serves the API, the WebSocket and th
 - **Book data follows Google Books.** Search keeps English-language results only, and a volume with no page count is stored as 500 pages, so progress on it is approximate.
 - **Past conversations aren't shown in the UI.** A page reload starts a new chat session. `/chat/sessions` and `/chat/history` exist, but the frontend doesn't call them.
 - **No token revocation.** JWTs expire after 7 days, or 15 minutes in the demo; logout only removes the token from the browser.
-- **No migrations.** `init_db.sql` only creates what is missing, so changing an existing table needs a manual step.
+- **No migrations.** `init_db.sql` only adds what is missing, so changing or dropping an existing column needs a manual step. In development, run `uv run python -m app.init_db` after pulling a schema change.
 
 ## Tests
 
 ```bash
 cd backend
-uv run pytest        # 308 tests, about 5 s
+uv run pytest        # 319 tests, about 5 s
 
 cd ../frontend
 npm install
-npm test             # 20 tests (Vitest + Testing Library)
+npm test             # 28 tests (Vitest + Testing Library)
 ```
 
 The backend suite needs no database, network, LLM or `.env`. Repositories, the Google Books client and the LLM are in-memory fakes, and the REST routes and the WebSocket handler run in-process.
@@ -290,10 +292,10 @@ The backend suite needs no database, network, LLM or `.env`. Repositories, the G
 | Chat agent, tools and turn handling | 105 |
 | Domain services (`BookService`, `ReadingService`) | 89 |
 | REST and chat adapter equivalence | 40 |
-| Auth (service and routes) | 21 |
+| Auth (codes, tokens, email and routes) | 31 |
 | Matching titles, authors and editions | 24 |
 | Mappers | 9 |
-| Public deployment (caps, input sizes, config) | 9 |
+| Public deployment (caps, input sizes, config) | 10 |
 | Demo guests and the Google Books key | 7 |
 | Architecture (import, construction and transaction rules) | 4 |
 
@@ -330,7 +332,7 @@ They can also be started from the Actions tab, if the repository has an `OPENAI_
 | API | Python 3.12, FastAPI (async), WebSocket streaming |
 | Database | PostgreSQL 15, SQLAlchemy Core, asyncpg |
 | LLM | LangChain with Azure OpenAI or OpenAI (tool calling, structured output) |
-| Auth | JWT (python-jose), bcrypt |
+| Auth | Emailed codes (Resend), JWT (python-jose) |
 | External data | Google Books API via httpx |
 | Frontend | React 18, Vite |
 | Tooling | uv, pytest, pytest-asyncio, Vitest, Docker Compose |

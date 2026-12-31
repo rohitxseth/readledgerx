@@ -2,7 +2,7 @@ import { API_BASE } from "../config/constants";
 
 const GENERIC_ERROR = "Something went wrong. Please try again.";
 
-async function authFetch(endpoint, body) {
+async function post(endpoint, body) {
   let response;
   try {
     response = await fetch(`${API_BASE}${endpoint}`, {
@@ -18,9 +18,17 @@ async function authFetch(endpoint, body) {
     throw new Error(await errorMessage(response));
   }
 
+  return response;
+}
+
+async function signIn(endpoint, body) {
+  const response = await post(endpoint, body);
   const data = await response.json();
-  localStorage.setItem("token", data.token);
-  localStorage.removeItem("demo");
+  if (data.token) {
+    localStorage.setItem("token", data.token);
+    localStorage.setItem("name", data.user_name ?? "");
+    localStorage.removeItem("demo");
+  }
   return data;
 }
 
@@ -34,16 +42,16 @@ export async function errorMessage(response) {
   return GENERIC_ERROR;
 }
 
-export async function register(email, password) {
-  return authFetch("/auth/register", { email, password });
+export async function sendCode(email) {
+  await post("/auth/code", { email });
 }
 
-export async function login(email, password) {
-  return authFetch("/auth/login", { email, password });
+export async function verifyCode(email, code, name) {
+  return signIn("/auth/verify", { email, code, name: name || undefined });
 }
 
 export async function startDemo() {
-  const data = await authFetch("/auth/demo", {});
+  const data = await signIn("/auth/demo", {});
   localStorage.setItem("demo", "true");
   return data;
 }
@@ -64,9 +72,14 @@ export function demoHasEnded() {
 
 export function logout() {
   localStorage.removeItem("token");
+  localStorage.removeItem("name");
   localStorage.removeItem("demo");
 }
 
 export function getToken() {
   return localStorage.getItem("token");
+}
+
+export function getName() {
+  return localStorage.getItem("name");
 }

@@ -1,3 +1,5 @@
+import hashlib
+import hmac
 from datetime import UTC, datetime, timedelta
 
 from jose import JWTError, jwt
@@ -23,6 +25,11 @@ class TokenService:
         return jwt.encode(
             {**data, "exp": expire}, self._secret_key, algorithm=self._algorithm
         )
+
+    def digest(self, value: str) -> str:
+        return hmac.new(
+            self._secret_key.encode(), value.encode(), hashlib.sha256
+        ).hexdigest()
 
     def decode_token(self, token: str) -> dict | None:
         try:

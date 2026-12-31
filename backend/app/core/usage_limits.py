@@ -5,6 +5,7 @@ that fails and rolls back still counts: the LLM call was paid for either way.
 A limit of 0 turns that cap off, which is the default for local development.
 """
 
+import hashlib
 from datetime import UTC, datetime
 from uuid import UUID
 
@@ -69,6 +70,26 @@ async def charge_signup() -> None:
                 settings.daily_signups_total,
                 "Sign-ups are full for today. Please try again tomorrow.",
             )
+        ]
+    )
+
+
+async def charge_code(email: str) -> None:
+    address = hashlib.sha256(email.encode()).hexdigest()
+    await _charge(
+        [
+            (
+                f"codes:{address}",
+                settings.daily_codes_per_email,
+                "We can't send more codes to this email today. "
+                "Please try again tomorrow.",
+            ),
+            (
+                "codes",
+                settings.daily_codes_total,
+                "ReadLedger can't send more codes today. "
+                "Please try again tomorrow, or try the demo.",
+            ),
         ]
     )
 

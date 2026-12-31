@@ -35,12 +35,16 @@ class Settings(BaseSettings):
     llm_temperature: float = 0.0
     llm_max_output_tokens: int = 600
     google_books_api_key: str | None = None
+    resend_api_key: str | None = None
+    email_from: str = "ReadLedger <login@readledger.in>"
 
     # Daily caps, enforced in app/core/usage_limits.py. 0 means unlimited.
     daily_requests_per_user: int = 0
     daily_requests_total: int = 0
     daily_signups_total: int = 0
     daily_demos_total: int = 0
+    daily_codes_per_email: int = 0
+    daily_codes_total: int = 0
 
     @field_validator("database_url")
     @classmethod

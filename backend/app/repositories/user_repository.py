@@ -23,20 +23,16 @@ class UserRepository:
         row = (await self.conn.execute(stmt)).first()
         return UserMapper.from_db(dict(row._mapping)) if row else None
 
-    async def create(self, email: str, hashed_password: str | None) -> User:
-        stmt = (
-            insert(users)
-            .values(email=email, password_hash=hashed_password)
-            .returning(users)
-        )
+    async def create(self, email: str, name: str | None) -> User:
+        stmt = insert(users).values(email=email, name=name).returning(users)
         row = (await self.conn.execute(stmt)).first()
         return UserMapper.from_db(dict(row._mapping))
 
-    async def update_last_login(self, user_id: UUID) -> None:
+    async def record_login(self, user_id: UUID, name: str) -> None:
         stmt = (
             update(users)
             .where(users.c.id == user_id)
-            .values(last_login_at=datetime.now(UTC))
+            .values(name=name, last_login_at=datetime.now(UTC))
         )
         await self.conn.execute(stmt)
 
