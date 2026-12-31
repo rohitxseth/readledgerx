@@ -36,6 +36,7 @@ function Progress({ book }) {
 
 function Details({ book }) {
   const { description } = book;
+  const long = description?.length > 200;
   return (
     <>
       {book.subtitle && <div className="book-subtitle">{book.subtitle}</div>}
@@ -48,8 +49,8 @@ function Details({ book }) {
         <div className="book-categories">{book.categories.join(", ")}</div>
       )}
       {description && (
-        <div className="book-description">
-          {description.length > 200 ? `${description.slice(0, 200)}...` : description}
+        <div className={`book-description ${long ? "book-description--long" : ""}`}>
+          {long ? `${description.slice(0, 200)}...` : description}
         </div>
       )}
     </>
