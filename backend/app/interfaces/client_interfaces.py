@@ -22,3 +22,8 @@ class IBookIntelligence(Protocol):
     async def select_best_match(
         self, raw_query: str, results: list[Book]
     ) -> Book | None: ...
+
+
+@runtime_checkable
+class IEmailClient(Protocol):
+    async def send_login_code(self, email: str, code: str) -> None: ...

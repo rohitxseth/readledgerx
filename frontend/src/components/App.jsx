@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import {
-  register,
-  login,
+  sendCode,
+  verifyCode,
   logout,
   getToken,
   startDemo,
@@ -21,8 +21,9 @@ function App() {
   }, []);
 
   async function signIn(request) {
-    await request();
-    setToken(getToken());
+    const data = await request;
+    if (data.token) setToken(data.token);
+    return data;
   }
 
   function handleLogout() {
@@ -36,9 +37,9 @@ function App() {
 
   return (
     <LandingPage
-      onDemo={() => signIn(startDemo)}
-      onLogin={(email, password) => signIn(() => login(email, password))}
-      onRegister={(email, password) => signIn(() => register(email, password))}
+      onDemo={() => signIn(startDemo())}
+      onSendCode={sendCode}
+      onVerify={(...details) => signIn(verifyCode(...details))}
     />
   );
 }

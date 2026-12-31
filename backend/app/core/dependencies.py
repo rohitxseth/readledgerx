@@ -9,9 +9,11 @@ from app.config.llm_config import get_langchain_llm
 from app.core.exceptions import AuthenticationError, EntityNotFoundError
 from app.database import get_db
 from app.integrations.google_books import GoogleBooksClient
+from app.integrations.resend import ResendClient
 from app.interfaces.repository_interfaces import IUserRepository
 from app.repositories.audit_repository import AuditRepository
 from app.repositories.book_repository import BookRepository
+from app.repositories.login_code_repository import LoginCodeRepository
 from app.repositories.reading_repository import ReadingRepository
 from app.repositories.user_repository import UserRepository
 from app.schemas.models import User
@@ -19,7 +21,6 @@ from app.services.auth_service import AuthService
 from app.services.book_intelligence import BookIntelligenceService
 from app.services.book_service import BookService
 from app.services.demo_service import DemoService
-from app.services.password_hasher import BcryptPasswordHasher
 from app.services.reading_service import ReadingService
 from app.services.token_service import TokenService
 
@@ -31,8 +32,12 @@ def get_llm() -> BaseChatModel | None:
     return get_langchain_llm()
 
 
-def get_auth_service() -> AuthService:
-    return AuthService(hasher=BcryptPasswordHasher(), token_service=TokenService())
+def get_auth_service(conn: AsyncConnection = db_connection) -> AuthService:
+    return AuthService(
+        codes=LoginCodeRepository(conn),
+        email_client=ResendClient(),
+        token_service=TokenService(),
+    )
 
 
 def get_user_repository(conn: AsyncConnection = db_connection) -> UserRepository:
@@ -68,7 +73,7 @@ def get_demo_service(conn: AsyncConnection = db_connection) -> DemoService:
 
 
 async def authenticate(token: str, user_repo: IUserRepository) -> User:
-    payload = get_auth_service().decode_token(token)
+    payload = TokenService().decode_token(token)
     if not payload:
         raise AuthenticationError("Invalid authentication credentials")
 

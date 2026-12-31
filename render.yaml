@@ -20,6 +20,8 @@ services:
         sync: false
       - key: GOOGLE_BOOKS_API_KEY
         sync: false
+      - key: RESEND_API_KEY
+        sync: false
       - key: JWT_SECRET_KEY
         generateValue: true
       - key: OPENAI_MODEL
@@ -34,3 +36,7 @@ services:
         value: 50
       - key: DAILY_DEMOS_TOTAL
         value: 100
+      - key: DAILY_CODES_PER_EMAIL
+        value: 10
+      - key: DAILY_CODES_TOTAL
+        value: 90

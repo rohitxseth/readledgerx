@@ -1,36 +1,25 @@
 import { useState } from "react";
 import { REPO_URL } from "../config/constants";
-import PasswordInput from "./PasswordInput";
+import LoginForm from "./LoginForm";
 
 const reducedMotion = () =>
   window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 
-function LandingPage({ onDemo, onLogin, onRegister }) {
-  const [isLogin, setIsLogin] = useState(true);
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [error, setError] = useState({ demo: "", form: "" });
-  const [busy, setBusy] = useState(null);
-  const [touched, setTouched] = useState(false);
+function LandingPage({ onDemo, onSendCode, onVerify }) {
+  const [error, setError] = useState("");
+  const [starting, setStarting] = useState(false);
 
-  async function run(source, action) {
-    setError({ demo: "", form: "" });
-    setBusy(source);
+  async function startDemo() {
+    setError("");
+    setStarting(true);
     try {
-      await action();
+      await onDemo();
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Something went wrong.";
-      setError({ demo: "", form: "", [source]: message });
-      setBusy(null);
+      setError(err instanceof Error ? err.message : "Something went wrong.");
+      setStarting(false);
     }
   }
 
-  function handleSubmit(e) {
-    e.preventDefault();
-    run("form", () => (isLogin ? onLogin : onRegister)(email, password));
-  }
-
-  const action = isLogin ? "Log in" : "Register";
   const still = reducedMotion();
 
   return (
@@ -49,19 +38,19 @@ function LandingPage({ onDemo, onLogin, onRegister }) {
           <button
             type="button"
             className="landing-primary"
-            onClick={() => run("demo", onDemo)}
-            disabled={busy !== null}
+            onClick={startDemo}
+            disabled={starting}
           >
-            {busy === "demo" ? "Starting demo…" : "Try the demo"}
+            {starting ? "Starting demo…" : "Try the demo"}
           </button>
           <a className="landing-secondary" href={REPO_URL}>
             View the code
           </a>
         </div>
         <p className="landing-hint">No sign-up. It opens with sample books.</p>
-        {error.demo && (
+        {error && (
           <div className="error landing-error" role="alert">
-            {error.demo}
+            {error}
           </div>
         )}
 
@@ -96,50 +85,7 @@ function LandingPage({ onDemo, onLogin, onRegister }) {
         />
       </section>
 
-      <section id="account" className="auth-box" aria-label={action}>
-        <h2>{isLogin ? "Log in to your account" : "Create an account"}</h2>
-        <form
-          onSubmit={handleSubmit}
-          onPointerDown={() => setTouched(true)}
-          onFocus={() => setTouched(true)}
-        >
-          <input
-            type="email"
-            placeholder="Email"
-            aria-label="Email"
-            autoComplete="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            readOnly={!touched}
-            required
-          />
-          <PasswordInput
-            placeholder="Password"
-            aria-label="Password"
-            autoComplete={isLogin ? "current-password" : "new-password"}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            readOnly={!touched}
-            required
-          />
-          <button type="submit" disabled={busy !== null}>
-            {action}
-          </button>
-        </form>
-        {error.form && (
-          <div className="error" role="alert">
-            {error.form}
-          </div>
-        )}
-        <div className="auth-toggle">
-          {isLogin ? "Don't have an account?" : "Already have an account?"}
-        </div>
-        <div className="auth-toggle-btn">
-          <button type="button" onClick={() => setIsLogin(!isLogin)}>
-            {isLogin ? "Register" : "Log in"}
-          </button>
-        </div>
-      </section>
+      <LoginForm onSendCode={onSendCode} onVerify={onVerify} />
     </main>
   );
 }

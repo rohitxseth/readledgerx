@@ -1,8 +1,9 @@
 import logging
+from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, EmailStr, field_validator
-from sqlalchemy.exc import IntegrityError
+from fastapi import APIRouter, Depends, status
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, EmailStr, Field, StringConstraints, field_validator
 
 from app.core.dependencies import (
     get_audit_repository,
@@ -10,7 +11,7 @@ from app.core.dependencies import (
     get_demo_service,
     get_user_repository,
 )
-from app.core.usage_limits import charge_demo, charge_signup
+from app.core.usage_limits import charge_code, charge_demo, charge_signup
 from app.interfaces.repository_interfaces import IAuditRepository, IUserRepository
 from app.services.auth_service import AuthService
 from app.services.demo_service import DEMO_SESSION, DemoService
@@ -19,66 +20,82 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
-_BCRYPT_MAX_BYTES = 72
+Name = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)
+]
 
 
-class Credentials(BaseModel):
+class CodeRequest(BaseModel):
     email: EmailStr
-    password: str
 
     @field_validator("email")
     @classmethod
     def _normalize_email(cls, email: str) -> str:
         return email.lower()
 
-    @field_validator("password")
-    @classmethod
-    def _fits_bcrypt(cls, password: str) -> str:
-        # bcrypt rejects longer input; the limit is bytes, not characters.
-        if len(password.encode()) > _BCRYPT_MAX_BYTES:
-            raise ValueError(
-                "Password is too long. Use at most 72 bytes; accented letters "
-                "and emoji take more than one byte each."
-            )
-        return password
+
+class CodeCheck(CodeRequest):
+    code: str = Field(pattern="^[0-9]{6}$")
+    name: Name | None = None
 
 
 class AuthResponse(BaseModel):
     token: str
     user_id: str
     user_email: str
+    user_name: str | None
 
 
-@router.post(
-    "/register", response_model=AuthResponse, status_code=status.HTTP_201_CREATED
-)
-async def register(
-    request: Credentials,
+class NameNeeded(BaseModel):
+    name_needed: bool = True
+
+
+@router.post("/code", status_code=status.HTTP_204_NO_CONTENT)
+async def send_code(
+    request: CodeRequest,
+    auth_service: AuthService = Depends(get_auth_service),
+):
+    if await auth_service.has_fresh_code(request.email):
+        return
+    await charge_code(request.email)
+    await auth_service.send_code(request.email)
+
+
+@router.post("/verify", response_model=AuthResponse | NameNeeded)
+async def verify(
+    request: CodeCheck,
     user_repo: IUserRepository = Depends(get_user_repository),
     audit: IAuditRepository = Depends(get_audit_repository),
     auth_service: AuthService = Depends(get_auth_service),
 ):
-    if await user_repo.get_by_email(request.email):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST, detail="Email already registered"
+    if not await auth_service.check_code(request.email, request.code):
+        logger.warning("Failed login for %s", request.email)
+        return JSONResponse(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            content={
+                "detail": "That code is wrong or has expired. "
+                "You can ask for a new one."
+            },
         )
 
-    await charge_signup()
-    try:
-        user = await user_repo.create(
-            request.email, auth_service.hash_password(request.password)
-        )
-    except IntegrityError:
-        # Lost a race with a concurrent registration for the same email.
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST, detail="Email already registered"
-        ) from None
+    user = await user_repo.get_by_email(request.email)
+    name = (user and user.name) or request.name
+    if not name:
+        return NameNeeded()
 
-    # Shares the request's connection with user_repo, so the audit row commits
-    # together with the new user or not at all.
-    await audit.record(user.id, "user_registered", {"email": user.email})
+    await auth_service.discard_code(request.email)
+    if user:
+        await user_repo.record_login(user.id, name)
+        await audit.record(user.id, "user_logged_in", {"email": user.email})
+    else:
+        await charge_signup()
+        user = await user_repo.create(request.email, name)
+        await audit.record(user.id, "user_registered", {"email": user.email})
+
     token = auth_service.create_access_token({"sub": str(user.id)})
-    return AuthResponse(token=token, user_id=str(user.id), user_email=user.email)
+    return AuthResponse(
+        token=token, user_id=str(user.id), user_email=user.email, user_name=name
+    )
 
 
 @router.post("/demo", response_model=AuthResponse, status_code=status.HTTP_201_CREATED)
@@ -90,29 +107,6 @@ async def start_demo(
     await charge_demo()
     user = await demo_service.create_guest()
     token = auth_service.create_access_token({"sub": str(user.id)}, DEMO_SESSION)
-    return AuthResponse(token=token, user_id=str(user.id), user_email=user.email)
-
-
-@router.post("/login", response_model=AuthResponse)
-async def login(
-    request: Credentials,
-    user_repo: IUserRepository = Depends(get_user_repository),
-    audit: IAuditRepository = Depends(get_audit_repository),
-    auth_service: AuthService = Depends(get_auth_service),
-):
-    user = await user_repo.get_by_email(request.email)
-    if not (
-        user
-        and user.hashed_password
-        and auth_service.verify_password(request.password, user.hashed_password)
-    ):
-        logger.warning("Failed login for %s", request.email)
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid email or password",
-        )
-
-    await user_repo.update_last_login(user.id)
-    await audit.record(user.id, "user_logged_in", {"email": user.email})
-    token = auth_service.create_access_token({"sub": str(user.id)})
-    return AuthResponse(token=token, user_id=str(user.id), user_email=user.email)
+    return AuthResponse(
+        token=token, user_id=str(user.id), user_email=user.email, user_name=user.name
+    )

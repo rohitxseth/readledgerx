@@ -6,13 +6,17 @@ from datetime import UTC, datetime, timedelta
 import httpx
 
 from app.config.settings import settings
-from app.core.dependencies import get_demo_service
+from app.core.dependencies import get_auth_service, get_demo_service
 from app.core.exceptions import ExternalServiceError
 from app.integrations.google_books import GoogleBooksClient
 from app.main import app
+from app.services.auth_service import AuthService
 from app.services.demo_service import SAMPLE_READING, DemoService
+from app.services.token_service import TokenService
 from tests.conftest import (
     FakeBookRepository,
+    FakeEmailClient,
+    FakeLoginCodeRepository,
     FakeReadingRepository,
     FakeSearchClient,
     FakeUserRepository,
@@ -95,7 +99,12 @@ async def test_only_expired_guests_are_deleted():
 
 async def test_the_demo_route_signs_the_visitor_in_as_a_new_guest():
     service, users, *_ = _service(stored=[DUNE])
-    app.dependency_overrides = {get_demo_service: lambda: service}
+    app.dependency_overrides = {
+        get_demo_service: lambda: service,
+        get_auth_service: lambda: AuthService(
+            FakeLoginCodeRepository(), FakeEmailClient(), TokenService()
+        ),
+    }
     try:
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(

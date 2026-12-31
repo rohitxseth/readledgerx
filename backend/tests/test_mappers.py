@@ -23,23 +23,23 @@ def test_user_mapper_from_db_basic():
     row = {
         "id": uuid.uuid4(),
         "email": "test@example.com",
-        "password_hash": "hashed",
+        "name": "Asha",
         "created_at": datetime.now(UTC),
     }
     user = UserMapper.from_db(row)
     assert user.email == "test@example.com"
-    assert user.hashed_password == "hashed"
+    assert user.name == "Asha"
 
 
-def test_user_mapper_handles_null_password():
+def test_user_mapper_handles_an_account_without_a_name():
     row = {
         "id": uuid.uuid4(),
-        "email": "oauth@example.com",
-        "password_hash": None,
+        "email": "guest@example.com",
+        "name": None,
         "created_at": datetime.now(UTC),
     }
     user = UserMapper.from_db(row)
-    assert user.hashed_password is None
+    assert user.name is None
 
 
 # ---------------------------------------------------------------------------

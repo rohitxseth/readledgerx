@@ -9,7 +9,13 @@ class User(BaseModel):
     id: UUID
     email: str
     created_at: datetime
-    hashed_password: str | None = None
+    name: str | None = None
+
+
+class LoginCode(BaseModel):
+    code_hash: str
+    sent_at: datetime
+    wrong_guesses: int = 0
 
 
 class Book(BaseModel):
