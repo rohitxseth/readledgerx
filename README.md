@@ -121,7 +121,7 @@ The two adapters map onto the same service calls:
 
 A rule violation reads the same through both. Logging 500 pages of a 412-page book returns `400` with *"'Dune' only has 412 pages left (0/412 read). Try logging 412 pages instead."* over REST, and that sentence as the chat reply. `tests/test_adapter_equivalence.py` runs every shared operation through both adapters against identical fakes and asserts the same service calls, the same resulting state and the same result or error message.
 
-The API also has `/auth/register`, `/auth/login`, `/auth/demo` (a guest account with sample books, deleted after 8 days), `/chat/sessions`, `/chat/history`, and `POST /chat/message`, which runs one chat turn without streaming. Every API route except `/auth/*` and `/health` requires `Authorization: Bearer <JWT>`; the WebSocket takes the token in its first frame.
+The API also has `/auth/register`, `/auth/login`, `/auth/demo` (a guest account with sample books, signed in for 15 minutes), `/chat/sessions`, `/chat/history`, and `POST /chat/message`, which runs one chat turn without streaming. Every API route except `/auth/*` and `/health` requires `Authorization: Bearer <JWT>`; the WebSocket takes the token in its first frame.
 
 ### One chat turn
 
@@ -257,7 +257,7 @@ The root `Dockerfile` builds one image that serves the API, the WebSocket and th
 
 - **Secrets to set:** `DATABASE_URL` (a plain `postgresql://` URL works; use the direct connection, not the pooled one), `OPENAI_API_KEY` and `GOOGLE_BOOKS_API_KEY`. Render generates `JWT_SECRET_KEY`.
 - **Daily caps:** `DAILY_REQUESTS_PER_USER`, `DAILY_REQUESTS_TOTAL`, `DAILY_SIGNUPS_TOTAL` and `DAILY_DEMOS_TOTAL` bound what a public instance can spend. They reset at midnight UTC and default to 0 (unlimited). Over the limit, REST returns `429` and the chat replies with the reason.
-- **Demo guests:** each visitor gets their own account, so nobody sees anyone else's changes. Expired guests are deleted when the next one starts.
+- **Demo guests:** each visitor gets their own account, so nobody sees anyone else's changes. The login lasts 15 minutes, and guests older than a day are deleted when the next one starts.
 - **Releases:** pushing to `deploy-production` deploys once GitHub Actions passes. It runs both test suites, then builds the image and starts it against an empty PostgreSQL.
 - **Health checks:** point the host at `/livez`, which leaves the database idle. `/health` also checks the database.
 
@@ -269,18 +269,18 @@ The root `Dockerfile` builds one image that serves the API, the WebSocket and th
 - **Dates are in UTC.** "Today" can be a day behind or ahead of the reader's own.
 - **Book data follows Google Books.** Search keeps English-language results only, and a volume with no page count is stored as 500 pages, so progress on it is approximate.
 - **Past conversations aren't shown in the UI.** A page reload starts a new chat session. `/chat/sessions` and `/chat/history` exist, but the frontend doesn't call them.
-- **No token revocation.** JWTs expire after 7 days; logout only removes the token from the browser.
+- **No token revocation.** JWTs expire after 7 days, or 15 minutes in the demo; logout only removes the token from the browser.
 - **No migrations.** `init_db.sql` only creates what is missing, so changing an existing table needs a manual step.
 
 ## Tests
 
 ```bash
 cd backend
-uv run pytest        # 306 tests, about 5 s
+uv run pytest        # 307 tests, about 5 s
 
 cd ../frontend
 npm install
-npm test             # 15 tests (Vitest + Testing Library)
+npm test             # 20 tests (Vitest + Testing Library)
 ```
 
 The backend suite needs no database, network, LLM or `.env`. Repositories, the Google Books client and the LLM are in-memory fakes, and the REST routes and the WebSocket handler run in-process.
@@ -290,7 +290,7 @@ The backend suite needs no database, network, LLM or `.env`. Repositories, the G
 | Chat agent, tools and turn handling | 105 |
 | Domain services (`BookService`, `ReadingService`) | 89 |
 | REST and chat adapter equivalence | 40 |
-| Auth (service and routes) | 20 |
+| Auth (service and routes) | 21 |
 | Matching titles, authors and editions | 24 |
 | Mappers | 9 |
 | Public deployment (caps, input sizes, config) | 9 |

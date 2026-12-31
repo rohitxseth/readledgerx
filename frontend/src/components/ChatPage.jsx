@@ -78,7 +78,7 @@ function ChatPage({ onLogout }) {
 
       {demo && (
         <p className="demo-note">
-          You're in a private demo with sample books. It is deleted after 8 days.
+          You're in a private demo with sample books. It lasts 15 minutes.
         </p>
       )}
 

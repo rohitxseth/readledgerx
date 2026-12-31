@@ -13,8 +13,8 @@ from app.schemas.models import Book, User
 
 logger = logging.getLogger(__name__)
 
-# A day longer than the 7-day token, so a guest is never deleted mid-session.
-GUEST_LIFETIME = timedelta(days=8)
+DEMO_SESSION = timedelta(minutes=15)
+GUEST_LIFETIME = timedelta(days=1)
 
 SAMPLE_READING = [
     ("Atomic Habits", "3kMB0QEACAAJ", {9: 0.18, 6: 0.2, 3: 0.14}),

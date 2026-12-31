@@ -52,6 +52,16 @@ export function isDemo() {
   return localStorage.getItem("demo") === "true";
 }
 
+export function demoHasEnded() {
+  if (!isDemo()) return false;
+  try {
+    const payload = getToken().split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    return JSON.parse(atob(payload)).exp * 1000 <= Date.now();
+  } catch {
+    return false;
+  }
+}
+
 export function logout() {
   localStorage.removeItem("token");
   localStorage.removeItem("demo");
