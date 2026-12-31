@@ -23,12 +23,13 @@ from app.chat.session_manager import (
 )
 from app.core.dependencies import (
     authenticate,
+    db_connection,
     get_current_user,
     get_user_repository,
 )
 from app.core.exceptions import DomainException, UsageLimitError
 from app.core.usage_limits import charge_current_user, charge_request
-from app.database import async_engine, get_db
+from app.database import async_engine
 from app.schemas.chat import ChatRequest, ChatResponse
 from app.schemas.models import User
 
@@ -45,7 +46,7 @@ router = APIRouter(prefix="/chat", tags=["chat"])
 async def handle_message(
     request: ChatRequest,
     current_user: User = Depends(get_current_user),
-    conn: AsyncConnection = Depends(get_db),
+    conn: AsyncConnection = db_connection,
 ):
     return ChatResponse(**await process_message(request, current_user, conn))
 
@@ -125,7 +126,7 @@ async def ws_chat(websocket: WebSocket):
 async def list_sessions(
     current_user: User = Depends(get_current_user),
     limit: int = Query(50, ge=1, le=200),
-    conn: AsyncConnection = Depends(get_db),
+    conn: AsyncConnection = db_connection,
 ):
     sessions = await get_user_sessions(conn, current_user.id, limit=limit)
     return {"sessions": sessions}
@@ -136,7 +137,7 @@ async def get_history(
     session_id: UUID = Query(...),
     limit: int = Query(50, ge=1, le=200),
     current_user: User = Depends(get_current_user),
-    conn: AsyncConnection = Depends(get_db),
+    conn: AsyncConnection = db_connection,
 ):
     session = await load_session(conn, session_id)
     if not session or session["user_id"] != current_user.id:

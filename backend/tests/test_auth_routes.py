@@ -5,12 +5,15 @@ Covers the fixes for emails being case-sensitive, over-long passwords
 crashing bcrypt with a 500, and the registration audit row being lost.
 """
 
+from datetime import UTC, datetime
+
 import httpx
 import pytest
 
 from app.core.dependencies import (
     get_audit_repository,
     get_auth_service,
+    get_demo_service,
     get_user_repository,
 )
 from app.main import app
@@ -104,6 +107,27 @@ async def test_a_72_byte_password_works_with_real_bcrypt(repos):
 
     assert registered.status_code == 201
     assert logged_in.status_code == 200
+
+
+class _Guests:
+    async def create_guest(self):
+        return await FakeUserRepository().create("guest@guest.readledger.in", None)
+
+
+def _minutes_left(response: httpx.Response) -> float:
+    claims = TokenService().decode_token(response.json()["token"])
+    return (claims["exp"] - datetime.now(UTC).timestamp()) / 60
+
+
+async def test_a_demo_login_lasts_15_minutes_and_an_account_login_a_week(repos):
+    app.dependency_overrides[get_demo_service] = _Guests
+
+    demo = await _post("/auth/demo")
+    account = await _post("/auth/register", email="reader@example.com", password="pw")
+
+    assert demo.status_code == account.status_code == 201
+    assert _minutes_left(demo) == pytest.approx(15, abs=0.1)
+    assert _minutes_left(account) == pytest.approx(7 * 24 * 60, abs=0.1)
 
 
 # ---------------------------------------------------------------------------

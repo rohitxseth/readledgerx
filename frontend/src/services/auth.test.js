@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { isDemo, login, logout, register, startDemo } from "./auth";
+import { demoHasEnded, isDemo, login, logout, register, startDemo } from "./auth";
 
 function memoryStorage() {
   const items = new Map();
@@ -69,4 +69,28 @@ test("the demo is remembered until the visitor signs in or logs out", async () =
   await startDemo();
   logout();
   expect(isDemo()).toBe(false);
+});
+
+function saveToken(minutesLeft) {
+  const exp = Date.now() / 1000 + minutesLeft * 60;
+  localStorage.setItem("token", `header.${btoa(JSON.stringify({ exp }))}.signature`);
+}
+
+test("a demo ends when its token runs out", () => {
+  localStorage.setItem("demo", "true");
+  saveToken(1);
+  expect(demoHasEnded()).toBe(false);
+  saveToken(-1);
+  expect(demoHasEnded()).toBe(true);
+});
+
+test("an account's token is left for the server to judge", () => {
+  saveToken(-1);
+  expect(demoHasEnded()).toBe(false);
+});
+
+test("a demo token that can't be read is left for the server to judge", () => {
+  localStorage.setItem("demo", "true");
+  localStorage.setItem("token", "opaque");
+  expect(demoHasEnded()).toBe(false);
 });

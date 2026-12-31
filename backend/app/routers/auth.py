@@ -13,7 +13,7 @@ from app.core.dependencies import (
 from app.core.usage_limits import charge_demo, charge_signup
 from app.interfaces.repository_interfaces import IAuditRepository, IUserRepository
 from app.services.auth_service import AuthService
-from app.services.demo_service import DemoService
+from app.services.demo_service import DEMO_SESSION, DemoService
 
 logger = logging.getLogger(__name__)
 
@@ -89,7 +89,7 @@ async def start_demo(
     """Sign in as a new guest with sample books, without registering."""
     await charge_demo()
     user = await demo_service.create_guest()
-    token = auth_service.create_access_token({"sub": str(user.id)})
+    token = auth_service.create_access_token({"sub": str(user.id)}, DEMO_SESSION)
     return AuthResponse(token=token, user_id=str(user.id), user_email=user.email)
 
 
