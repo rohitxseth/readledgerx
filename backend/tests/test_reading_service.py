@@ -437,6 +437,12 @@ def library():
     return service, user_id, dune, hobbit
 
 
+async def _entries(service, user_id) -> list[tuple]:
+    sessions = service.reading_repo._sessions
+    owned = [s for s in sessions if s.user_id == user_id]
+    return sorted([(s.book_id, s.pages_read, s.session_date.date()) for s in owned], key=str)
+
+
 async def test_pages_left_says_where_they_are(library):
     service, user_id, dune, _ = library
     await service.add_reading_session(user_id, dune.id, 100, _days_ago(1))
@@ -478,6 +484,132 @@ async def test_a_page_moves_to_the_right_book(library):
 
     assert (result.action, result.progress.pages_read) == ("replace", 250)
     assert await service.get_book_progress(user_id, dune.id) is None
+
+
+async def test_a_page_moves_to_the_right_book_even_from_one_further_along(library):
+    service, user_id, dune, hobbit = library
+    for days_ago, pages in ((3, 200), (1, 56)):
+        await service.add_reading_session(user_id, hobbit.id, pages, _days_ago(days_ago))
+    before = await _entries(service, user_id)
+    await service.log_reading(user_id, hobbit.id, action="set", on_page=120)
+
+    result = await service.log_reading(user_id, dune.id, action="replace", on_page=120)
+
+    assert (result.restored.title, result.restored.pages_read) == ("The Hobbit", 256)
+    dune_today = (dune.id, 120, _days_ago(0).date())
+    assert await _entries(service, user_id) == sorted([*before, dune_today], key=str)
+
+
+@pytest.mark.parametrize("change", [
+    {"action": "reduce", "pages": 12},
+    {"action": "set", "on_page": 10},
+    {"action": "set", "on_page": 80},
+    {"action": "remove"},
+])
+async def test_undo_puts_back_what_was_taken_off(library, change):
+    service, user_id, dune, hobbit = library
+    for days_ago, pages in ((4, 30), (2, 40), (1, 10)):
+        await service.add_reading_session(user_id, dune.id, pages, _days_ago(days_ago))
+    await service.add_reading_session(user_id, hobbit.id, 25)
+    before = await _entries(service, user_id)
+
+    await service.log_reading(user_id, dune.id, **change)
+    undone = await service.undo_last_log(user_id)
+
+    assert undone.session is None
+    assert (undone.book.id, undone.progress.pages_read) == (dune.id, 80)
+    assert await _entries(service, user_id) == before
+
+
+async def test_undo_goes_back_one_change_at_a_time(library):
+    service, user_id, dune, _ = library
+    totals = [100, 60, 75, 20]
+    await service.log_reading(user_id, dune.id, pages=100)
+    for change in ({"on_page": 60}, {"pages": 15}, {"on_page": 20}):
+        await service.log_reading(user_id, dune.id, **change)
+
+    seen = [(await service.get_book_progress(user_id, dune.id)).pages_read]
+    for _ in range(3):
+        seen.append((await service.undo_last_log(user_id)).progress.pages_read)
+    assert seen == totals[::-1]
+
+
+async def test_a_refused_correction_leaves_a_book_where_it_was_moved(library):
+    service, user_id, dune, hobbit = library
+    await service.add_reading_session(user_id, dune.id, 350)
+    await service.log_reading(user_id, dune.id, action="set", on_page=310)
+    moved = await _entries(service, user_id)
+
+    with pytest.raises(BusinessLogicError, match="only has 300 pages"):
+        await service.log_reading(user_id, hobbit.id, action="replace", on_page=310)
+
+    assert await _entries(service, user_id) == moved
+    assert (await service.undo_last_log(user_id)).progress.pages_read == 350
+
+
+@pytest.mark.parametrize("title, pages, left", [("Dune", 20, (42, 90)), ("The Hobbit", 12, (62, 78))])
+async def test_correcting_pages_taken_off_takes_off_the_right_ones(library, title, pages, left):
+    service, user_id, dune, hobbit = library
+    await service.add_reading_session(user_id, dune.id, 62, _days_ago(1))
+    await service.add_reading_session(user_id, hobbit.id, 90, _days_ago(1))
+    await service.log_reading(user_id, dune.id, action="reduce", pages=12)
+
+    meant = dune if title == "Dune" else hobbit
+    result = await service.log_reading(user_id, meant.id, action="replace", pages=pages)
+
+    assert (result.action, result.pages_reduced) == ("reduce", pages)
+    assert (result.restored and result.restored.title) == (None if meant is dune else "Dune")
+    assert sorted(entry[1] for entry in await _entries(service, user_id)) == sorted(left)
+
+
+async def test_a_page_after_taking_pages_off_is_where_they_are(library):
+    service, user_id, dune, _ = library
+    await service.add_reading_session(user_id, dune.id, 62)
+    await service.log_reading(user_id, dune.id, action="reduce", pages=12)
+
+    result = await service.log_reading(user_id, dune.id, action="replace", on_page=45)
+
+    assert (result.action, result.progress.pages_read) == ("replace", 45)
+
+
+@pytest.mark.parametrize("on_page", [None, 0, 40])
+async def test_removing_the_wrong_book_is_corrected_in_one_step(library, on_page):
+    service, user_id, dune, hobbit = library
+    await service.add_reading_session(user_id, dune.id, 62)
+    kept = await _entries(service, user_id)
+    await service.add_reading_session(user_id, hobbit.id, 40)
+    await service.log_reading(user_id, dune.id, action="remove")
+
+    result = await service.log_reading(user_id, hobbit.id, action="replace", on_page=on_page)
+
+    assert (result.action, result.book.title) == ("remove", "The Hobbit")
+    assert (result.restored.title, result.restored.pages_read) == ("Dune", 62)
+    assert await _entries(service, user_id) == kept
+
+
+@pytest.mark.parametrize("change", [{"pages": 20}, {"on_page": 60}, {"percentage": 20}, {"pages_left": 240}])
+async def test_an_amount_after_a_removal_is_logged_not_removed(library, change):
+    service, user_id, dune, hobbit = library
+    await service.add_reading_session(user_id, dune.id, 62)
+    await service.add_reading_session(user_id, hobbit.id, 40)
+    await service.log_reading(user_id, dune.id, action="remove")
+
+    result = await service.log_reading(user_id, hobbit.id, action="replace", **change)
+
+    assert (result.action, result.progress.pages_read) == ("replace", 60)
+    assert result.restored.pages_read == 62
+
+
+async def test_a_removed_book_named_again_is_put_back(library):
+    service, user_id, dune, _ = library
+    await service.add_reading_session(user_id, dune.id, 62)
+    before = await _entries(service, user_id)
+    await service.log_reading(user_id, dune.id, action="remove")
+
+    result = await service.log_reading(user_id, dune.id, action="replace")
+
+    assert (result.action, result.pages, result.restored) == ("replace", 62, None)
+    assert await _entries(service, user_id) == before
 
 
 async def test_pages_read_count_even_if_a_page_comes_along(library):

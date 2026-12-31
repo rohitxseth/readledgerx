@@ -1,12 +1,21 @@
+from contextlib import AbstractAsyncContextManager
 from datetime import UTC, date, datetime
+from operator import attrgetter
 from uuid import UUID
 
-from sqlalchemy import Select, delete, desc, func, insert, select, update
+from sqlalchemy import Row, Select, Table, delete, desc, func, insert, select, update
+from sqlalchemy.dialects.postgresql import insert as upsert
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.domain.mappers import BookProgressMapper, ReadingSessionMapper
-from app.models import books, reading_sessions
-from app.schemas.models import BookProgress, DailyPages, ReadingSession
+from app.models import books, reading_removals, reading_sessions
+from app.schemas.models import (
+    BookProgress,
+    DailyPages,
+    LogAction,
+    ReadingSession,
+    UndoneChange,
+)
 
 
 def _progress_query(user_id: UUID) -> Select:
@@ -32,6 +41,15 @@ def _progress_query(user_id: UUID) -> Select:
             books.c.page_count,
             books.c.thumbnail_url,
         )
+    )
+
+
+def _newest(table: Table, user_id: UUID) -> Select:
+    return (
+        select(table)
+        .where(table.c.user_id == user_id)
+        .order_by(desc(table.c.created_at), desc(table.c.id))
+        .limit(1)
     )
 
 
@@ -109,7 +127,11 @@ class ReadingRepository:
         return [DailyPages(**row._mapping) for row in await self.conn.execute(stmt)]
 
     async def reduce_reading_progress(
-        self, user_id: UUID, book_id: UUID, pages_to_reduce: int
+        self,
+        user_id: UUID,
+        book_id: UUID,
+        pages_to_reduce: int,
+        action: LogAction = "reduce",
     ) -> dict:
         if pages_to_reduce < 0:
             raise ValueError("Pages to reduce must be positive")
@@ -133,8 +155,10 @@ class ReadingRepository:
         # Take pages off the newest sessions first: delete each one that is
         # used up entirely, and trim the one the reduction ends inside.
         remaining = pages_to_reduce
+        changed = []
         to_delete = []
         for session in sessions:
+            changed.append(session)
             if session.pages > remaining:
                 await self.conn.execute(
                     update(reading_sessions)
@@ -152,6 +176,7 @@ class ReadingRepository:
             await self.conn.execute(
                 delete(reading_sessions).where(reading_sessions.c.id.in_(to_delete))
             )
+        await self._keep(user_id, book_id, action, changed)
 
         return {
             "pages_reduced": pages_to_reduce - remaining,
@@ -174,27 +199,85 @@ class ReadingRepository:
         if difference > 0:
             await self.create_session(user_id, book_id, difference, session_date)
         elif difference < 0:
-            await self.reduce_reading_progress(user_id, book_id, -difference)
+            await self.reduce_reading_progress(user_id, book_id, -difference, "set")
+        elif progress:
+            await self._keep(user_id, book_id, "set", [])
 
     async def remove_book_tracking(self, user_id: UUID, book_id: UUID) -> int:
-        stmt = delete(reading_sessions).where(
-            reading_sessions.c.user_id == user_id,
-            reading_sessions.c.book_id == book_id,
-        )
-        return (await self.conn.execute(stmt)).rowcount
-
-    async def delete_latest_session(self, user_id: UUID) -> ReadingSession | None:
-        latest = (
-            select(reading_sessions.c.id)
-            .where(reading_sessions.c.user_id == user_id)
-            .order_by(desc(reading_sessions.c.created_at), desc(reading_sessions.c.id))
-            .limit(1)
-            .scalar_subquery()
-        )
         stmt = (
             delete(reading_sessions)
-            .where(reading_sessions.c.id == latest)
+            .where(
+                reading_sessions.c.user_id == user_id,
+                reading_sessions.c.book_id == book_id,
+            )
             .returning(reading_sessions)
         )
-        row = (await self.conn.execute(stmt)).first()
-        return ReadingSessionMapper.from_db(dict(row._mapping)) if row else None
+        removed = list(await self.conn.execute(stmt))
+        if removed:
+            await self._keep(user_id, book_id, "remove", removed)
+        return len(removed)
+
+    async def undo_last_change(self, user_id: UUID) -> UndoneChange | None:
+        entry = (await self.conn.execute(_newest(reading_sessions, user_id))).first()
+        removal = (await self.conn.execute(_newest(reading_removals, user_id))).first()
+        last = max(
+            filter(None, (entry, removal)), key=attrgetter("created_at"), default=None
+        )
+        if last is None:
+            return None
+
+        table = reading_sessions if last is entry else reading_removals
+        deleted = await self.conn.execute(delete(table).where(table.c.id == last.id))
+        if not deleted.rowcount:
+            return None
+        if last is removal:
+            await self._put_back(removal)
+            return UndoneChange(action=removal.action, book_id=removal.book_id)
+        session = ReadingSessionMapper.from_db(dict(entry._mapping))
+        return UndoneChange(action="add", book_id=entry.book_id, session=session)
+
+    def atomic(self) -> AbstractAsyncContextManager:
+        return self.conn.begin_nested()
+
+    async def _keep(
+        self, user_id: UUID, book_id: UUID, action: LogAction, sessions: list[Row]
+    ) -> None:
+        await self.conn.execute(
+            insert(reading_removals).values(
+                user_id=user_id,
+                book_id=book_id,
+                action=action,
+                sessions=[
+                    {
+                        "id": str(session.id),
+                        "pages": session.pages,
+                        "read_on": session.read_on.isoformat(),
+                        "created_at": session.created_at.isoformat(),
+                    }
+                    for session in sessions
+                ],
+                created_at=func.clock_timestamp(),
+            )
+        )
+
+    async def _put_back(self, removal: Row) -> None:
+        if not removal.sessions:
+            return
+        stmt = upsert(reading_sessions).values(
+            [
+                {
+                    "id": UUID(session["id"]),
+                    "user_id": removal.user_id,
+                    "book_id": removal.book_id,
+                    "pages": session["pages"],
+                    "read_on": date.fromisoformat(session["read_on"]),
+                    "created_at": datetime.fromisoformat(session["created_at"]),
+                }
+                for session in removal.sessions
+            ]
+        )
+        await self.conn.execute(
+            stmt.on_conflict_do_update(
+                index_elements=["id"], set_={"pages": stmt.excluded.pages}
+            )
+        )

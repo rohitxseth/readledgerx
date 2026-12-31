@@ -107,6 +107,7 @@ class ReadingLogResult(BaseModel):
     pages_reduced: int | None = None  # can be less than asked for
     sessions_removed: int | None = None
     progress: BookProgress | None = None  # None once the book is untracked
+    restored: BookProgress | None = None
 
 
 class BookPages(BaseModel):
@@ -130,7 +131,14 @@ class ReadingStats(BaseModel):
     forecast: Forecast | None = None
 
 
+class UndoneChange(BaseModel):
+    action: LogAction
+    book_id: UUID
+    session: ReadingSession | None = None
+
+
 class UndoResult(BaseModel):
-    session: ReadingSession
+    action: LogAction
+    session: ReadingSession | None = None
     book: Book | None = None
     progress: BookProgress | None = None  # None if it was the book's only entry

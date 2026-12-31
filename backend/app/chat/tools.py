@@ -90,8 +90,9 @@ LOG_READING_DEF = {
                         "just logged had the wrong number of pages or the wrong book, "
                         "even a finished one: repeat that entry with the right ones, "
                         "and the same number if only the book was wrong. "
-                        "'reduce' to take pages off. 'remove' to stop tracking the book "
-                        "and drop everything logged for it, never just one entry."
+                        "'reduce' to take pages off, but 'replace' if they change how "
+                        "many you just took off. 'remove' to stop tracking the book and "
+                        "drop everything logged for it, never just one entry."
                     ),
                 },
                 "pages": {
@@ -244,7 +245,8 @@ UNDO_LAST_LOG_DEF = {
     "function": {
         "name": "undo_last_log",
         "description": (
-            "Undo the user's most recent reading entry, whichever book it was for. "
+            "Undo the last change to the user's reading, whichever book it was for: a "
+            "new entry, pages taken off or a book removed. "
             "Use for 'undo that', 'undo my last log', 'I logged that by mistake'. "
             "Takes no arguments — the backend knows which entry was last, so do "
             "not work out an amount and call log_reading with reduce instead. "
@@ -525,14 +527,17 @@ async def execute_log_reading(args: dict, context: dict) -> dict:
             [ui.text(e.message, style="warning")], ["Show my progress", "Help"]
         )
 
+    back = result.restored
+    aside = f" **'{back.title}'** is back on page {back.pages_read}." if back else ""
     if result.action == "remove":
+        message = f"I've removed **'{book.title}'** from your tracking list."
+        style = "success"
+        if not result.sessions_removed:
+            message = f"**'{book.title}'** isn't on your list."
+            style = "info"
+            aside = aside or ' "Undo that" brings back a book you just removed.'
         return _reply(
-            [
-                ui.text(
-                    f"I've removed **'{book.title}'** from your tracking list.",
-                    style="success",
-                )
-            ],
+            [ui.text(message + aside, style=style)],
             ["Show my progress", "Search books"],
         )
 
@@ -546,7 +551,7 @@ async def execute_log_reading(args: dict, context: dict) -> dict:
         "replace": f"Changed your last entry to **{amount}** of **'{book.title}'**{day}.",
     }[result.action]
 
-    elements = [ui.text(message, style="success")]
+    elements = [ui.text(message + aside, style="success")]
     if result.progress:
         elements.append(ui.book_progress_card(result.progress.model_dump(mode="json")))
     return _reply(elements, ["Log more pages", "Show my progress", "Search books"])
@@ -725,8 +730,9 @@ async def execute_undo_last_log(args: dict, context: dict) -> dict:
         return _reply([ui.text(e.message, style="info")], ["Show my progress", "Help"])
 
     title = result.book.title if result.book else "that book"
-    pages = result.session.pages_read
-    if pages:
+    if result.session is None:
+        message = f"Undone: **'{title}'** is back to where it was."
+    elif pages := result.session.pages_read:
         message = f"Undid your last entry: **{pages} pages** of **'{title}'**."
         if result.progress is None:
             message += (
