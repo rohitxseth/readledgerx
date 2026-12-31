@@ -10,12 +10,12 @@ import uuid
 from contextlib import asynccontextmanager
 
 import pytest
-from langchain_core.messages import AIMessageChunk
+from langchain_core.messages import AIMessageChunk, SystemMessage
 from pydantic import ValidationError
 from sqlalchemy.dialects import postgresql
 from starlette.testclient import TestClient
 
-from app.chat import chat_service, session_manager
+from app.chat import chat_service, session_manager, ui
 from app.core.dependencies import get_current_user
 from app.database import get_db
 from app.main import app
@@ -74,6 +74,17 @@ async def test_ui_payload_is_stored_as_an_object():
     assert conn.params[0]["ui_payload"] == payload
 
 
+async def test_tool_calls_are_stored_as_a_list():
+    conn = _RecordingConn(row={"id": uuid.uuid4()})
+    calls = [{"name": "undo_last_log", "args": {}, "outcome": "Undone."}]
+
+    await session_manager.add_message(
+        conn, uuid.uuid4(), "assistant", "Undone.", tool_calls=calls
+    )
+
+    assert conn.params[0]["tool_calls"] == calls
+
+
 async def test_new_session_metadata_is_stored_as_an_object():
     row = {"id": uuid.uuid4(), "user_id": USER.id, "metadata": {}}
     conn = _RecordingConn(row=row)
@@ -107,9 +118,22 @@ def stored_turn(monkeypatch):
         return session
 
     async def add_message(
-        conn, session_id, role, content=None, message_type="text", ui_payload=None
+        conn,
+        session_id,
+        role,
+        content=None,
+        message_type="text",
+        ui_payload=None,
+        tool_calls=None,
     ):
-        saved.append({"role": role, "content": content, "ui_payload": ui_payload})
+        saved.append(
+            {
+                "role": role,
+                "content": content,
+                "ui_payload": ui_payload,
+                "tool_calls": tool_calls,
+            }
+        )
         return f"msg-{len(saved)}"
 
     async def get_conversation_history(conn, session_id, limit=50):
@@ -143,6 +167,64 @@ async def test_the_stored_reply_is_what_was_said(stored_turn, monkeypatch):
 
     assert stored_turn[1]["content"] == "Sure."
     assert stored_turn[1]["ui_payload"]["elements"][0]["content"] == "Sure."
+
+
+async def test_what_a_reply_did_is_stored_with_it(stored_turn, monkeypatch):
+    calls = [{"name": "undo_last_log", "args": {}, "outcome": "Undone."}]
+
+    async def run(self, user_input, history):
+        self.calls += calls
+        return {
+            "response": ui.composite([ui.text("Undone.")]),
+            "session_updates": {},
+            "suggestions": [],
+        }
+
+    monkeypatch.setattr(chat_service.RouterAgent, "run", run)
+    await chat_service.process_message(ChatRequest(message="undo"), USER, None)
+
+    assert [m["tool_calls"] for m in stored_turn] == [None, calls]
+
+
+async def test_a_turn_knows_what_was_logged_last(stored_turn, monkeypatch):
+    seen = []
+
+    async def run(self, user_input, history):
+        seen.append(self.context["last_log"])
+        for name, args in [("log_reading", {"pages": 20}), ("show_progress", {})]:
+            self.calls.append({"name": name, "args": args, "outcome": "Done."})
+        return {
+            "response": ui.composite([]),
+            "session_updates": {},
+            "suggestions": [],
+        }
+
+    monkeypatch.setattr(chat_service.RouterAgent, "run", run)
+    for _ in range(2):
+        await chat_service.process_message(ChatRequest(message="20 pages"), USER, None)
+
+    assert seen == [{}, {"pages": 20}]
+
+
+async def test_text_and_cards_stream_as_different_frames(stored_turn, monkeypatch):
+    sent = []
+
+    async def run(self, user_input, history):
+        for element in [{"type": "text_chunk", "content": "Hm"}, {"type": "text_restart"}, ui.book_list([])]:
+            await self.stream_callback(element)
+        return {"response": ui.composite([]), "session_updates": {}, "suggestions": []}
+
+    async def send(frame):
+        sent.append({key: value for key, value in frame.items() if key != "session_id"})
+
+    monkeypatch.setattr(chat_service.RouterAgent, "run", run)
+    await chat_service.process_message(ChatRequest(message="hi"), USER, None, send)
+
+    assert sent[:3] == [
+        {"type": "text_chunk", "content": "Hm"},
+        {"type": "text_restart"},
+        {"type": "element", "element": {"type": "book_list", "books": []}},
+    ]
 
 
 async def test_a_storage_failure_fails_the_turn(stored_turn, monkeypatch):
@@ -221,7 +303,11 @@ class _RecordingLLM:
 
 
 def _transcript(messages) -> list[tuple[str, str]]:
-    return [(type(m).__name__, m.content) for m in messages[1:]]  # skip the system prompt
+    return [
+        (type(m).__name__, m.content)
+        for m in messages
+        if not isinstance(m, SystemMessage)
+    ]
 
 
 async def test_the_current_message_reaches_the_llm_once(stored_turn, monkeypatch):

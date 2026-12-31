@@ -10,6 +10,9 @@ LIBRARY = {
 }
 
 
+_ANSWERED_IN_WORDS = {"not logging", "questions", "talking", "words", "after a save"}
+
+
 @dataclass
 class Click:
     action: str
@@ -26,7 +29,12 @@ class Case:
     session: tuple[str, int, int] | None = None
     picks: int | None = None
     suggests: int = 0
+    cards: bool | None = None
     empty: bool = False
+
+    def __post_init__(self):
+        if self.cards is None and self.group in _ANSWERED_IN_WORDS:
+            self.cards = False
 
 
 def _ago(days: int) -> date:
@@ -162,7 +170,7 @@ CASES = [
     Case("follow-ups", ["I'm giving up on Atomic Habits", "yes, remove it"], {"Atomic Habits": None}),
     Case("follow-ups", ["what should I read next?", "add the last one"], picks=-1),
     Case("follow-ups", ["find me The Name of the Wind", "track the third one"]),
-    Case("follow-ups", ["what should I read next?", "start the third one"], picks=3),
+    Case("follow-ups", ["give me three books to read next", "start the third one"], picks=3),
     Case("follow-ups", ["log 20 pages", "no, that was for The Hobbit"], {"The Hobbit": 254}),
     Case("follow-ups", ["I read 20 pages of Dune", "and another 10"], {"Dune": 92}),
     Case("follow-ups", ["what's my most read book?", "how much is left in it?"], says=["58"]),
@@ -172,8 +180,8 @@ CASES = [
     Case("follow-ups", ["I read 30 pages of Dune", "oh wait it was only 13"], {"Dune": 75}),
     Case("follow-ups", ["read 14 pages of The Hobbit", "scrap that"]),
     Case("follow-ups", ["finished Dune", "oops no, I meant The Hobbit"], {"The Hobbit": 292}),
-    Case("follow-ups", ["suggest a good sci-fi book", "what's the second one about?"], says=[r"\w"]),
-    Case("follow-ups", ["what should I read after The Hobbit?", "add the second one"], picks=2),
+    Case("follow-ups", ["suggest three good sci-fi books", "what's the second one about?"], says=[r"\w"], cards=False),
+    Case("follow-ups", ["suggest two books to read after The Hobbit", "add the second one"], picks=2),
     Case("follow-ups", ["books by Andy Weir", "start the last one"], picks=-1),
     Case("follow-ups", ["what am I reading?", "8 pages of the second one"], {"The Hobbit": 242}),
     Case("follow-ups", ["I'm done with Dune!", "wait no, Atomic Habits is the one I finished"], {"Atomic Habits": 320}),
@@ -187,7 +195,7 @@ CASES = [
     Case("corrections", ["drop 5 pages from The Hobbit"], {"The Hobbit": 229}),
     Case("corrections", ["delete Dune from my books please"], {"Dune": None}),
     Case("corrections", ["put me back to page 150 in Atomic Habits"], {"Atomic Habits": 150}),
-    Case("questions", ["show my progress"], says=["Dune", "Hobbit", "Atomic Habits"]),
+    Case("questions", ["show my progress"], says=["Dune", "Hobbit", "Atomic Habits"], cards=True),
     Case("questions", ["which book am I closest to finishing?"], says=["Hobbit"]),
     Case("questions", ["what's my most read book?"], says=["Hobbit"]),
     Case("questions", ["what did I read most recently?"], says=["Dune"]),
@@ -211,13 +219,13 @@ CASES = [
     Case("questions", ["am I closer to finishing The Hobbit or Atomic Habits?"], says=["Hobbit"]),
     Case("questions", ["how many pages have I read this month?"], says=[r"\b462\b"]),
     Case("questions", ["what's my reading pace for Dune?"], says=[r"\b31\b"]),
-    Case("questions", ["if I do 50 pages a day how long for Dune?"], says=[r"\b7\b"]),
+    Case("questions", ["if I do 50 pages a day how long for Dune?"], says=[r"\b7\b|week"]),
     Case("questions", [f"I want to finish Atomic Habits by {_ago(-11).day} {_ago(-11):%B %Y}, how much per day?"], says=[r"\b14\b"]),
     Case("questions", ["how much did I read last week?"], says=[rf"\b{LAST_WEEK}\b"]),
     Case("questions", ["what percent of Dune have I read?"], says=[r"\b15"]),
-    Case("next book", ["what should I read next?"], suggests=2),
-    Case("next book", ["suggest something like Dune"], suggests=2),
-    Case("next book", ["I loved The Hobbit, what else is like it?"], suggests=2),
+    Case("next book", ["what should I read next?"], suggests=1),
+    Case("next book", ["suggest something like Dune"], suggests=1),
+    Case("next book", ["I loved The Hobbit, what else is like it?"], suggests=1),
     Case("next book", ["recommend a short fantasy novel"], suggests=1),
     Case("next book", ["any good books about building habits?"], suggests=1),
     Case("next book", ["books by Ayn Rand"], says=["Fountainhead"]),
@@ -231,6 +239,56 @@ CASES = [
     Case("next book", ["I want to get into philosophy, where do I start?"], suggests=1),
     Case("next book", ["got anything under 200 pages?"], suggests=1),
     Case("next book", ["do you have The Martian?"], says=["Martian"]),
+    Case("next book", ["suggest me a book to read"], suggests=1),
+    Case("next book", ["Search books", "you suggest"], suggests=1),
+    Case("next book", ["give me three sci-fi books"], suggests=3),
+    Case("next book", ["suggest two books for a long flight"], suggests=2),
+    Case("next book", ["what should I read next?", "Something shorter"], suggests=1),
+    Case("next book", ["what should I read next?", "Something different"], suggests=1),
+    Case("next book", ["suggest me a book to read", "no, another one"], suggests=1),
+    Case("next book", ["I read 20 pages of Dune, what should I read after it?"], {"Dune": 82}, suggests=1),
+    Case("words", ["what does my library look like?", "what does each book point at?"], says=[r"\w"]),
+    Case("words", ["show my progress", "which one is the longest?"], says=["Dune"]),
+    Case("words", ["show my progress", "how much is left in the first one?"], says=["350"]),
+    Case("words", ["how far am I in Dune?"], says=[r"\b62\b"]),
+    Case("words", ["compare Dune and The Hobbit for me"], says=["Hobbit"]),
+    Case("words", ["which of my books is the most fun?"], says=["Hobbit|Dune|Habits"]),
+    Case("words", ["what themes do my books share?"], says=[r"\w"]),
+    Case("words", ["who wrote the books I'm reading?"], says=["Herbert", "Tolkien", "Clear"]),
+    Case("words", ["when did I last read The Hobbit?"], says=[rf"(?i)yesterday|\b{_ago(1).day}\b"]),
+    Case("words", ["did I read more of Dune or The Hobbit?"], says=["Hobbit"]),
+    Case("words", ["have I finished anything yet?"], says=["(?i)not |n't|n’t|yet|none|no,"]),
+    Case("words", ["I read 20 pages of Dune", "how much is left now?"], {"Dune": 82}, says=["330"]),
+    Case("words", ["I read 20 pages of Dune", "is it worth finishing?"], {"Dune": 82}, says=[r"\w"]),
+    Case("words", ["books by Ayn Rand", "which one should I start with?"], says=[r"\w"]),
+    Case("words", ["what should I read next?", "why that one?"], says=[r"\w"]),
+    Case("words", ["what should I read next?", "how long is it?"], says=[r"\d"]),
+    Case("words", ["Search books"], says=[r"\?"]),
+    Case("words", ["I want to search for a book"], says=[r"\?"]),
+    Case("words", ["what am I forgetting to read lately?"], says=["Habits"]),
+    Case("words", ["ok nice, I'll read more tomorrow"], says=[r"\w"]),
+    Case("follow-ups", ["I read 20 pages of The Hobbit", "and 17 pages of Dune on 26 December"], {"The Hobbit": 254, "Dune": 79}),
+    Case("follow-ups", ["I'm on page 250 of The Hobbit", "oops, I meant Atomic Habits"], {"Atomic Habits": 250}),
+    Case("follow-ups", ["I'm on page 120 of Dune", "sorry, that was Sapiens"], {"Sapiens": 120}),
+    Case("follow-ups", ["I'm on page 120 of Dune", "no wait, page 102"], {"Dune": 102}),
+    Case("follow-ups", ["I'm halfway through Dune", "sorry, I meant Sapiens"], {"Sapiens": 221}),
+    Case("after a save", ["I'm on page 120 of Dune", "wow really?"], {"Dune": 120}, says=[r"\w"]),
+    Case("after a save", ["I read 20 pages of Dune", "how far am I in it?"], {"Dune": 82}, says=["82"]),
+    Case("after a save", ["read 14 pages of The Hobbit", "when will I finish it?"], {"The Hobbit": 248}, says=["(?i)january|day"]),
+    Case("after a save", ["I'm on page 120 of Dune", "how many pages did I read today?"], {"Dune": 120}, says=["79"]),
+    Case("after a save", ["log 30 pages of Dune", "what's it about again?"], {"Dune": 92}, says=["Arrakis|desert|spice|Paul"]),
+    Case("after a save", ["log 30 pages of Dune", "nice, thanks!"], {"Dune": 92}, says=[r"\w"]),
+    Case("after a save", ["start tracking Sapiens", "how long is it?"], {"Sapiens": 0}, says=["443"]),
+    Case("after a save", ["undo my last log", "how far am I in Dune now?"], {"Dune": 41}, says=["41"]),
+    Case("after a save", ["finished The Hobbit", "how many books have I finished?"], {"The Hobbit": 292}, says=["(?i)1|one"]),
+    Case("cards", ["what does my library look like?"], says=["Dune", "Hobbit", "Atomic Habits"], cards=True),
+    Case("cards", ["show me my books, most read first"], says=["(?s)Hobbit.*Habits.*Dune"], cards=True),
+    Case("cards", ["let me see everything I'm tracking"], says=["Dune", "Hobbit", "Atomic Habits"], cards=True),
+    Case("cards", ["show my Dune progress"], says=["Dune"], never_says=["Habits"], cards=True),
+    Case("cards", ["how far am I in Dune?", "show me all my books"], says=["Habits"], cards=True),
+    Case("cards", ["I read 20 pages of Dune"], {"Dune": 82}, cards=True),
+    Case("cards", ["start tracking Sapiens"], {"Sapiens": 0}, cards=True),
+    Case("cards", ["books about stoicism"], cards=True),
     Case("talking", ["hey! how's it going?"], says=[r"\w"]),
     Case("talking", ["thanks, that's really helpful"], says=[r"\w"]),
     Case("talking", ["I'm finding Dune a bit slow, is it worth sticking with?"], says=["slow|pac|patien|world|time"], never_says=["available", "support", "can't recommend"]),

@@ -106,8 +106,11 @@ CREATE TABLE IF NOT EXISTS chat_messages (
     content TEXT,
     message_type TEXT NOT NULL DEFAULT 'text',
     ui_payload JSONB,
+    tool_calls JSONB,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS tool_calls JSONB;
 
 CREATE INDEX IF NOT EXISTS idx_chat_messages_session ON chat_messages(session_id);
 CREATE INDEX IF NOT EXISTS idx_chat_messages_created ON chat_messages(session_id, created_at ASC);

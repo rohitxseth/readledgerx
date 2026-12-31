@@ -24,6 +24,11 @@ from app.services.book_service import BookService
 
 logger = logging.getLogger(__name__)
 
+
+class TryAgain(Exception):
+    pass
+
+
 _LISTED_ID = {
     "type": "string",
     "description": "The id beside the book, when they pick one from a list on screen.",
@@ -32,8 +37,9 @@ _LISTED_ID = {
 _NOT_SAVED = {
     "plan_or_opinion": "Nothing was saved, because you haven't said how far you read.",
     "someone_else": "Nothing was saved, because only your own reading is tracked.",
+    "gave_up": "Nothing was removed. Do you want it off your list?",
     "considering": "Nothing was added. Do you want it on your list?",
-    "not_listed": "Nothing was added. That list is shorter than that, so which book?",
+    "no_such_position": "Nothing was added. That list is shorter than that, so which book?",
 }
 
 LOG_READING_DEF = {
@@ -54,34 +60,51 @@ LOG_READING_DEF = {
                         "correction",
                         "plan_or_opinion",
                         "someone_else",
+                        "gave_up",
                     ],
                     "description": (
                         "What they told you. 'read_it': they read these pages, "
-                        "reached this point or finished, alone or with someone. "
+                        "reached this point or finished, alone or with someone, "
+                        "whatever they thought of it. "
                         "'correction': they want what was saved changed or removed. "
-                        "'plan_or_opinion': they mean to read it, or are praising or "
-                        "rating it. 'someone_else': only another person read it."
+                        "'plan_or_opinion': they mean to read it, or only praise or "
+                        "rate it. 'someone_else': only another person read it. "
+                        "'gave_up': they are dropping a book, but haven't asked you to "
+                        "remove it or said yes to that."
                     ),
                 },
-                "book_title": {"type": "string", "description": "Title of the book."},
+                "book_title": {
+                    "type": "string",
+                    "description": (
+                        "Title of the book. If they logged the wrong book, the right one."
+                    ),
+                },
                 "google_books_id": _LISTED_ID,
                 "action": {
                     "type": "string",
                     "enum": list(get_args(LogAction)),
                     "description": (
                         "'add' for pages just read (the default). 'set' for where "
-                        "they are now, or to correct it: a page, a percentage, or "
+                        "they are now, or to correct it: on_page, a percentage, or "
                         "100 percent when they finished it. 'replace' when what they "
-                        "just logged had the wrong number of pages or the wrong book: "
-                        "repeat that entry with the right ones. 'reduce' to take pages "
-                        "off. 'remove' to stop tracking the book."
+                        "just logged had the wrong number of pages or the wrong book, "
+                        "even a finished one: repeat that entry with the right ones, "
+                        "and the same number if only the book was wrong. "
+                        "'reduce' to take pages off. 'remove' to stop tracking the book "
+                        "and drop everything logged for it, never just one entry."
                     ),
                 },
                 "pages": {
                     "type": "integer",
                     "description": (
-                        "From what they said. Leave it out if they gave no number, "
-                        "and they will be asked."
+                        "How many they read, from what they said. Leave it out if they "
+                        "never gave a number, and they will be asked."
+                    ),
+                },
+                "on_page": {
+                    "type": "integer",
+                    "description": (
+                        "Instead of pages, when they say which page they are on."
                     ),
                 },
                 "percentage": {"type": "number"},
@@ -106,16 +129,27 @@ SEARCH_BOOKS_DEF = {
     "function": {
         "name": "search_books",
         "description": (
-            "Search for an author, title, genre or topic the user named. When they "
-            "want ideas for what to read, use recommend_books instead."
+            "Search for an author, title, genre or topic the user named, and list what "
+            "is found. When they want ideas for what to read, or a good book about "
+            "something, use recommend_books instead. When they ask about a book, answer "
+            "from what you know."
         ),
         "parameters": {
             "type": "object",
             "properties": {
+                "basis": {
+                    "type": "string",
+                    "enum": ["asked_to_find", "asked_about_a_book"],
+                    "description": (
+                        "What they told you. 'asked_to_find': they want to find or see "
+                        "books. 'asked_about_a_book': they want to know something about "
+                        "a book, such as what it is about or if it is any good."
+                    ),
+                },
                 "query": {"type": "string"},
                 "search_by": {"type": "string", "enum": ["title", "author"]},
             },
-            "required": ["query"],
+            "required": ["basis", "query"],
         },
     },
 }
@@ -125,36 +159,42 @@ SHOW_PROGRESS_DEF = {
     "function": {
         "name": "show_progress",
         "description": (
-            "Show reading progress, for one book or across all tracked books. "
-            "Also answers ranking and superlative questions — use sort_by with "
-            "limit=1 for questions like 'what is my most read book?' "
-            "(sort_by=pages_read), 'what did I read most recently?' "
-            "(sort_by=last_read), or 'which book am I closest to finishing?' "
-            "(sort_by=percent_complete, filter=in_progress). Do not ask the user "
-            "to pick a book first; call this directly."
+            "Put cards for their books on screen: a cover and a progress bar each. "
+            "Only when they ask to see, show or list their books. A question about "
+            "their reading, such as 'what am I reading?' or 'how far am I in this "
+            "one?', needs words, not cards."
         ),
         "parameters": {
             "type": "object",
             "properties": {
+                "basis": {
+                    "type": "string",
+                    "enum": ["asked_to_see", "asked_a_question"],
+                    "description": (
+                        "What they told you. 'asked_to_see': they want to look at their "
+                        "books. 'asked_a_question': words are enough to answer them."
+                    ),
+                },
                 "book_title": {
                     "type": "string",
-                    "description": "Only for a specific book. Omit for questions about all books.",
+                    "description": "Only when they ask to see one book.",
                 },
                 "filter": {
                     "type": "string",
                     "enum": list(get_args(ProgressFilter)),
-                    "description": "Restrict to books in this state. Combine with sort_by for e.g. closest to finishing.",
+                    "description": "Only show books in this state.",
                 },
                 "sort_by": {
                     "type": "string",
                     "enum": list(get_args(ProgressSort)),
-                    "description": "Rank results highest-first by this measure.",
+                    "description": "Show the highest first by this measure.",
                 },
                 "limit": {
                     "type": "integer",
-                    "description": "Return at most this many books. Use 1 for superlative questions.",
+                    "description": "Show at most this many books.",
                 },
             },
+            "required": ["basis"],
         },
     },
 }
@@ -174,11 +214,17 @@ START_TRACKING_DEF = {
             "properties": {
                 "basis": {
                     "type": "string",
-                    "enum": ["asked_to_add", "started_it", "considering", "not_listed"],
+                    "enum": [
+                        "asked_to_add",
+                        "started_it",
+                        "considering",
+                        "no_such_position",
+                    ],
                     "description": (
                         "What they told you. 'considering': they are thinking about "
-                        "reading it but haven't asked you to add it. 'not_listed': "
-                        "they picked a position past the end of the list on screen."
+                        "reading it but haven't asked you to add it. "
+                        "'no_such_position': they picked by position, but the list on "
+                        "screen is shorter than that, such as the third of two."
                     ),
                 },
                 "book_title": {"type": "string"},
@@ -199,7 +245,7 @@ UNDO_LAST_LOG_DEF = {
         "name": "undo_last_log",
         "description": (
             "Undo the user's most recent reading entry, whichever book it was for. "
-            "Use for 'undo that', 'undo my last log', 'I didn't mean to log that'. "
+            "Use for 'undo that', 'undo my last log', 'I logged that by mistake'. "
             "Takes no arguments — the backend knows which entry was last, so do "
             "not work out an amount and call log_reading with reduce instead. "
             "Always call it for an undo request, even if the conversation suggests "
@@ -245,14 +291,18 @@ RECOMMEND_BOOKS_DEF = {
     "function": {
         "name": "recommend_books",
         "description": (
-            "Show books this person might like next. Choose four real, published "
-            "books that fit what they asked for and what they have read, leaving out "
-            "books they already track. Each one is looked up first, and only those "
-            "that exist are shown."
+            "Suggest what to read next: one book, or as many as they ask for, up to "
+            "three. Choose real, published books that fit what they asked for and what "
+            "they have read, leaving out books they already track. Each is looked up "
+            "first, and only one that exists is shown."
         ),
         "parameters": {
             "type": "object",
             "properties": {
+                "how_many": {
+                    "type": "integer",
+                    "description": "The number they asked for. One if they gave none.",
+                },
                 "books": {
                     "type": "array",
                     "items": {
@@ -260,16 +310,20 @@ RECOMMEND_BOOKS_DEF = {
                         "properties": {
                             "title": {"type": "string"},
                             "author": {"type": "string"},
-                            "reason": {
+                            "pitch": {
                                 "type": "string",
-                                "description": "One sentence on why it suits them.",
+                                "description": (
+                                    "What to tell them, the way a friend would: one "
+                                    "or two short sentences that suggest the book by "
+                                    "name, in *italics*, and say why it suits them."
+                                ),
                             },
                         },
-                        "required": ["title", "author", "reason"],
+                        "required": ["title", "author", "pitch"],
                     },
                 },
             },
-            "required": ["books"],
+            "required": ["how_many", "books"],
         },
     },
 }
@@ -291,8 +345,10 @@ TOOL_STATUS = {
     "start_tracking": "Adding it to your books…",
     "undo_last_log": "Undoing that…",
     "reading_stats": "Adding up your pages…",
-    "recommend_books": "Picking a few books…",
+    "recommend_books": "Picking a book…",
 }
+
+LOOKUPS = {"search_books", "show_progress", "recommend_books"}
 
 _MAX_RECENT_RESULTS = 10
 _MAX_STORED_DESCRIPTION = 1000
@@ -321,12 +377,17 @@ _FILTER_LABELS = {
 
 
 def _reply(
-    elements: list[dict], suggestions: list[str], metadata_updates: dict | None = None
+    elements: list[dict],
+    suggestions: list[str | dict],
+    metadata_updates: dict | None = None,
+    suggests: bool = False,
 ) -> dict:
     return {
         "elements": elements,
         "suggestions": suggestions,
         "metadata_updates": metadata_updates or {},
+        "suggests": suggests,
+        "in_words": False,
     }
 
 
@@ -416,32 +477,31 @@ async def _resolve_book(
             [
                 ui.text(
                     f"I couldn't find a book matching **'{title}'**.", style="warning"
-                ),
-                ui.action_buttons(
-                    [
-                        ui.button(
-                            "Search Books", "search_books", "primary", {"query": title}
-                        )
-                    ]
-                ),
+                )
             ],
             ["Search books", "Help"],
         )
     return book, None
 
 
-def _refusal(args: dict, context: dict) -> dict | None:
-    basis = args.get("basis")
-    if basis == "not_listed" and _listed_volume_id(args, context):
-        return None
-    reason = _NOT_SAVED.get(basis)
+def _refusal(args: dict) -> dict | None:
+    reason = _NOT_SAVED.get(args.get("basis"))
     return reason and _reply(
         [ui.text(reason, style="info")], ["Show my progress", "Help"]
     )
 
 
+def _log_action(args: dict, context: dict) -> str:
+    action = args.get("action") or "add"
+    last_log = context.get("last_log") or {}
+    another_day = args.get("date") != last_log.get("date")
+    if action == "replace" and args.get("basis") == "read_it" and another_day:
+        return "add" if args.get("percentage") is None else "set"
+    return action
+
+
 async def execute_log_reading(args: dict, context: dict) -> dict:
-    if refusal := _refusal(args, context):
+    if refusal := _refusal(args):
         return refusal
 
     book, error = await _resolve_book(args.get("book_title", ""), context, args)
@@ -453,14 +513,17 @@ async def execute_log_reading(args: dict, context: dict) -> dict:
         result = await get_reading_service(context["conn"]).log_reading(
             context["user"].id,
             book.id,
-            action=args.get("action", "add"),
+            action=_log_action(args, context),
             pages=args.get("pages"),
             percentage=args.get("percentage"),
             pages_left=args.get("pages_left"),
+            on_page=args.get("on_page"),
             session_date=read_on,
         )
     except DomainException as e:
-        return _reply([ui.text(e.message, style="warning")], ["Show progress", "Help"])
+        return _reply(
+            [ui.text(e.message, style="warning")], ["Show my progress", "Help"]
+        )
 
     if result.action == "remove":
         return _reply(
@@ -468,44 +531,31 @@ async def execute_log_reading(args: dict, context: dict) -> dict:
                 ui.text(
                     f"I've removed **'{book.title}'** from your tracking list.",
                     style="success",
-                ),
-                ui.action_buttons(
-                    [
-                        ui.button("Show Progress", "show_progress", "secondary"),
-                        ui.button("Search Books", "search_books", "secondary"),
-                    ]
-                ),
+                )
             ],
-            ["Show progress", "Search books"],
+            ["Show my progress", "Search books"],
         )
 
     earlier = read_on and read_on.date() != datetime.now(UTC).date()
     day = f" for {read_on.day} {read_on:%B}" if earlier else ""
+    amount = f"{result.pages} pages" if args.get("pages") else f"page {result.pages}"
     message = {
         "add": f"Logged **{result.pages} pages** of **'{book.title}'**{day}.",
         "reduce": f"Reduced progress by **{result.pages_reduced} pages** for **'{book.title}'**.",
         "set": f"Set progress to **page {result.pages}** for **'{book.title}'**.",
-        "replace": f"Changed your last entry to **{result.pages} pages** of **'{book.title}'**{day}.",
+        "replace": f"Changed your last entry to **{amount}** of **'{book.title}'**{day}.",
     }[result.action]
 
     elements = [ui.text(message, style="success")]
     if result.progress:
         elements.append(ui.book_progress_card(result.progress.model_dump(mode="json")))
-    elements.append(
-        ui.action_buttons(
-            [
-                ui.button("Log More Pages", "log_reading", "primary", _book_ref(book)),
-                ui.button("Show All Progress", "show_progress", "secondary"),
-            ]
-        )
-    )
-    return _reply(
-        elements,
-        ["Log more pages", "Show progress", "Search books"],
-    )
+    return _reply(elements, ["Log more pages", "Show my progress", "Search books"])
 
 
 async def execute_search_books(args: dict, context: dict) -> dict:
+    if args.get("basis") == "asked_about_a_book":
+        raise TryAgain("There is nothing to look up. Answer from what you know.")
+
     query = args.get("query", "")
     search_by = args.get("search_by")
 
@@ -567,35 +617,20 @@ async def execute_show_progress(args: dict, context: dict) -> dict:
                     ui.text(
                         f"You haven't started reading **'{book_title}'** yet.",
                         style="info",
-                    ),
-                    ui.action_buttons(
-                        [
-                            ui.button(
-                                "Start Tracking",
-                                "start_tracking",
-                                "primary",
-                                _book_ref(book),
-                            )
-                        ]
-                    ),
+                    )
                 ],
-                ["Start tracking", "Show all progress"],
+                [
+                    ui.button("Start tracking it", "start_tracking", _book_ref(book)),
+                    "Show my progress",
+                ],
             )
 
-        elements = ui.single_book_progress(
-            f"Your progress on **'{book.title}'**:", progress.model_dump(mode="json")
-        )
-        elements.append(
-            ui.action_buttons(
-                [
-                    ui.button("Log Pages", "log_reading", "primary", _book_ref(book)),
-                    ui.button("Show All Progress", "show_progress", "secondary"),
-                ]
-            )
-        )
         return _reply(
-            elements,
-            ["Log pages", "Show all progress", "Search books"],
+            ui.single_book_progress(
+                f"Your progress on **'{book.title}'**:",
+                progress.model_dump(mode="json"),
+            ),
+            ["Log pages", "Show all my books", "Search books"],
         )
 
     all_progress = await reading_service.get_all_progress(
@@ -608,26 +643,15 @@ async def execute_show_progress(args: dict, context: dict) -> dict:
                 ui.text(
                     f"No books matching filter: **{_FILTER_LABELS.get(filter_by, filter_by)}**.",
                     style="info",
-                ),
-                ui.action_buttons(
-                    [
-                        ui.button("Show All Progress", "show_progress", "secondary"),
-                        ui.button("Search Books", "search_books", "secondary"),
-                    ]
-                ),
+                )
             ],
-            ["Show all progress", "Search books"],
+            ["Show all my books", "Search books"],
         )
 
     if not all_progress:
         return _reply(
-            [
-                ui.text("You haven't tracked any reading yet!", style="info"),
-                ui.action_buttons(
-                    [ui.button("Search for a Book", "search_books", "primary")]
-                ),
-            ],
-            ["Search books", "Help"],
+            [ui.text("You haven't tracked any reading yet!", style="info")],
+            ["Search books", "What should I read next?", "Help"],
         )
 
     single = len(all_progress) == 1 and limit == 1
@@ -644,30 +668,11 @@ async def execute_show_progress(args: dict, context: dict) -> dict:
             ui.text(header),
             ui.book_list([p.model_dump(mode="json") for p in all_progress]),
         ]
-    elements.append(
-        ui.action_buttons(
-            [
-                ui.button(
-                    "Completed Books",
-                    "show_progress",
-                    "secondary",
-                    {"filter": "completed"},
-                ),
-                ui.button(
-                    "In Progress",
-                    "show_progress",
-                    "secondary",
-                    {"filter": "in_progress"},
-                ),
-                ui.button("Search Books", "search_books", "secondary"),
-            ]
-        )
-    )
-    return _reply(elements, ["Log pages", "Search books", "Help"])
+    return _reply(elements, ["Log pages", "What should I read next?", "Search books"])
 
 
 async def execute_start_tracking(args: dict, context: dict) -> dict:
-    if refusal := _refusal(args, context):
+    if refusal := _refusal(args):
         return refusal
 
     book, error = await _resolve_book(args.get("book_title", ""), context, args)
@@ -679,7 +684,9 @@ async def execute_start_tracking(args: dict, context: dict) -> dict:
             context["user"].id, book.id, pages=args.get("pages") or 0
         )
     except DomainException as e:
-        return _reply([ui.text(e.message, style="warning")], ["Show progress", "Help"])
+        return _reply(
+            [ui.text(e.message, style="warning")], ["Show my progress", "Help"]
+        )
 
     progress = result.progress.model_dump(mode="json")
     if not result.created and not result.pages_logged:
@@ -687,7 +694,7 @@ async def execute_start_tracking(args: dict, context: dict) -> dict:
             ui.single_book_progress(
                 f"You're already tracking **'{book.title}'**!", progress
             ),
-            ["Log pages", "Show all progress", "Search books"],
+            ["Log pages", "Show all my books", "Search books"],
         )
 
     if result.created and result.pages_logged:
@@ -704,17 +711,8 @@ async def execute_start_tracking(args: dict, context: dict) -> dict:
         opening = f"Logged **{result.pages_logged} pages** of **'{book.title}'**."
 
     return _reply(
-        [
-            ui.text(opening, style="success"),
-            ui.book_progress_card(progress),
-            ui.action_buttons(
-                [
-                    ui.button("Log Pages", "log_reading", "primary", _book_ref(book)),
-                    ui.button("Show All Progress", "show_progress", "secondary"),
-                ]
-            ),
-        ],
-        ["Log pages", "Show progress", "Search books"],
+        [ui.text(opening, style="success"), ui.book_progress_card(progress)],
+        ["Log pages", "Show my progress", "Search books"],
     )
 
 
@@ -740,12 +738,7 @@ async def execute_undo_last_log(args: dict, context: dict) -> dict:
     elements = [ui.text(message, style="success")]
     if result.progress:
         elements.append(ui.book_progress_card(result.progress.model_dump(mode="json")))
-    elements.append(
-        ui.action_buttons(
-            [ui.button("Show All Progress", "show_progress", "secondary")]
-        )
-    )
-    return _reply(elements, ["Show progress", "Log pages", "Search books"])
+    return _reply(elements, ["Show my progress", "Log pages", "Search books"])
 
 
 def _describe_forecast(forecast: Forecast, args: dict) -> str:
@@ -803,13 +796,12 @@ async def execute_reading_stats(args: dict, context: dict) -> dict:
             finish_by=finish_by.date() if finish_by else None,
         )
     except DomainException as e:
-        return _reply([ui.text(e.message, style="warning")], ["Show progress", "Help"])
+        return _reply(
+            [ui.text(e.message, style="warning")], ["Show my progress", "Help"]
+        )
 
-    elements = [ui.text(_describe_stats(stats, args))]
-    if stats.progress:
-        elements.append(ui.book_progress_card(stats.progress.model_dump(mode="json")))
     return _reply(
-        elements,
+        [ui.text(_describe_stats(stats, args))],
         ["How about last week?", "Show my progress", "What should I read next?"],
     )
 
@@ -823,41 +815,45 @@ async def _look_up(service: BookService, pick: dict) -> Book | None:
 
 
 async def execute_recommend_books(args: dict, context: dict) -> dict:
-    picks = (args.get("books") or [])[: 2 * _MAX_RECOMMENDATIONS]
+    how_many = max(1, args.get("how_many") or 1)
+    picks = (args.get("books") or [])[:_MAX_RECOMMENDATIONS]
     service = get_book_service(context["conn"])
     found = await asyncio.gather(*(_look_up(service, pick) for pick in picks))
 
     tracked = {book.title.casefold() for book in context.get("reading") or []}
-    books, cards = [], []
-    for book, pick in zip(found, picks, strict=True):
-        if book and book.title.casefold() not in tracked:
-            books.append(book)
-            cards.append(
-                {**book.model_dump(mode="json"), "description": pick.get("reason")}
-            )
-    if not books:
+    matches = [
+        (book, (pick.get("pitch") or "").strip() or f"How about *{book.title}*?")
+        for book, pick in zip(found, picks, strict=True)
+        if book and book.title.casefold() not in tracked
+    ][:how_many]
+    if not matches:
+        reason = "They already track that." if any(found) else "That wasn't found."
+        raise TryAgain(f"{reason} Suggest a different book.")
+
+    books = [book for book, _ in matches]
+    remembered = {"recent_search_results": _compact_search_results(books)}
+    if how_many == 1:
+        [(book, pitch)] = matches
+        card = {**book.model_dump(mode="json"), "description": None}
         return _reply(
+            [ui.text(pitch), ui.book_list([card])],
             [
-                ui.text(
-                    "I couldn't confirm any good matches just now. "
-                    "Tell me a book you loved and I'll look again.",
-                    style="info",
-                )
+                ui.button("Add to my books", "start_tracking", _book_ref(book)),
+                "Something shorter",
+                "Something different",
             ],
-            ui.SEARCH_EXAMPLES,
+            remembered,
+            suggests=True,
         )
 
+    cards = [
+        {**book.model_dump(mode="json"), "description": pitch.replace("*", "")}
+        for book, pitch in matches
+    ]
     return _reply(
-        [
-            ui.text("Here's what I'd read next:"),
-            ui.book_list(cards[:_MAX_RECOMMENDATIONS]),
-        ],
+        [ui.text("Here's what I'd read next:"), ui.book_list(cards)],
         ["Track the first one", "Something shorter", "Something different"],
-        {
-            "recent_search_results": _compact_search_results(
-                books[:_MAX_RECOMMENDATIONS]
-            )
-        },
+        remembered,
     )
 
 
@@ -877,4 +873,6 @@ async def execute_tool(tool_name: str, args: dict, context: dict) -> dict:
     if not handler:
         logger.warning("Unknown tool requested: %s", tool_name)
         return _reply([ui.text(f"Unknown tool: {tool_name}", style="error")], ["Help"])
-    return await handler(args, context)
+    result = await handler(args, context)
+    result["in_words"] = args.get("basis") == "asked_a_question"
+    return result

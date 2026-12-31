@@ -1,3 +1,5 @@
+from app.schemas.models import BookProgress
+
 SEARCH_EXAMPLES = ["Sci-fi books", "Books by Ayn Rand", "Books about stoicism"]
 
 
@@ -5,19 +7,8 @@ def text(content: str, style: str = "default") -> dict:
     return {"type": "text", "content": content, "style": style}
 
 
-def action_buttons(buttons: list[dict], layout: str = "horizontal") -> dict:
-    return {"type": "action_buttons", "layout": layout, "buttons": buttons}
-
-
-def button(
-    label: str, action: str, variant: str = "primary", payload: dict | None = None
-) -> dict:
-    return {
-        "label": label,
-        "action": action,
-        "variant": variant,
-        "payload": payload or {},
-    }
+def button(label: str, action: str, payload: dict) -> dict:
+    return {"label": label, "action": action, "payload": payload}
 
 
 def progress(message: str, percent: int | None = None) -> dict:
@@ -109,6 +100,34 @@ def on_screen(elements: list[dict]) -> str:
                 for number, book in enumerate(element["books"], start=1)
             ]
     return "\n".join(lines)
+
+
+def books_on(elements: list[dict]) -> set[str]:
+    books = []
+    for element in elements:
+        if element["type"] == "book_progress":
+            books.append(element["data"])
+        elif element["type"] == "book_list":
+            books += element["books"]
+    return {describe_book(book) for book in books}
+
+
+def describe_library(reading: list[BookProgress]) -> str:
+    finished = [book for book in reading if book.pages_read >= book.total_pages]
+    unread = [book for book in reading if not book.pages_read]
+    current = [book for book in reading if 0 < book.pages_read < book.total_pages]
+    facts = [
+        f"They track {len(reading)} books: {len(current) or 'none'} in progress, "
+        f"{len(finished) or 'none'} finished, {len(unread) or 'none'} not started.",
+        f"Pages read in all: {sum(book.pages_read for book in reading)}.",
+    ]
+    if current or finished:
+        most_read = max(reading, key=lambda book: book.pages_read)
+        facts.append(f"Most pages read: {most_read.title}.")
+    if current:
+        closest = max(current, key=lambda book: book.progress_percentage)
+        facts.append(f"Closest to finishing: {closest.title}.")
+    return " ".join(facts)
 
 
 def describe_book(book: dict) -> str:

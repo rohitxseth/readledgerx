@@ -39,4 +39,4 @@ class ChatResponse(BaseModel):
     session_id: str
     message_id: str
     response: dict[str, Any]
-    suggestions: list[str] = []
+    suggestions: list[str | dict[str, Any]] = []

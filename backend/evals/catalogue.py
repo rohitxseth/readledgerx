@@ -117,6 +117,19 @@ A Psalm for the Wild-Built | Becky Chambers | 160 | science fiction short
 The Hitchhiker's Guide to the Galaxy | Douglas Adams | 224 | science fiction funny
 Three Men in a Boat | Jerome K. Jerome | 185 | funny classics
 The Old Man and the Sea | Ernest Hemingway | 127 | classics fiction short
+The Lathe of Heaven | Ursula K. Le Guin | 184 | science fiction short
+The Martian Chronicles | Ray Bradbury | 241 | science fiction short
+Animal Farm | George Orwell | 140 | classics fiction short
+A Gentleman in Moscow | Amor Towles | 462 | historical fiction
+The Remains of the Day | Kazuo Ishiguro | 245 | fiction classics
+Salt, Fat, Acid, Heat | Samin Nosrat | 462 | cooking
+The Food Lab | J. Kenji López-Alt | 958 | cooking science
+The Silk Roads | Peter Frankopan | 636 | history
+The Guns of August | Barbara W. Tuchman | 511 | history war
+SPQR | Mary Beard | 608 | history rome
+Kindred | Octavia E. Butler | 287 | science fiction history
+The Time Machine | H. G. Wells | 118 | science fiction classics short
+Kitchen Confidential | Anthony Bourdain | 312 | memoir cooking
 Animal Farm | George Orwell | 141 | classics fiction short
 The Little Prince | Antoine de Saint-Exupéry | 96 | classics fiction short
 Of Mice and Men | John Steinbeck | 107 | classics fiction short

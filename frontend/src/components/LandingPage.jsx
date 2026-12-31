@@ -58,8 +58,8 @@ function LandingPage({ onDemo, onSendCode, onVerify }) {
           <h2>How it's built</h2>
           <p>
             An LLM works out what you mean and writes the reply. Tested Python
-            services do the saving and counting, and a reply about their results
-            is checked against them before you see it.
+            services do the saving and counting, and every number in a reply is
+            checked against them before you see it.
           </p>
           <p>
             FastAPI, LangChain, PostgreSQL and React, by{" "}
