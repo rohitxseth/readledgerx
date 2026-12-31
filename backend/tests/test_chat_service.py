@@ -186,6 +186,26 @@ async def test_what_a_reply_did_is_stored_with_it(stored_turn, monkeypatch):
     assert [m["tool_calls"] for m in stored_turn] == [None, calls]
 
 
+async def test_a_turn_knows_what_was_logged_last(stored_turn, monkeypatch):
+    seen = []
+
+    async def run(self, user_input, history):
+        seen.append(self.context["last_log"])
+        for name, args in [("log_reading", {"pages": 20}), ("show_progress", {})]:
+            self.calls.append({"name": name, "args": args, "outcome": "Done."})
+        return {
+            "response": ui.composite([]),
+            "session_updates": {},
+            "suggestions": [],
+        }
+
+    monkeypatch.setattr(chat_service.RouterAgent, "run", run)
+    for _ in range(2):
+        await chat_service.process_message(ChatRequest(message="20 pages"), USER, None)
+
+    assert seen == [{}, {"pages": 20}]
+
+
 async def test_text_and_cards_stream_as_different_frames(stored_turn, monkeypatch):
     sent = []
 

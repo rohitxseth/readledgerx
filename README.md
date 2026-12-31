@@ -171,7 +171,7 @@ The model decides what you mean. Python decides what is true:
 - **Numbers are checked as they are typed.** A number that isn't in the conversation or the data never reaches the screen. The model gets another try, and after that you see the tool's own fixed wording.
 - **Suggestions have to exist.** You get one book unless you ask for more. It is looked up in Google Books and shown only if the title and author match. If they don't, the model picks another.
 - **Nothing is saved twice.** Each reply is stored with the tool calls behind it, and the model sees them in later turns. Before that, answering *"ok"* to a logged entry could log it again.
-- **Corrections are one step.** *"Make that 30"* replaces the last entry. If the new one doesn't fit, the old one is put back.
+- **Corrections are one step.** *"Make that 30"* replaces the last entry, and *"oops, I meant Atomic Habits"* moves it to the right book. If the new one doesn't fit, the old one is put back.
 
 ### Book resolution: a six-stage pipeline
 
@@ -274,6 +274,7 @@ The root `Dockerfile` builds one image that serves the API, the WebSocket and th
 
 - **It can still misread you.** The [evals](#evals) measure how often. Every change shows a card, and *"undo that"* takes back the last entry.
 - **The number check has edges.** It can't tell a right number from a wrong one that also appears in the data, and it doesn't read numbers written as words.
+- **Undo knows entries, not changes.** *"Undo that"* removes the last entry. After moving a book back or removing it, that is an earlier entry, not the change itself.
 - **Only reading is stored.** Goals, reminders, ratings and notes aren't supported, and the agent says so.
 - **Dates are in UTC.** "Today" can be a day behind or ahead of the reader's own.
 - **Book data follows Google Books.** Search keeps English-language results only, and a volume with no page count is stored as 500 pages, so progress on it is approximate.
@@ -285,7 +286,7 @@ The root `Dockerfile` builds one image that serves the API, the WebSocket and th
 
 ```bash
 cd backend
-uv run pytest        # 348 tests, about 5 s
+uv run pytest        # 361 tests, about 5 s
 
 cd ../frontend
 npm install
@@ -296,9 +297,9 @@ The backend suite needs no database, network, LLM or `.env`. Repositories, the G
 
 | Area | Tests |
 |------|------:|
-| Chat agent, tools and turn handling | 131 |
-| Domain services (`BookService`, `ReadingService`) | 89 |
-| REST and chat adapter equivalence | 43 |
+| Chat agent, tools and turn handling | 138 |
+| Domain services (`BookService`, `ReadingService`) | 91 |
+| REST and chat adapter equivalence | 47 |
 | Auth (codes, tokens, email and routes) | 31 |
 | Matching titles, authors and editions | 24 |
 | Mappers | 9 |
@@ -308,13 +309,13 @@ The backend suite needs no database, network, LLM or `.env`. Repositories, the G
 
 ### Evals
 
-The tests above use a scripted model, so they can't say whether the agent understands people. `backend/evals` can. It runs 253 conversations through the real model, against a real database and a fixed catalogue of books, and compares what was saved, said and shown with the right answer. *"My friend read 100 pages of Dune"* has to save nothing. *"Actually make that 30"* has to change the last entry and nothing else. *"How far am I in Dune?"* has to be answered without a card.
+The tests above use a scripted model, so they can't say whether the agent understands people. `backend/evals` can. It runs 259 conversations through the real model, against a real database and a fixed catalogue of books, and compares what was saved, said and shown with the right answer. *"My friend read 100 pages of Dune"* has to save nothing. *"Actually make that 30"* has to change the last entry and nothing else. *"How far am I in Dune?"* has to be answered without a card.
 
 | Two runs, `gpt-6-luna` | |
 |---|---:|
-| Conversations handled correctly | 505 of 506 |
-| Median time to the first words or card | 0.8 s |
-| Median time to a full reply | 1.5 s |
+| Conversations handled correctly | 516 of 518 |
+| Median time to the first words or card | 0.7 s |
+| Median time to a full reply | 1.3 s |
 | Replies that type out live | 99% |
 
 That flatters it, because the prompt and the checks were tuned on most of these conversations. On 44 it had never seen, an earlier version got 95%. They have since joined the set.

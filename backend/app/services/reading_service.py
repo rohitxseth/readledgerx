@@ -149,17 +149,20 @@ class ReadingService:
         pages: int | None = None,
         percentage: float | None = None,
         pages_left: int | None = None,
+        on_page: int | None = None,
         session_date: date | None = None,
     ) -> ReadingLogResult:
         if action not in get_args(LogAction):
             raise BusinessLogicError(f"Unknown action '{action}'.")
         if action == "replace":
             return await self._replace_last_log(
-                user_id, book_id, pages, percentage, pages_left, session_date
+                user_id, book_id, pages, percentage, pages_left, on_page, session_date
             )
         book = await self._require_book(book_id)
         if pages_left is not None:
             action, pages = "set", self._page_reached(book, pages_left)
+        elif on_page is not None and (pages is None or action == "set"):
+            action, pages = "set", on_page
 
         if action == "remove":
             removed = await self.reading_repo.remove_book_tracking(user_id, book_id)
@@ -196,6 +199,7 @@ class ReadingService:
         pages: int | None,
         percentage: float | None,
         pages_left: int | None,
+        on_page: int | None,
         session_date: date | None,
     ) -> ReadingLogResult:
         last = (await self.undo_last_log(user_id)).session
@@ -207,6 +211,7 @@ class ReadingService:
                 pages=pages,
                 percentage=percentage,
                 pages_left=pages_left,
+                on_page=on_page,
                 session_date=session_date or last.session_date,
             )
         except DomainException:
