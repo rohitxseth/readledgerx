@@ -60,6 +60,15 @@ CREATE TABLE IF NOT EXISTS reading_sessions (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+CREATE TABLE IF NOT EXISTS reading_removals (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    book_id UUID NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+    action TEXT NOT NULL CHECK (action IN ('set', 'reduce', 'remove')),
+    sessions JSONB NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 -- ==============================================================================
 -- INDEXES: Performance optimization for common query patterns
 -- ==============================================================================
@@ -76,6 +85,8 @@ CREATE INDEX IF NOT EXISTS idx_reading_sessions_read_on ON reading_sessions(read
 
 -- Reading Sessions: Composite index for user+book queries
 CREATE INDEX IF NOT EXISTS idx_rs_user_book ON reading_sessions(user_id, book_id);
+
+CREATE INDEX IF NOT EXISTS idx_reading_removals_user_id ON reading_removals(user_id);
 
 -- ==============================================================================
 -- CHAT_SESSIONS TABLE: Conversation sessions for the router-agent chat

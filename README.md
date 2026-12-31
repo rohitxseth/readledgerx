@@ -116,7 +116,7 @@ The two adapters map onto the same service calls:
 | Search | `GET /books/search?q=` | `search_books` | `BookService.search` |
 | Track a book | `POST /books/track` | `start_tracking` | `BookService.resolve` → `ReadingService.start_tracking` |
 | Log pages | `POST /reading/log` | `log_reading` | `BookService.resolve` → `ReadingService.log_reading` |
-| Undo last entry | `DELETE /reading/last` | `undo_last_log` | `ReadingService.undo_last_log` |
+| Undo last change | `DELETE /reading/last` | `undo_last_log` | `ReadingService.undo_last_log` |
 | Progress | `GET /progress` | `show_progress` | `ReadingService.get_all_progress` |
 | Totals, pace and finish dates | `GET /reading/stats` | `reading_stats` | `ReadingService.get_stats` |
 | Suggest books | chat only | `recommend_books` | `BookService.find`, once per suggestion |
@@ -171,7 +171,7 @@ The model decides what you mean. Python decides what is true:
 - **Numbers are checked as they are typed.** A number that isn't in the conversation or the data never reaches the screen. The model gets another try, and after that you see the tool's own fixed wording.
 - **Suggestions have to exist.** You get one book unless you ask for more. It is looked up in Google Books and shown only if the title and author match. If they don't, the model picks another.
 - **Nothing is saved twice.** Each reply is stored with the tool calls behind it, and the model sees them in later turns. Before that, answering *"ok"* to a logged entry could log it again.
-- **Corrections are one step.** *"Make that 30"* replaces the last entry, and *"oops, I meant Atomic Habits"* moves it to the right book. If the new one doesn't fit, the old one is put back.
+- **Corrections are one step.** *"Make that 30"* replaces the last entry, and *"oops, I meant Atomic Habits"* moves it to the right book and puts the wrong one back as it was. If the new one doesn't fit, nothing changes.
 
 ### Book resolution: a six-stage pipeline
 
@@ -254,7 +254,7 @@ WebSocket frames for one turn:
 ## Engineering decisions
 
 - **Services depend only on Protocols, and one composition root builds everything.** `BookService` and `ReadingService` are constructed from Protocol-typed dependencies and never name a concrete class. `tests/test_architecture.py` enforces both halves. It fails if a module in `services/` imports from `repositories/`, `integrations/` or the LLM-backed `BookIntelligenceService`, and it fails if any module other than `app/core/dependencies.py` constructs one of those implementations. ([DESIGN.md §1](./DESIGN.md#1-protocol-based-dependency-injection), [Composition root](./DESIGN.md#composition-root))
-- **Progress is derived from session rows and never stored.** `reading_sessions` has one row per logged entry. Pages read is a `SUM` at query time, and the percentage is computed from that and the book's page count. With no progress column, there is nothing to drift. Undo deletes the newest row, and lowering progress trims or deletes the newest rows. ([§6](./DESIGN.md#6-derived-reading-progress))
+- **Progress is derived from session rows and never stored.** `reading_sessions` has one row per logged entry. Pages read is a `SUM` at query time, and the percentage is computed from that and the book's page count. With no progress column, there is nothing to drift. Lowering progress trims or deletes the newest rows, and what it takes off is kept so that undo can put it back. ([§6](./DESIGN.md#6-derived-reading-progress))
 - **Login is an emailed code, with no passwords.** Six digits work once, for 10 minutes and at most five wrong guesses. Only a keyed hash is stored, and a wrong guess is counted even though the request fails. ([§3](./DESIGN.md#3-login-by-emailed-code))
 - **The audit write shares the registration's transaction.** `/auth/verify` writes a new user and its `audit_log` row through two repositories on the same request-scoped connection, opened with `engine.begin()`, so both commit or neither does, and the response waits for that commit. Login writes `last_login_at` and its audit row the same way. ([Other decisions](./DESIGN.md#other-decisions-worth-naming))
 - **One error boundary per chat turn.** `ws_chat` runs each turn in one transaction. Tools turn expected domain errors, such as an unknown book or too many pages, into ordinary replies. Anything unexpected propagates to one `try/except` in `ws_chat`, which rolls back the whole turn (user message, tool writes, assistant reply) and sends an error frame. LLM calls are the exception: the agent retries once if nothing has streamed yet, and the resolution pipeline falls back as described above. Over REST, `main.py` maps the same domain exceptions to 400, 401, 404 and 502. ([Other decisions](./DESIGN.md#other-decisions-worth-naming))
@@ -272,9 +272,8 @@ The root `Dockerfile` builds one image that serves the API, the WebSocket and th
 
 ## Known limitations
 
-- **It can still misread you.** The [evals](#evals) measure how often. Every change shows a card, and *"undo that"* takes back the last entry.
+- **It can still misread you.** The [evals](#evals) measure how often. Every change shows a card, and *"undo that"* takes back the last one.
 - **The number check has edges.** It can't tell a right number from a wrong one that also appears in the data, and it doesn't read numbers written as words.
-- **Undo knows entries, not changes.** *"Undo that"* removes the last entry. After moving a book back or removing it, that is an earlier entry, not the change itself.
 - **Only reading is stored.** Goals, reminders, ratings and notes aren't supported, and the agent says so.
 - **Dates are in UTC.** "Today" can be a day behind or ahead of the reader's own.
 - **Book data follows Google Books.** Search keeps English-language results only, and a volume with no page count is stored as 500 pages, so progress on it is approximate.
@@ -286,7 +285,7 @@ The root `Dockerfile` builds one image that serves the API, the WebSocket and th
 
 ```bash
 cd backend
-uv run pytest        # 361 tests, about 5 s
+uv run pytest        # 386 tests, about 5 s
 
 cd ../frontend
 npm install
@@ -298,8 +297,8 @@ The backend suite needs no database, network, LLM or `.env`. Repositories, the G
 | Area | Tests |
 |------|------:|
 | Chat agent, tools and turn handling | 138 |
-| Domain services (`BookService`, `ReadingService`) | 91 |
-| REST and chat adapter equivalence | 47 |
+| Domain services (`BookService`, `ReadingService`) | 109 |
+| REST and chat adapter equivalence | 54 |
 | Auth (codes, tokens, email and routes) | 31 |
 | Matching titles, authors and editions | 24 |
 | Mappers | 9 |
@@ -309,13 +308,13 @@ The backend suite needs no database, network, LLM or `.env`. Repositories, the G
 
 ### Evals
 
-The tests above use a scripted model, so they can't say whether the agent understands people. `backend/evals` can. It runs 259 conversations through the real model, against a real database and a fixed catalogue of books, and compares what was saved, said and shown with the right answer. *"My friend read 100 pages of Dune"* has to save nothing. *"Actually make that 30"* has to change the last entry and nothing else. *"How far am I in Dune?"* has to be answered without a card.
+The tests above use a scripted model, so they can't say whether the agent understands people. `backend/evals` can. It runs 269 conversations through the real model, against a real database and a fixed catalogue of books, and compares what was saved, said and shown with the right answer. *"My friend read 100 pages of Dune"* has to save nothing. *"Actually make that 30"* has to change the last entry and nothing else. *"How far am I in Dune?"* has to be answered without a card.
 
 | Two runs, `gpt-6-luna` | |
 |---|---:|
-| Conversations handled correctly | 516 of 518 |
-| Median time to the first words or card | 0.7 s |
-| Median time to a full reply | 1.3 s |
+| Conversations handled correctly | 536 of 538 |
+| Median time to the first words or card | 0.8 s |
+| Median time to a full reply | 1.4 s |
 | Replies that type out live | 99% |
 
 That flatters it, because the prompt and the checks were tuned on most of these conversations. On 44 it had never seen, an earlier version got 95%. They have since joined the set.

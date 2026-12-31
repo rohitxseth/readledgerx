@@ -13,6 +13,8 @@ import os
 os.environ.setdefault("JWT_SECRET_KEY", "test-only-secret-not-used-in-production-0123456789")
 
 import uuid
+from contextlib import asynccontextmanager
+from copy import deepcopy
 from datetime import UTC, datetime, timedelta
 
 from app.schemas.models import (
@@ -21,6 +23,7 @@ from app.schemas.models import (
     DailyPages,
     LoginCode,
     ReadingSession,
+    UndoneChange,
     User,
 )
 
@@ -109,6 +112,7 @@ class FakeReadingRepository:
 
     def __init__(self, page_counts: dict | None = None, titles: dict | None = None):
         self._sessions: list[ReadingSession] = []
+        self._removals: list[tuple] = []
         self._page_counts = page_counts or {}
         self._titles = titles or {}
         # Strictly increasing stand-in for the DB's created_at default, so
@@ -180,30 +184,66 @@ class FakeReadingRepository:
             for (title, read_on), pages in totals.items()
         ]
 
-    async def reduce_reading_progress(self, user_id, book_id, pages_to_reduce, session_date=None):
-        return {"pages_reduced": pages_to_reduce, "sessions_deleted": 0}
+    def _keep(self, user_id, book_id, action, sessions):
+        self._seq += 1
+        when = _EPOCH + timedelta(seconds=self._seq)
+        self._removals.append((when, user_id, book_id, action, sessions))
+
+    @asynccontextmanager
+    async def atomic(self):
+        before = deepcopy((self._sessions, self._removals))
+        try:
+            yield
+        except Exception:
+            self._sessions, self._removals = before
+            raise
+
+    async def reduce_reading_progress(self, user_id, book_id, pages_to_reduce, action="reduce"):
+        owned = [s for s in self._sessions if s.user_id == user_id and s.book_id == book_id]
+        changed, remaining = [], pages_to_reduce
+        for s in sorted(owned, key=lambda s: (s.session_date, s.created_at), reverse=True):
+            if not remaining:
+                break
+            changed.append(s.model_copy())
+            taken = min(s.pages_read, remaining)
+            s.pages_read -= taken
+            remaining -= taken
+            if not s.pages_read:
+                self._sessions.remove(s)
+        self._keep(user_id, book_id, action, changed)
+        return {"pages_reduced": pages_to_reduce - remaining, "sessions_deleted": 0}
 
     async def set_reading_progress(self, user_id, book_id, target_pages, session_date=None):
         progress = await self.get_book_progress(user_id, book_id)
         difference = target_pages - (progress.pages_read if progress else 0)
         if difference > 0:
             await self.create_session(user_id, book_id, difference, session_date)
+        elif difference < 0:
+            await self.reduce_reading_progress(user_id, book_id, -difference, "set")
+        elif progress:
+            self._keep(user_id, book_id, "set", [])
 
-    async def delete_latest_session(self, user_id) -> ReadingSession | None:
+    async def undo_last_change(self, user_id) -> UndoneChange | None:
         owned = [s for s in self._sessions if s.user_id == user_id]
-        if not owned:
+        latest = max(owned, key=lambda s: s.created_at, default=None)
+        removals = [r for r in self._removals if r[1] == user_id]
+        if removals and (latest is None or removals[-1][0] > latest.created_at):
+            self._removals.remove(removals[-1])
+            _, _, book_id, action, sessions = removals[-1]
+            kept = {s.id for s in sessions}
+            self._sessions = [s for s in self._sessions if s.id not in kept] + sessions
+            return UndoneChange(action=action, book_id=book_id)
+        if latest is None:
             return None
-        latest = max(owned, key=lambda s: s.created_at)
         self._sessions.remove(latest)
-        return latest
+        return UndoneChange(action="add", book_id=latest.book_id, session=latest)
 
     async def remove_book_tracking(self, user_id, book_id) -> int:
-        before = len(self._sessions)
-        self._sessions = [
-            s for s in self._sessions
-            if not (s.user_id == user_id and s.book_id == book_id)
-        ]
-        return before - len(self._sessions)
+        removed = [s for s in self._sessions if s.user_id == user_id and s.book_id == book_id]
+        self._sessions = [s for s in self._sessions if s not in removed]
+        if removed:
+            self._keep(user_id, book_id, "remove", removed)
+        return len(removed)
 
 
 class FakeUserRepository:

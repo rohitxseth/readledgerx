@@ -6,7 +6,6 @@ from uuid import UUID
 
 from app.core.exceptions import (
     BusinessLogicError,
-    DomainException,
     EntityNotFoundError,
     ReadingLimitError,
 )
@@ -159,16 +158,16 @@ class ReadingService:
                 user_id, book_id, pages, percentage, pages_left, on_page, session_date
             )
         book = await self._require_book(book_id)
-        if pages_left is not None:
-            action, pages = "set", self._page_reached(book, pages_left)
-        elif on_page is not None and (pages is None or action == "set"):
-            action, pages = "set", on_page
-
         if action == "remove":
             removed = await self.reading_repo.remove_book_tracking(user_id, book_id)
             return ReadingLogResult(
                 action=action, book=book, pages=0, sessions_removed=removed
             )
+
+        if pages_left is not None:
+            action, pages = "set", self._page_reached(book, pages_left)
+        elif on_page is not None and (pages is None or action == "set"):
+            action, pages = "set", on_page
 
         amount = self._amount(book, action, pages, percentage)
         pages_reduced = None
@@ -202,37 +201,49 @@ class ReadingService:
         on_page: int | None,
         session_date: date | None,
     ) -> ReadingLogResult:
-        last = (await self.undo_last_log(user_id)).session
-        try:
+        async with self.reading_repo.atomic():
+            undone = await self.undo_last_log(user_id)
+            wrong_book = undone.book.id != book_id
+            action = "add" if percentage is None else "set"
+            if undone.action == "reduce" and pages:
+                action = "reduce"
+            elif undone.action == "remove" and not (pages or percentage or pages_left):
+                now = await self.reading_repo.get_book_progress(user_id, book_id)
+                here = now.pages_read if now else 0
+                if not wrong_book:
+                    on_page = on_page or here
+                elif on_page in (None, 0, here):
+                    action = "remove"
             result = await self.log_reading(
                 user_id,
                 book_id,
-                action="add" if percentage is None else "set",
+                action=action,
                 pages=pages,
                 percentage=percentage,
                 pages_left=pages_left,
                 on_page=on_page,
-                session_date=session_date or last.session_date,
+                session_date=session_date
+                or (undone.session and undone.session.session_date),
             )
-        except DomainException:
-            await self.reading_repo.create_session(
-                user_id, last.book_id, last.pages_read, last.session_date
-            )
-            raise
-        return result.model_copy(update={"action": "replace"})
+        put_back = wrong_book and undone.session is None
+        return result.model_copy(
+            update={
+                "action": action if action in ("reduce", "remove") else "replace",
+                "restored": undone.progress if put_back else None,
+            }
+        )
 
     async def undo_last_log(self, user_id: UUID) -> UndoResult:
-        session = await self.reading_repo.delete_latest_session(user_id)
-        if session is None:
+        change = await self.reading_repo.undo_last_change(user_id)
+        if change is None:
             raise EntityNotFoundError(
                 "There's nothing to undo — no reading has been logged yet."
             )
         return UndoResult(
-            session=session,
-            book=await self.book_repo.get_by_id(session.book_id),
-            progress=await self.reading_repo.get_book_progress(
-                user_id, session.book_id
-            ),
+            action=change.action,
+            session=change.session,
+            book=await self.book_repo.get_by_id(change.book_id),
+            progress=await self.reading_repo.get_book_progress(user_id, change.book_id),
         )
 
     async def get_stats(
