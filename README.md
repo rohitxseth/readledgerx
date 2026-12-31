@@ -47,7 +47,7 @@ The model decides what you mean. Python decides what is true:
 
 ## Tests and evals
 
-379 backend tests and 37 frontend tests run in CI, with no database, network or LLM. One suite runs every shared operation through both the chat agent and the REST API and checks that the results match.
+379 backend tests and 38 frontend tests run in CI, with no database, network or LLM. One suite runs every shared operation through both the chat agent and the REST API and checks that the results match.
 
 Those tests use a scripted model, so they can't say whether the agent understands people. The evals can. They run 269 conversations through the real model, against a real database, and compare what was saved, said and shown with the right answer.
 
