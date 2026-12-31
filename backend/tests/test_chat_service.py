@@ -74,6 +74,17 @@ async def test_ui_payload_is_stored_as_an_object():
     assert conn.params[0]["ui_payload"] == payload
 
 
+async def test_tool_calls_are_stored_as_a_list():
+    conn = _RecordingConn(row={"id": uuid.uuid4()})
+    calls = [{"name": "undo_last_log", "args": {}, "outcome": "Undone."}]
+
+    await session_manager.add_message(
+        conn, uuid.uuid4(), "assistant", "Undone.", tool_calls=calls
+    )
+
+    assert conn.params[0]["tool_calls"] == calls
+
+
 async def test_new_session_metadata_is_stored_as_an_object():
     row = {"id": uuid.uuid4(), "user_id": USER.id, "metadata": {}}
     conn = _RecordingConn(row=row)
@@ -107,9 +118,22 @@ def stored_turn(monkeypatch):
         return session
 
     async def add_message(
-        conn, session_id, role, content=None, message_type="text", ui_payload=None
+        conn,
+        session_id,
+        role,
+        content=None,
+        message_type="text",
+        ui_payload=None,
+        tool_calls=None,
     ):
-        saved.append({"role": role, "content": content, "ui_payload": ui_payload})
+        saved.append(
+            {
+                "role": role,
+                "content": content,
+                "ui_payload": ui_payload,
+                "tool_calls": tool_calls,
+            }
+        )
         return f"msg-{len(saved)}"
 
     async def get_conversation_history(conn, session_id, limit=50):
@@ -143,6 +167,23 @@ async def test_the_stored_reply_is_what_was_said(stored_turn, monkeypatch):
 
     assert stored_turn[1]["content"] == "Sure."
     assert stored_turn[1]["ui_payload"]["elements"][0]["content"] == "Sure."
+
+
+async def test_what_a_reply_did_is_stored_with_it(stored_turn, monkeypatch):
+    calls = [{"name": "undo_last_log", "args": {}, "outcome": "Undone."}]
+
+    async def run(self, user_input, history):
+        self.calls += calls
+        return {
+            "response": ui.composite([ui.text("Undone.")]),
+            "session_updates": {},
+            "suggestions": [],
+        }
+
+    monkeypatch.setattr(chat_service.RouterAgent, "run", run)
+    await chat_service.process_message(ChatRequest(message="undo"), USER, None)
+
+    assert [m["tool_calls"] for m in stored_turn] == [None, calls]
 
 
 async def test_text_and_cards_stream_as_different_frames(stored_turn, monkeypatch):

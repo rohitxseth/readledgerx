@@ -10,7 +10,7 @@ LIBRARY = {
 }
 
 
-_ANSWERED_IN_WORDS = {"not logging", "questions", "talking", "words"}
+_ANSWERED_IN_WORDS = {"not logging", "questions", "talking", "words", "after a save"}
 
 
 @dataclass
@@ -267,6 +267,14 @@ CASES = [
     Case("words", ["I want to search for a book"], says=[r"\?"]),
     Case("words", ["what am I forgetting to read lately?"], says=["Habits"]),
     Case("words", ["ok nice, I'll read more tomorrow"], says=[r"\w"]),
+    Case("after a save", ["I read 20 pages of Dune", "how far am I in it?"], {"Dune": 82}, says=["82"]),
+    Case("after a save", ["read 14 pages of The Hobbit", "when will I finish it?"], {"The Hobbit": 248}, says=["(?i)january|day"]),
+    Case("after a save", ["I'm on page 120 of Dune", "how many pages did I read today?"], {"Dune": 120}, says=["79"]),
+    Case("after a save", ["log 30 pages of Dune", "what's it about again?"], {"Dune": 92}, says=["Arrakis|desert|spice|Paul"]),
+    Case("after a save", ["log 30 pages of Dune", "nice, thanks!"], {"Dune": 92}, says=[r"\w"]),
+    Case("after a save", ["start tracking Sapiens", "how long is it?"], {"Sapiens": 0}, says=["443"]),
+    Case("after a save", ["undo my last log", "how far am I in Dune now?"], {"Dune": 41}, says=["41"]),
+    Case("after a save", ["finished The Hobbit", "how many books have I finished?"], {"The Hobbit": 292}, says=["(?i)1|one"]),
     Case("cards", ["what does my library look like?"], says=["Dune", "Hobbit", "Atomic Habits"], cards=True),
     Case("cards", ["show me my books, most read first"], says=["(?s)Hobbit.*Habits.*Dune"], cards=True),
     Case("cards", ["let me see everything I'm tracking"], says=["Dune", "Hobbit", "Atomic Habits"], cards=True),

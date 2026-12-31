@@ -89,6 +89,7 @@ chat_messages = Table(
     Column("content", Text),
     Column("message_type", Text),
     Column("ui_payload", JSONB(none_as_null=True)),
+    Column("tool_calls", JSONB(none_as_null=True)),
     Column("created_at", TIMESTAMP(timezone=True)),
 )
 

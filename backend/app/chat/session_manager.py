@@ -70,6 +70,7 @@ async def add_message(
     content: str | None = None,
     message_type: str = "text",
     ui_payload: dict | None = None,
+    tool_calls: list[dict] | None = None,
 ) -> str:
     now = datetime.now(UTC)
     message_id = (
@@ -81,6 +82,7 @@ async def add_message(
                 content=content,
                 message_type=message_type,
                 ui_payload=ui_payload,
+                tool_calls=tool_calls,
                 created_at=now,
             )
             .returning(chat_messages.c.id)

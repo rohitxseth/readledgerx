@@ -616,7 +616,7 @@ def test_it_knows_the_date_and_the_reading_list():
     briefing = _briefing(reading=_reading())
     today = datetime.now(UTC)
 
-    assert briefing.startswith("Right now:")
+    assert briefing.startswith("Right now, with everything they have told you so far already saved:")
     assert f"{today:%A} {today.day} {today:%B %Y} ({today:%Y-%m-%d})" in briefing
     assert (
         "- Book 0 by Frank Herbert: 60 of 412 pages (14%), 352 left, last read 2026-12-30"
@@ -655,6 +655,34 @@ def test_a_list_on_screen_is_numbered():
         for i, title in enumerate(["Meditations", "Stoicism"], start=1)
     ]
     assert "2. Stoicism by A. Author, 200 pages [id v2]" in ui.on_screen([ui.book_list(books)])
+
+
+async def test_what_a_turn_did_is_kept_and_shown_to_the_llm_next_time(tool_runs):
+    llm = _ScriptedLLM(_calls(LOG), _says("Nice."))
+    agent = _agent(llm=llm)
+    await agent.run(_text("I read 20 pages of Dune"), history=[])
+    [call] = agent.calls
+    assert (call["name"], call["args"]) == LOG
+
+    earlier = {"role": "assistant", "content": "Nice.", "tool_calls": agent.calls}
+    [asked, result, reply] = _agent()._build_messages([earlier], _text("ok"))[2:-1]
+    assert [(made["name"], made["args"]) for made in asked.tool_calls] == [LOG]
+    assert result.tool_call_id == asked.tool_calls[0]["id"]
+    assert result.content == call["outcome"] and "Logged **20 pages**" in result.content
+    assert reply.content == "Nice."
+
+
+async def test_the_same_amount_can_be_logged_again_in_a_new_message(tool_runs):
+    [name, args] = LOG
+    earlier = {
+        "role": "assistant",
+        "content": "Nice.",
+        "tool_calls": [{"name": name, "args": args, "outcome": "Logged."}],
+    }
+    llm = _ScriptedLLM(_calls(LOG), _says("Logged."))
+    await _agent(llm=llm).run(_text("and another 20"), history=[earlier])
+
+    assert tool_runs == [LOG]
 
 
 def test_an_earlier_reply_that_used_no_tool_adds_nothing_else():

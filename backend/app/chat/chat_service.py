@@ -65,6 +65,7 @@ async def process_message(
         ui.spoken(response["elements"])[:1000],
         "assistant",
         ui_payload=response,
+        tool_calls=agent.calls or None,
     )
 
     reply = {

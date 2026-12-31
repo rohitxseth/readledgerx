@@ -58,6 +58,17 @@ def _first_line(text: str) -> str:
     return text.strip().partition("\n")[0]
 
 
+def _replay(calls: list[dict], turn: int) -> list[BaseMessage]:
+    if not calls:
+        return []
+    calls = [{**call, "id": f"{turn}.{i}"} for i, call in enumerate(calls)]
+    made = [{key: call[key] for key in ("name", "args", "id")} for call in calls]
+    return [
+        AIMessage(content="", tool_calls=made),
+        *(ToolMessage(call["outcome"], tool_call_id=call["id"]) for call in calls),
+    ]
+
+
 def _cards(elements: list[dict]) -> list[dict]:
     latest = {}
     for position, element in enumerate(elements):
@@ -91,6 +102,7 @@ class RouterAgent:
         self.metadata = metadata
         self.context = context
         self.stream_callback = stream_callback
+        self.calls: list[dict] = []
         self._known: set[str] = set()
         self._in_view: set[str] = set()
 
@@ -204,12 +216,7 @@ class RouterAgent:
         messages: list[BaseMessage],
         alone: bool,
     ) -> list[dict]:
-        already_run = [
-            (call["name"], call["args"])
-            for message in messages
-            if isinstance(message, AIMessage)
-            for call in message.tool_calls
-        ]
+        already_run = [(call["name"], call["args"]) for call in self.calls]
         messages.append(response)
 
         results = []
@@ -228,6 +235,7 @@ class RouterAgent:
                     shown = ui.on_screen(result["elements"]) or "nothing"
                     where = result["hidden"] or "On screen"
                     outcome = f"{ui.spoken(result['elements'])}\n{where}: {shown}"
+                self.calls.append({"name": name, "args": args, "outcome": outcome})
             messages.append(ToolMessage(content=outcome, tool_call_id=call["id"]))
         return results
 
@@ -306,14 +314,12 @@ class RouterAgent:
             SystemMessage(content=SYSTEM_PROMPT),
             SystemMessage(content=self._situation()),
         ]
-        for msg in history[-_MAX_HISTORY_TURNS:]:
+        for turn, msg in enumerate(history[-_MAX_HISTORY_TURNS:]):
             content = msg.get("content") or ""
             if msg.get("role") == "user":
                 messages.append(HumanMessage(content=content))
             elif msg.get("role") == "assistant":
-                shown = ui.on_screen((msg.get("ui_payload") or {}).get("elements", []))
-                if shown:
-                    messages.append(SystemMessage(content=f"On screen:\n{shown}"))
+                messages += _replay(msg.get("tool_calls") or [], turn)
                 messages.append(AIMessage(content=content))
 
         current = self._format_user_input(user_input)
@@ -324,7 +330,7 @@ class RouterAgent:
     def _situation(self) -> str:
         today = datetime.now(UTC)
         lines = [
-            "Right now:",
+            "Right now, with everything they have told you so far already saved:",
             f"Today is {today:%A} {today.day} {today:%B %Y} ({today:%Y-%m-%d}).",
         ]
 
