@@ -2,8 +2,7 @@
 export const API_BASE = import.meta.env.PROD
   ? window.location.origin
   : "http://localhost:8000";
-export const WS_BASE = API_BASE.replace(/^http/, "ws");
-export const WS_URL = `${WS_BASE}/chat/ws`;
+export const WS_URL = `${API_BASE.replace(/^http/, "ws")}/chat/ws`;
 
 // Matches MAX_MESSAGE_CHARS in backend/app/schemas/chat.py.
 export const MAX_MESSAGE_CHARS = 1000;
