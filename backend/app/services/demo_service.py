@@ -15,6 +15,7 @@ logger = logging.getLogger(__name__)
 
 DEMO_SESSION = timedelta(minutes=15)
 GUEST_LIFETIME = timedelta(days=1)
+GUEST_DOMAIN = "@guest.readledger.in"
 
 SAMPLE_READING = [
     ("Atomic Habits", "3kMB0QEACAAJ", {9: 0.18, 6: 0.2, 3: 0.14}),
@@ -40,8 +41,8 @@ class DemoService:
 
     async def create_guest(self) -> User:
         now = datetime.now(UTC)
-        await self._users.delete_guests_created_before(now - GUEST_LIFETIME)
-        guest = await self._users.create(f"guest-{uuid4().hex}@guest.readledger.in", None)
+        await self._users.delete_created_before(now - GUEST_LIFETIME, GUEST_DOMAIN)
+        guest = await self._users.create(f"guest-{uuid4().hex}{GUEST_DOMAIN}", None)
 
         for title, volume_id, fraction_by_days_ago in SAMPLE_READING:
             book = await self._find(title, volume_id)

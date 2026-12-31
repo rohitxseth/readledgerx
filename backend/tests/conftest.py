@@ -224,11 +224,11 @@ class FakeUserRepository:
     async def update_last_login(self, user_id):
         pass
 
-    async def delete_guests_created_before(self, cutoff):
+    async def delete_created_before(self, cutoff, email_domain):
         self.users = {
             email: u
             for email, u in self.users.items()
-            if u.hashed_password or u.created_at >= cutoff
+            if not email.endswith(email_domain) or u.created_at >= cutoff
         }
 
 

@@ -40,13 +40,10 @@ class UserRepository:
         )
         await self.conn.execute(stmt)
 
-    async def delete_guests_created_before(self, cutoff: datetime) -> None:
-        # Demo guests are the only local accounts without a password. Their
-        # chats, reading and audit rows go with them (ON DELETE CASCADE).
+    async def delete_created_before(self, cutoff: datetime, email_domain: str) -> None:
+        # Chats, reading and audit rows go with them (ON DELETE CASCADE).
         await self.conn.execute(
             delete(users).where(
-                users.c.auth_provider == "local",
-                users.c.password_hash.is_(None),
-                users.c.created_at < cutoff,
+                users.c.email.endswith(email_domain), users.c.created_at < cutoff
             )
         )

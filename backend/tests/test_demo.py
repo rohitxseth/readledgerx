@@ -79,14 +79,18 @@ async def test_only_expired_guests_are_deleted():
     old = datetime.now(UTC) - timedelta(days=30)
     users = FakeUserRepository(
         [
-            make_user(email="old-guest", created_at=old),
-            make_user(email="old-member", created_at=old, hashed_password="x"),
-            make_user(email="new-guest"),
+            make_user(email="old@guest.readledger.in", created_at=old),
+            make_user(email="new@guest.readledger.in"),
+            make_user(email="member@example.com", created_at=old),
         ]
     )
     service, *_ = _service(users=users)
     guest = await service.create_guest()
-    assert set(users.users) == {"old-member", "new-guest", guest.email}
+    assert set(users.users) == {
+        "new@guest.readledger.in",
+        "member@example.com",
+        guest.email,
+    }
 
 
 async def test_the_demo_route_signs_the_visitor_in_as_a_new_guest():
