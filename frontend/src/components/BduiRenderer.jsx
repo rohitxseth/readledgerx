@@ -3,26 +3,33 @@ import PaginatedBookList from "./PaginatedBookList";
 import HelpCard from "./HelpCard";
 import ErrorBoundary from "./ErrorBoundary";
 
-function BduiRenderer({ element, onAction, onSend }) {
+const MARKDOWN = /(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`|\[[^\]]+\]\([^)]+\))/g;
+
+function BduiRenderer({ element, onSend, typing = false }) {
   if (!element || !element.type) return null;
 
   switch (element.type) {
     case "composite":
       return (
         <div className="bdui-composite">
-          {(element.elements || []).map((child, i) => (
+          {(element.elements || []).map((child, i, all) => (
             <ErrorBoundary key={i}>
-              <BduiRenderer element={child} onAction={onAction} onSend={onSend} />
+              <BduiRenderer
+                element={child}
+                onSend={onSend}
+                typing={typing && i === all.length - 1}
+              />
             </ErrorBoundary>
           ))}
         </div>
       );
 
     case "text": {
-      const style = element.style || "default";
+      const style = typing ? "typing" : element.style || "default";
+      const content = element.content || "";
       return (
         <div className={`bdui-text bdui-text--${style}`}>
-          {renderMarkdown(element.content || "")}
+          {renderMarkdown(typing ? closeMark(content) : content)}
         </div>
       );
     }
@@ -35,23 +42,6 @@ function BduiRenderer({ element, onAction, onSend }) {
 
     case "help_card":
       return <HelpCard data={element} onSend={onSend} />;
-
-    case "action_buttons":
-      return (
-        <div
-          className={`bdui-action-buttons bdui-action-buttons--${element.layout || "horizontal"}`}
-        >
-          {(element.buttons || []).map((btn, i) => (
-            <button
-              key={i}
-              className={`bdui-action-btn bdui-action-btn--${btn.variant || "primary"}`}
-              onClick={() => onAction?.(btn.action, btn.payload || {}, btn.label)}
-            >
-              {btn.label}
-            </button>
-          ))}
-        </div>
-      );
 
     case "progress":
       return (
@@ -66,6 +56,12 @@ function BduiRenderer({ element, onAction, onSend }) {
   }
 }
 
+function closeMark(text) {
+  const [mark] = text.replace(MARKDOWN, "").match(/\*+/) || [];
+  if (!mark) return text;
+  return text.endsWith(mark) ? text.slice(0, -mark.length) : text + mark;
+}
+
 // Inline markdown only (**bold**, *italic*, `code`, [links](url)): chat
 // messages don't need a full markdown parser.
 function renderMarkdown(text) {
@@ -74,8 +70,7 @@ function renderMarkdown(text) {
   const lines = text.split("\n");
 
   return lines.map((line, lineIdx) => {
-    const tokenPattern = /(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`|\[[^\]]+\]\([^)]+\))/g;
-    const parts = line.split(tokenPattern);
+    const parts = line.split(MARKDOWN);
 
     const rendered = parts.map((part, i) => {
       if (part.startsWith("**") && part.endsWith("**")) {

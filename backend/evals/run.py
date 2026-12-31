@@ -169,6 +169,10 @@ async def _talk(outcome: Outcome, user) -> None:
         async def receive(frame, seen=seen, typed=typed):
             if frame["type"] == "text_chunk":
                 typed.append(frame["content"])
+            if frame["type"] == "text_restart":
+                outcome.transcript.append(f"    [taken back] {''.join(typed)}")
+                outcome.rewritten += 1
+                typed.clear()
             if frame.get("element", {}).get("type") != "progress":
                 seen.append(perf_counter())
 
@@ -179,7 +183,6 @@ async def _talk(outcome: Outcome, user) -> None:
         outcome.first_seen.append(seen[0] - started)
         said = ui.spoken(reply["response"]["elements"])
         outcome.typed.append("".join(typed) == said)
-        outcome.rewritten += bool(typed) and "".join(typed) != said
         outcome.showed_cards.append(bool(ui.on_screen(reply["response"]["elements"])))
 
         session_id = reply["session_id"]

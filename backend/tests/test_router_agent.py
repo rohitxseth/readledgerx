@@ -15,6 +15,7 @@ from langchain_core.messages import AIMessageChunk, ToolMessage
 from app.chat import router_agent, ui
 from app.chat.prompt import SYSTEM_PROMPT
 from app.chat.router_agent import RouterAgent
+from app.chat.tools import TryAgain
 from app.schemas.models import BookProgress
 
 
@@ -98,6 +99,16 @@ async def test_help_is_still_intercepted(message):
     assert _element_types(result) == ["help_card"]
 
 
+@pytest.mark.parametrize("message", ["Search books", "search for a book", "Search for another book"])
+async def test_a_search_for_nothing_in_particular_asks_what_for(message):
+    agent = _agent()
+    result = await agent.run(_text(message), history=[])
+
+    assert agent.llm.used is False
+    assert _element_types(result) == ["text"]
+    assert result["suggestions"] == ui.SEARCH_EXAMPLES
+
+
 def test_every_element_type_is_one_the_renderer_handles():
     """BduiRenderer returns null for unknown types, so a typo renders nothing."""
     renderer = (
@@ -112,7 +123,6 @@ def test_every_element_type_is_one_the_renderer_handles():
         element["type"]
         for element in [
             ui.text(""),
-            ui.action_buttons([]),
             ui.progress(""),
             ui.book_progress_card({}),
             ui.book_list([]),
@@ -149,16 +159,21 @@ class _ScriptedLLM:
             yield item
 
 
-def _streaming_agent(llm, events):
+def _streaming_agent(llm, events, **context):
     async def record(element):
         events.append(element)
 
-    return RouterAgent(llm=llm, metadata={}, context={}, stream_callback=record)
+    return RouterAgent(llm=llm, metadata={}, context=context, stream_callback=record)
+
+
+def _typed(events: list[dict]) -> str:
+    return "".join(e["content"] for e in events if e["type"] == "text_chunk")
 
 
 @pytest.fixture(autouse=True)
-def _no_retry_delay(monkeypatch):
+def _no_delays(monkeypatch):
     monkeypatch.setattr(router_agent, "_LLM_RETRY_DELAY_S", 0)
+    monkeypatch.setattr(router_agent, "_TYPING_DELAY_S", 0)
 
 
 async def test_a_reply_the_llm_writes_twice_is_shown_once():
@@ -251,16 +266,21 @@ def _progress(title="Dune", pages_read=60, book_id="b1") -> dict:
     }
 
 
-def _logged(**progress) -> dict:
+def _tool_result(*elements: dict, suggests=False, in_words=False) -> dict:
     return {
-        "elements": [
-            ui.text("Logged **20 pages** of **'Dune'**.", style="success"),
-            ui.book_progress_card(_progress(**progress)),
-            ui.action_buttons([ui.button("Log More Pages", "log_reading")]),
-        ],
+        "elements": list(elements),
         "suggestions": ["Show my progress"],
         "metadata_updates": {},
+        "suggests": suggests,
+        "in_words": in_words,
     }
+
+
+def _logged(**progress) -> dict:
+    return _tool_result(
+        ui.text("Logged **20 pages** of **'Dune'**.", style="success"),
+        ui.book_progress_card(_progress(**progress)),
+    )
 
 
 @pytest.fixture
@@ -275,6 +295,22 @@ def tool_runs(monkeypatch):
     return runs
 
 
+@pytest.fixture
+def play(monkeypatch):
+    def script(*outcomes):
+        remaining = list(outcomes)
+
+        async def execute_tool(name, args, context):
+            outcome = remaining.pop(0)
+            if isinstance(outcome, Exception):
+                raise outcome
+            return outcome
+
+        monkeypatch.setattr(router_agent, "execute_tool", execute_tool)
+
+    return script
+
+
 LOG = ("log_reading", {"book_title": "Dune", "pages": 20})
 
 
@@ -282,7 +318,7 @@ async def test_the_reply_follows_the_card_and_replaces_the_fixed_text(tool_runs)
     llm = _ScriptedLLM(_calls(LOG), _says("Nice, that's 20 more. You're at 60 of 412."))
     result = await _agent(llm=llm).run(_text("I read 20 pages of Dune"), history=[])
 
-    assert _element_types(result) == ["book_progress", "text", "action_buttons"]
+    assert _element_types(result) == ["book_progress", "text"]
     assert result["response"]["elements"][1]["content"].startswith("Nice")
     assert result["suggestions"] == ["Show my progress"]
 
@@ -297,11 +333,8 @@ async def test_the_llm_reads_the_result_before_it_replies(tool_runs):
     assert "On screen: Dune by Frank Herbert: 60 of 412 pages (14%), 352 left" in seen.content
 
 
-async def test_the_llm_is_told_when_a_result_is_not_on_screen(monkeypatch):
-    async def execute_tool(name, args, context):
-        return {"elements": [ui.text("**135 pages** this week.")], "suggestions": [], "metadata_updates": {}}
-
-    monkeypatch.setattr(router_agent, "execute_tool", execute_tool)
+async def test_the_llm_is_told_when_a_result_is_not_on_screen(play):
+    play(_tool_result(ui.text("**135 pages** this week.")))
     llm = _ScriptedLLM(_calls(("reading_stats", {})), _says("135 this week."))
     await _agent(llm=llm).run(_text("how much did I read this week?"), history=[])
 
@@ -320,14 +353,14 @@ async def test_a_button_runs_its_own_tool_and_the_llm_only_replies(tool_runs):
     [(name, args)] = tool_runs
     assert (name, args) == ("start_tracking", {**payload, "action_data": {"action": name, "payload": payload}})
     assert llm.tool_choices == ["none"]
-    assert _element_types(result) == ["book_progress", "text", "action_buttons"]
+    assert _element_types(result) == ["book_progress", "text"]
 
 
 async def test_a_button_still_works_when_the_llm_is_down(tool_runs):
     llm = _ScriptedLLM([RuntimeError("down")], [RuntimeError("down")])
     result = await _agent(llm=llm).run(_click("show_progress", {}), history=[])
 
-    assert _element_types(result) == ["text", "book_progress", "action_buttons"]
+    assert _element_types(result) == ["text", "book_progress"]
 
 
 async def test_a_failed_reply_keeps_the_fixed_text(tool_runs):
@@ -335,32 +368,71 @@ async def test_a_failed_reply_keeps_the_fixed_text(tool_runs):
     result = await _agent(llm=llm).run(_text("I read 20 pages of Dune"), history=[])
 
     assert tool_runs == [LOG]
-    assert _element_types(result) == ["text", "book_progress", "action_buttons"]
+    assert _element_types(result) == ["text", "book_progress"]
     assert result["response"]["elements"][0]["content"].startswith("Logged")
 
 
-async def test_fixed_text_for_several_calls_shares_one_card_and_set_of_buttons(tool_runs):
+async def test_fixed_text_for_several_calls_shares_one_card(tool_runs):
     more = ("log_reading", {"book_title": "Dune", "pages": 5})
-    llm = _ScriptedLLM(_calls(LOG, more), _says("That's 25 pages in all."))
+    down = [RuntimeError("down")]
+    llm = _ScriptedLLM(_calls(LOG, more), down, down)
     result = await _agent(llm=llm).run(_text("20 pages of Dune, then 5 more"), history=[])
 
     assert tool_runs == [LOG, more]
-    assert _element_types(result) == ["text", "text", "book_progress", "action_buttons"]
+    assert _element_types(result) == ["text", "text", "book_progress"]
 
 
-@pytest.mark.parametrize("reply, kept", [
-    ("You're at 60 of 412, 14% in.", True),
-    ("That's 352 to go.", True),
-    ("Twenty more pages down.", True),
-    ("Only 351 to go.", False),
-    ("You're 15% in.", False),
+@pytest.mark.parametrize("reply", [
+    "You're at 60 of 412, 14% in.",
+    "That's 352 to go.",
+    "Twenty more pages down.",
+    "It's a denser read than *1984*.",
+    "Next time, just say “I read 45 pages”.",
 ])
-async def test_a_number_the_data_does_not_contain_is_never_shown(tool_runs, reply, kept):
+async def test_a_reply_may_use_numbers_from_the_data_titles_and_examples(tool_runs, reply):
     llm = _ScriptedLLM(_calls(LOG), _says(reply))
     result = await _agent(llm=llm).run(_text("I read 20 pages of Dune"), history=[])
 
-    texts = [el["content"] for el in result["response"]["elements"] if el["type"] == "text"]
-    assert texts == [reply if kept else "Logged **20 pages** of **'Dune'**."]
+    assert ui.spoken(result["response"]["elements"]) == reply
+
+
+@pytest.mark.parametrize("reply, number", [("Only 351 to go.", "351"), ("You're 15% in.", "15")])
+async def test_a_number_the_data_does_not_contain_is_taken_back(tool_runs, reply, number):
+    events = []
+    llm = _ScriptedLLM(_calls(LOG), _says(reply), _says("That's 352 to go."))
+    result = await _streaming_agent(llm, events).run(_text("I read 20 pages of Dune"), history=[])
+
+    assert llm.seen[2][-1].content.startswith(f"{number} isn't in the data.")
+    assert number not in _typed(events)
+    assert events[-2:] == [{"type": "text_restart"}, {"type": "text_chunk", "content": "That's 352 to go."}]
+    assert ui.spoken(result["response"]["elements"]) == "That's 352 to go."
+
+
+async def test_a_reply_that_keeps_inventing_numbers_gives_way_to_the_fixed_text(tool_runs):
+    llm = _ScriptedLLM(_calls(LOG), _says("Only 351 to go."), _says("Only 350 to go."))
+    result = await _agent(llm=llm).run(_text("I read 20 pages of Dune"), history=[])
+
+    assert ui.spoken(result["response"]["elements"]) == "Logged **20 pages** of **'Dune'**."
+
+
+async def test_a_number_can_be_looked_up_after_it_is_taken_back(play):
+    play(_tool_result(ui.text("**135 pages** this week.")))
+    llm = _ScriptedLLM(
+        _says("About 140 pages."), _calls(("reading_stats", {})), _says("135 pages this week.")
+    )
+    result = await _agent(llm=llm).run(_text("how much did I read this week?"), history=[])
+
+    assert ui.spoken(result["response"]["elements"]) == "135 pages this week."
+
+
+async def test_a_number_is_typed_once_it_is_whole():
+    parts = ["You're on page ", "6", "0", " of ", "412", "."]
+    llm = _ScriptedLLM([AIMessageChunk(content=part) for part in parts])
+    events = []
+    agent = _streaming_agent(llm, events, reading=_reading())
+    await agent.run(_text("how far am I?"), history=[])
+
+    assert [e["content"] for e in events] == ["You're on page", " ", "60 of", " ", "412."]
 
 
 async def test_a_lookup_can_lead_to_a_write(tool_runs):
@@ -387,26 +459,132 @@ async def test_the_same_write_twice_in_one_step_runs_twice(tool_runs):
     assert tool_runs == [LOG, LOG]
 
 
-async def test_two_updates_to_one_book_show_its_latest_card(monkeypatch):
-    outcomes = [_logged(pages_read=40), _logged(pages_read=70)]
-
-    async def execute_tool(name, args, context):
-        return outcomes.pop(0)
-
-    monkeypatch.setattr(router_agent, "execute_tool", execute_tool)
+async def test_two_updates_to_one_book_show_its_latest_card(play):
+    play(_logged(pages_read=40), _logged(pages_read=70))
     llm = _ScriptedLLM(_calls(("undo_last_log", {}), LOG), _says("Fixed."))
     result = await _agent(llm=llm).run(_text("undo that, it was 30"), history=[])
 
-    assert _element_types(result) == ["book_progress", "text", "action_buttons"]
+    assert _element_types(result) == ["book_progress", "text"]
     assert result["response"]["elements"][0]["data"]["pages_read"] == 70
 
 
-async def test_cards_stream_first_and_the_fixed_text_never_does(tool_runs):
+async def test_the_card_streams_first_and_then_the_reply_is_typed(tool_runs):
     events = []
     llm = _ScriptedLLM(_calls(LOG), _says("Nice."))
     await _streaming_agent(llm, events).run(_text("I read 20 pages of Dune"), history=[])
 
-    assert [e["type"] for e in events] == ["progress", "book_progress"]
+    assert [e["type"] for e in events] == ["progress", "book_progress", "text_chunk"]
+    assert _typed(events) == "Nice."
+
+
+async def test_text_before_a_tool_call_is_taken_back(tool_runs):
+    [call] = _calls(LOG)
+    events = []
+    llm = _ScriptedLLM([AIMessageChunk(content="Let me see."), call], _says("Nice."))
+    result = await _streaming_agent(llm, events).run(_text("I read 20 pages of Dune"), history=[])
+
+    assert [e["type"] for e in events] == [
+        "text_chunk", "text_restart", "progress", "book_progress", "text_chunk",
+    ]
+    assert ui.spoken(result["response"]["elements"]) == "Nice."
+
+
+SUGGEST = ("recommend_books", {"books": [{"title": "Hyperion", "author": "Dan Simmons"}]})
+
+
+def _suggested(pitch="Try *Hyperion*. It's as vast as *Dune*.") -> dict:
+    book = {"title": "Hyperion", "authors": ["Dan Simmons"], "page_count": 482, "google_books_id": "v1"}
+    return _tool_result(ui.text(pitch), ui.book_list([book]), suggests=True)
+
+
+@pytest.mark.parametrize("pitch", ["Try *Hyperion*. It's as vast as *Dune*.", "Just 482 pages."])
+async def test_a_suggestion_is_typed_and_its_card_follows(play, pitch):
+    play(_suggested(pitch))
+    events = []
+    llm = _ScriptedLLM(_calls(SUGGEST))
+    result = await _streaming_agent(llm, events).run(_text("what next?"), history=[])
+
+    assert llm.calls == 1
+    assert _typed(events) == pitch
+    assert events[0]["type"] == "progress" and events[-1]["type"] == "book_list"
+    assert _element_types(result) == ["text", "book_list"]
+    assert ui.spoken(result["response"]["elements"]) == pitch
+
+
+async def test_a_suggestion_with_a_number_nobody_checked_is_reworded(play):
+    play(_suggested("It has 900 pages."))
+    events = []
+    llm = _ScriptedLLM(_calls(SUGGEST), _says("*Hyperion* is 482 pages."))
+    result = await _streaming_agent(llm, events).run(_text("what next?"), history=[])
+
+    assert "900" not in _typed(events)
+    assert _element_types(result) == ["book_list", "text"]
+    assert ui.spoken(result["response"]["elements"]) == "*Hyperion* is 482 pages."
+
+
+async def test_a_suggestion_beside_a_save_gets_one_reply_for_both(play):
+    play(_logged(), _suggested())
+    llm = _ScriptedLLM(_calls(LOG, SUGGEST), _says("Logged. Try *Hyperion* next."))
+    result = await _agent(llm=llm).run(_text("read 20 of Dune, what next?"), history=[])
+
+    assert _element_types(result) == ["book_progress", "book_list", "text"]
+    assert ui.spoken(result["response"]["elements"]) == "Logged. Try *Hyperion* next."
+
+
+async def test_a_book_that_cannot_be_found_leads_to_another(play):
+    play(TryAgain("Suggest a different book."), _suggested())
+    other = ("recommend_books", {"books": [{"title": "Sandkings", "author": "Nobody"}]})
+    llm = _ScriptedLLM(_calls(other), _calls(SUGGEST))
+    result = await _agent(llm=llm).run(_text("what next?"), history=[])
+
+    assert llm.seen[1][-1].content == "Suggest a different book."
+    assert _element_types(result) == ["text", "book_list"]
+
+
+def _just_shown(card: dict) -> list[dict]:
+    response = ui.composite([card, ui.text("Here you go.")])
+    return [{"role": "assistant", "content": "Here you go.", "ui_payload": response}]
+
+
+async def test_cards_still_on_screen_are_not_shown_again(play):
+    play(_logged())
+    events = []
+    llm = _ScriptedLLM(_calls(("show_progress", {})), _says("You're 14% in."))
+    result = await _streaming_agent(llm, events).run(
+        _text("how far is that?"), history=_just_shown(ui.book_list([_progress(), _progress("Emma")]))
+    )
+
+    assert [e["type"] for e in events] == ["progress", "text_chunk"]
+    assert _element_types(result) == ["text"]
+    assert "Still on screen: Dune by Frank Herbert" in llm.seen[1][-1].content
+
+
+async def test_a_question_is_looked_up_but_answered_without_cards(play):
+    play({**_logged(), "in_words": True})
+    events = []
+    llm = _ScriptedLLM(_calls(("show_progress", {})), _says("You're on page 60."))
+    result = await _streaming_agent(llm, events).run(_text("how far am I?"), history=[])
+
+    assert [e["type"] for e in events] == ["progress", "text_chunk"]
+    assert _element_types(result) == ["text"]
+    assert "Not on screen: Dune by Frank Herbert: 60 of 412 pages" in llm.seen[1][-1].content
+
+
+async def test_a_suggestion_already_on_screen_needs_no_second_card(play):
+    play(_suggested("Start with *Hyperion*."))
+    [_, card] = _suggested()["elements"]
+    llm = _ScriptedLLM(_calls(SUGGEST))
+    result = await _agent(llm=llm).run(_text("which one first?"), history=_just_shown(card))
+
+    assert result["response"]["elements"] == [ui.text("Start with *Hyperion*.")]
+
+
+async def test_a_save_always_shows_its_card(tool_runs):
+    llm = _ScriptedLLM(_calls(LOG), _says("Done."))
+    result = await _agent(llm=llm).run(
+        _text("undo that and log 20 again"), history=_just_shown(ui.book_progress_card(_progress()))
+    )
+    assert _element_types(result) == ["book_progress", "text"]
 
 
 async def test_an_empty_answer_is_an_error_not_a_blank_bubble():
@@ -414,38 +592,51 @@ async def test_an_empty_answer_is_an_error_not_a_blank_bubble():
     assert result["response"]["elements"][0]["style"] == "error"
 
 
-async def test_what_a_tool_remembers_is_saved(monkeypatch):
-    async def execute_tool(name, args, context):
-        return {**_logged(), "metadata_updates": {"recent_search_results": [1]}}
-
-    monkeypatch.setattr(router_agent, "execute_tool", execute_tool)
+async def test_what_a_tool_remembers_is_saved(play):
+    play({**_logged(), "metadata_updates": {"recent_search_results": [1]}})
     llm = _ScriptedLLM(_calls(LOG), _says("Done."))
     result = await _agent(llm=llm).run(_text("books about sand"), history=[])
 
     assert result["session_updates"] == {"metadata": {"recent_search_results": [1]}}
 
 
-def _reading(count=1) -> list[BookProgress]:
+def _reading(count=1, pages_read=60) -> list[BookProgress]:
     return [
-        BookProgress(**{**_progress(title=f"Book {i}"), "book_id": uuid.uuid4()})
+        BookProgress(**{**_progress(f"Book {i}", pages_read), "book_id": uuid.uuid4()})
         for i in range(count)
     ]
 
 
 def _briefing(**context) -> str:
     agent = RouterAgent(llm=None, metadata={}, context=context)
-    return agent._build_messages([], _text("hi"))[0].content
+    return agent._build_messages([], _text("hi"))[-2].content
 
 
 def test_it_knows_the_date_and_the_reading_list():
     briefing = _briefing(reading=_reading())
     today = datetime.now(UTC)
 
+    assert briefing.startswith("Right now:")
     assert f"{today:%A} {today.day} {today:%B %Y} ({today:%Y-%m-%d})" in briefing
     assert (
         "- Book 0 by Frank Herbert: 60 of 412 pages (14%), 352 left, last read 2026-12-30"
         in briefing
     )
+
+
+def test_it_knows_the_totals_without_a_tool():
+    [halfway], [finished], [unread] = _reading(), _reading(pages_read=412), _reading(pages_read=0)
+    briefing = _briefing(
+        reading=[
+            halfway,
+            finished.model_copy(update={"title": "Emma"}),
+            unread.model_copy(update={"title": "Ulysses"}),
+        ]
+    )
+    assert "They track 3 books: 1 in progress, 1 finished, 1 not started." in briefing
+    assert "Pages read in all: 472. Most pages read: Emma. Closest to finishing: Book 0." in briefing
+    assert "none finished" in _briefing(reading=[halfway])
+    assert "Most pages read" not in _briefing(reading=[unread])
 
 
 def test_a_long_reading_list_is_cut_short():
@@ -458,24 +649,15 @@ def test_it_knows_when_nothing_is_tracked():
     assert "They aren't tracking any books yet." in _briefing(reading=[])
 
 
-def test_a_list_on_screen_is_numbered_and_comes_before_the_reply():
+def test_a_list_on_screen_is_numbered():
     books = [
         {"title": title, "authors": ["A. Author"], "page_count": 200, "google_books_id": f"v{i}"}
         for i, title in enumerate(["Meditations", "Stoicism"], start=1)
     ]
-    response = ui.composite([ui.book_list(books), ui.text("Start with the first.")])
-    stored = {"role": "assistant", "content": "Start with the first.", "ui_payload": response}
-
-    messages = _agent()._build_messages([stored], _text("track the second one"))
-
-    assert [type(m).__name__ for m in messages] == [
-        "SystemMessage", "SystemMessage", "AIMessage", "HumanMessage",
-    ]
-    assert "2. Stoicism by A. Author, 200 pages [id v2]" in messages[1].content
-    assert messages[2].content == "Start with the first."
+    assert "2. Stoicism by A. Author, 200 pages [id v2]" in ui.on_screen([ui.book_list(books)])
 
 
-def test_an_earlier_reply_without_cards_adds_nothing_else():
+def test_an_earlier_reply_that_used_no_tool_adds_nothing_else():
     stored = {"role": "assistant", "content": "Hi!", "ui_payload": ui.composite([ui.text("Hi!")])}
     messages = _agent()._build_messages([stored], _text("and now?"))
-    assert [type(m).__name__ for m in messages[1:]] == ["AIMessage", "HumanMessage"]
+    assert [type(m).__name__ for m in messages[2:]] == ["AIMessage", "HumanMessage"]

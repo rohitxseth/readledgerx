@@ -314,8 +314,9 @@ async def test_a_dated_log_names_the_day(monkeypatch):
 @pytest.mark.parametrize("tool, basis, reply", [
     ("log_reading", "plan_or_opinion", "you haven't said how far you read"),
     ("log_reading", "someone_else", "only your own reading"),
+    ("log_reading", "gave_up", "Do you want it off your list?"),
     ("start_tracking", "considering", "Do you want it on your list?"),
-    ("start_tracking", "not_listed", "which book?"),
+    ("start_tracking", "no_such_position", "which book?"),
 ])
 async def test_the_agent_saves_only_what_they_read_or_asked_for(monkeypatch, tool, basis, reply):
     world = World()
@@ -327,6 +328,12 @@ async def test_the_agent_saves_only_what_they_read_or_asked_for(monkeypatch, too
     assert reply in text(a)
     assert world.books.names == world.reading.names == []
     assert world.state() == before
+
+
+@pytest.mark.parametrize("basis, in_words", [("asked_to_see", False), ("asked_a_question", True)])
+async def test_a_question_about_their_books_needs_no_cards(monkeypatch, basis, in_words):
+    a = await via_agent(World(), monkeypatch, "show_progress", {"basis": basis})
+    assert a["in_words"] is in_words
 
 
 @pytest.mark.parametrize("body, status, message", [
@@ -452,7 +459,7 @@ async def test_stats_for_one_book(monkeypatch):
             "period": "this_week", "book_id": DUNE.id, "pages_per_day": None, "finish_by": None,
         })
     ]
-    assert r.json()["progress"] == card(a)
+    assert r.json()["progress"]["pages_read"] == 40
     assert r.json()["forecast"]["pages_left"] == 372
     assert "the last 372" in text(a)
 

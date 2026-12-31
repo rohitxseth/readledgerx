@@ -10,12 +10,12 @@ import uuid
 from contextlib import asynccontextmanager
 
 import pytest
-from langchain_core.messages import AIMessageChunk
+from langchain_core.messages import AIMessageChunk, SystemMessage
 from pydantic import ValidationError
 from sqlalchemy.dialects import postgresql
 from starlette.testclient import TestClient
 
-from app.chat import chat_service, session_manager
+from app.chat import chat_service, session_manager, ui
 from app.core.dependencies import get_current_user
 from app.database import get_db
 from app.main import app
@@ -145,6 +145,27 @@ async def test_the_stored_reply_is_what_was_said(stored_turn, monkeypatch):
     assert stored_turn[1]["ui_payload"]["elements"][0]["content"] == "Sure."
 
 
+async def test_text_and_cards_stream_as_different_frames(stored_turn, monkeypatch):
+    sent = []
+
+    async def run(self, user_input, history):
+        for element in [{"type": "text_chunk", "content": "Hm"}, {"type": "text_restart"}, ui.book_list([])]:
+            await self.stream_callback(element)
+        return {"response": ui.composite([]), "session_updates": {}, "suggestions": []}
+
+    async def send(frame):
+        sent.append({key: value for key, value in frame.items() if key != "session_id"})
+
+    monkeypatch.setattr(chat_service.RouterAgent, "run", run)
+    await chat_service.process_message(ChatRequest(message="hi"), USER, None, send)
+
+    assert sent[:3] == [
+        {"type": "text_chunk", "content": "Hm"},
+        {"type": "text_restart"},
+        {"type": "element", "element": {"type": "book_list", "books": []}},
+    ]
+
+
 async def test_a_storage_failure_fails_the_turn(stored_turn, monkeypatch):
     async def add_message(*args, **kwargs):
         raise RuntimeError("database unavailable")
@@ -221,7 +242,11 @@ class _RecordingLLM:
 
 
 def _transcript(messages) -> list[tuple[str, str]]:
-    return [(type(m).__name__, m.content) for m in messages[1:]]  # skip the system prompt
+    return [
+        (type(m).__name__, m.content)
+        for m in messages
+        if not isinstance(m, SystemMessage)
+    ]
 
 
 async def test_the_current_message_reaches_the_llm_once(stored_turn, monkeypatch):
