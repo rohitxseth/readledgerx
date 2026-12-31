@@ -3,12 +3,6 @@ from uuid import UUID
 from app.schemas.models import Book, BookProgress, ReadingSession, User
 
 
-def _as_list(value: list[str] | str | None) -> list[str]:
-    if isinstance(value, str):
-        return [value]
-    return value or []
-
-
 class UserMapper:
     @staticmethod
     def from_db(row: dict) -> User:
@@ -27,16 +21,14 @@ class BookMapper:
         return Book(
             id=row["id"],
             title=row["title"],
-            authors=_as_list(row["authors"]),
+            authors=row["authors"] or [],
             page_count=row["page_count"],
             published_date=str(published_year) if published_year is not None else None,
             description=row["description"],
             thumbnail_url=row["thumbnail_url"],
             google_books_id=row["google_volume_id"],
             subtitle=row["subtitle"],
-            categories=_as_list(row["categories"]),
-            language=row["language"],
-            created_at=row["created_at"],
+            categories=row["categories"] or [],
         )
 
     @staticmethod
@@ -58,7 +50,6 @@ class BookMapper:
             google_books_id=data.get("id"),
             subtitle=info.get("subtitle"),
             categories=info.get("categories", []),
-            language=info.get("language"),
         )
 
 
@@ -85,7 +76,7 @@ class BookProgressMapper:
         return BookProgress(
             book_id=row["book_id"],
             title=row["title"],
-            authors=_as_list(row["authors"]),
+            authors=row["authors"] or [],
             total_pages=total_pages,
             pages_read=pages_read,
             progress_percentage=round(pages_read / total_pages * 100, 2),

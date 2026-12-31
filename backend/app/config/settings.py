@@ -4,13 +4,7 @@ from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import make_url
 
-_INSECURE_SECRETS = {
-    "",
-    "your-secret-key",
-    "replace-with-a-random-32-byte-string",
-    "changeme",
-    "secret",
-}
+_PLACEHOLDER_SECRET = "replace-with-a-random-32-byte-string"
 
 
 class Settings(BaseSettings):
@@ -21,19 +15,12 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+asyncpg://user:password@localhost:5433/readledger"
 
     jwt_secret_key: str = ""
-    algorithm: str = "HS256"
 
-    azure_openai_endpoint: str | None = None
-    azure_openai_api_key: str | None = None
-    azure_openai_deployment: str | None = None
-    azure_openai_api_version: str = "2024-02-15-preview"
     openai_api_key: str | None = None
     openai_model: str = "gpt-6-luna"
     # Chat Completions rejects tool calls from recent models while reasoning is
     # on. Set it to an empty string for older models without this parameter.
     openai_reasoning_effort: str | None = "none"
-    llm_temperature: float = 0.0
-    llm_max_output_tokens: int = 600
     google_books_api_key: str | None = None
     resend_api_key: str | None = None
     email_from: str = "ReadLedger <login@readledger.in>"
@@ -61,17 +48,13 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _reject_insecure_jwt_secret(self) -> Self:
-        if self.jwt_secret_key.strip() in _INSECURE_SECRETS:
+        secret = self.jwt_secret_key.strip()
+        if len(secret) < 32 or secret == _PLACEHOLDER_SECRET:
             raise ValueError(
-                "JWT_SECRET_KEY is missing or set to a placeholder value. "
-                "Generate one with:\n"
+                "JWT_SECRET_KEY must be your own random value of at least 32 "
+                "characters. Generate one with:\n"
                 '  python -c "import secrets; print(secrets.token_urlsafe(32))"\n'
                 "then set it in backend/.env (see backend/.env.example)."
-            )
-        if len(self.jwt_secret_key) < 32:
-            raise ValueError(
-                f"JWT_SECRET_KEY is too short ({len(self.jwt_secret_key)} chars). "
-                "Use at least 32 characters."
             )
         return self
 

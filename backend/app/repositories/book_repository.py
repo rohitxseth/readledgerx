@@ -78,7 +78,6 @@ class BookRepository:
                 page_count=book.page_count,
                 categories=book.categories,
                 thumbnail_url=book.thumbnail_url,
-                language=book.language,
             )
             .returning(books)
         )

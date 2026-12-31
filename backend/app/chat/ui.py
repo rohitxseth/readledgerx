@@ -11,8 +11,8 @@ def button(label: str, action: str, payload: dict) -> dict:
     return {"label": label, "action": action, "payload": payload}
 
 
-def progress(message: str, percent: int | None = None) -> dict:
-    return {"type": "progress", "message": message, "percent": percent}
+def progress(message: str) -> dict:
+    return {"type": "progress", "message": message}
 
 
 def book_progress_card(progress_data: dict) -> dict:
@@ -78,10 +78,6 @@ def help_card() -> dict:
             },
         ],
     }
-
-
-def single_book_progress(message: str, progress_data: dict) -> list[dict]:
-    return [text(message), book_progress_card(progress_data)]
 
 
 def spoken(elements: list[dict]) -> str:

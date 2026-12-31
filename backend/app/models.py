@@ -4,7 +4,6 @@
 from sqlalchemy import (
     ARRAY,
     TIMESTAMP,
-    Boolean,
     Column,
     Date,
     FetchedValue,
@@ -24,8 +23,6 @@ users = Table(
     Column("id", UUID(as_uuid=True), primary_key=True, server_default=FetchedValue()),
     Column("email", Text),
     Column("name", Text),
-    Column("auth_provider", Text),
-    Column("is_active", Boolean),
     Column("last_login_at", TIMESTAMP(timezone=True)),
     Column("created_at", TIMESTAMP(timezone=True)),
 )
@@ -52,7 +49,6 @@ books = Table(
     Column("page_count", Integer),
     Column("categories", ARRAY(Text)),
     Column("thumbnail_url", Text),
-    Column("language", Text),
     Column("created_at", TIMESTAMP(timezone=True)),
 )
 
@@ -85,10 +81,6 @@ chat_sessions = Table(
     Column("user_id", UUID(as_uuid=True), ForeignKey("users.id")),
     Column("name", Text),
     Column("metadata", JSONB),
-    Column("message_count", Integer),
-    Column("is_active", Boolean),
-    Column("created_at", TIMESTAMP(timezone=True)),
-    Column("updated_at", TIMESTAMP(timezone=True)),
 )
 
 chat_messages = Table(
@@ -98,7 +90,6 @@ chat_messages = Table(
     Column("session_id", UUID(as_uuid=True), ForeignKey("chat_sessions.id")),
     Column("role", Text),
     Column("content", Text),
-    Column("message_type", Text),
     Column("ui_payload", JSONB(none_as_null=True)),
     Column("tool_calls", JSONB(none_as_null=True)),
     Column("created_at", TIMESTAMP(timezone=True)),

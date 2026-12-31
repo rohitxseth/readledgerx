@@ -136,8 +136,13 @@ def test_a_neon_url_is_converted_for_asyncpg():
     )
 
 
+@pytest.mark.parametrize("secret", ["", "changeme", " " * 40, "replace-with-a-random-32-byte-string"])
+def test_the_server_refuses_a_secret_anyone_could_guess(secret):
+    with pytest.raises(ValidationError, match="at least 32 characters"):
+        Settings(jwt_secret_key=secret)
+
+
 def test_openai_gets_reasoning_effort_instead_of_temperature(monkeypatch):
-    monkeypatch.setattr(settings, "azure_openai_endpoint", None)
     monkeypatch.setattr(settings, "openai_api_key", "sk-test")
     llm_config.get_langchain_llm.cache_clear()
     try:

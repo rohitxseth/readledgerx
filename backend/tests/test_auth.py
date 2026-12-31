@@ -5,6 +5,7 @@ These are all pure unit tests — no DB, no HTTP.
 """
 
 from datetime import timedelta
+from uuid import uuid4
 
 import pytest
 
@@ -18,44 +19,43 @@ from app.services.token_service import TokenService
 from tests.conftest import FakeEmailClient, FakeLoginCodeRepository
 
 EMAIL = "reader@example.com"
+USER_ID = uuid4()
 
 # ---------------------------------------------------------------------------
 # TokenService
 # ---------------------------------------------------------------------------
 
 def test_token_round_trip():
-    svc = TokenService(secret_key="test-secret", algorithm="HS256")
-    token = svc.create_token({"sub": "user-123"})
+    svc = TokenService("test-secret")
+    token = svc.create_token(USER_ID)
     payload = svc.decode_token(token)
     assert payload is not None
-    assert payload["sub"] == "user-123"
+    assert payload["sub"] == str(USER_ID)
 
 
 def test_expired_token_returns_none():
-    from datetime import timedelta
-    svc = TokenService(secret_key="test-secret", algorithm="HS256", default_expiry_minutes=0)
-    # create a token that expires in 0 minutes (already expired)
-    token = svc.create_token({"sub": "user-123"}, expires_delta=timedelta(seconds=-1))
+    svc = TokenService("test-secret")
+    token = svc.create_token(USER_ID, timedelta(seconds=-1))
     assert svc.decode_token(token) is None
 
 
 def test_tampered_token_returns_none():
-    svc = TokenService(secret_key="test-secret", algorithm="HS256")
-    token = svc.create_token({"sub": "user-123"})
+    svc = TokenService("test-secret")
+    token = svc.create_token(USER_ID)
     tampered = token[:-4] + "XXXX"
     assert svc.decode_token(tampered) is None
 
 
 def test_wrong_secret_returns_none():
-    svc_a = TokenService(secret_key="secret-a", algorithm="HS256")
-    svc_b = TokenService(secret_key="secret-b", algorithm="HS256")
-    token = svc_a.create_token({"sub": "user-123"})
+    svc_a = TokenService("secret-a")
+    svc_b = TokenService("secret-b")
+    token = svc_a.create_token(USER_ID)
     assert svc_b.decode_token(token) is None
 
 
 def test_a_digest_depends_on_the_value_and_the_secret():
-    svc_a = TokenService(secret_key="secret-a")
-    svc_b = TokenService(secret_key="secret-b")
+    svc_a = TokenService("secret-a")
+    svc_b = TokenService("secret-b")
     digests = {svc_a.digest("1"), svc_a.digest("2"), svc_b.digest("1")}
     assert len(digests) == 3
     assert svc_a.digest("1") == svc_a.digest("1")

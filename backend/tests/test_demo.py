@@ -11,6 +11,7 @@ from app.core.exceptions import ExternalServiceError
 from app.integrations.google_books import GoogleBooksClient
 from app.main import app
 from app.services.auth_service import AuthService
+from app.services.book_service import BookService
 from app.services.demo_service import SAMPLE_READING, DemoService
 from app.services.token_service import TokenService
 from tests.conftest import (
@@ -41,7 +42,8 @@ def _service(stored=(), found=(), users=None, search=None):
     reading = FakeReadingRepository()
     users = users or FakeUserRepository()
     search = search or FakeSearchClient(results=list(found))
-    return DemoService(users, books, reading, search), users, books, reading, search
+    service = DemoService(users, reading, BookService(books, search, intelligence=None))
+    return service, users, books, reading, search
 
 
 async def test_a_guest_starts_with_reading_in_progress():
