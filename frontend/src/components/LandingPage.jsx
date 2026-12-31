@@ -64,7 +64,7 @@ function LandingPage({ onDemo, onSendCode, onVerify }) {
           <p>
             FastAPI, LangChain, PostgreSQL and React, by{" "}
             <a href="https://github.com/rohitxseth">Rohit Gupta</a>.{" "}
-            <a href={`${REPO_URL}#architecture`}>Read the architecture</a>
+            <a href={`${REPO_URL}#how-it-works`}>Read the architecture</a>
           </p>
         </div>
       </section>
