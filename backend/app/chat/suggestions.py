@@ -53,7 +53,7 @@ AFTER_EMPTY_SEARCH = [_SEARCH_AGAIN, _NEXT]
 
 _NEW_READER = ["I'm reading Atomic Habits", _SEARCH, _NEXT, "Help"]
 _NEW_TASTE = ["A gripping thriller", "Something funny", "I'm reading Atomic Habits"]
-_NEW_SEARCH = ["A sci-fi classic", "A good book by Agatha Christie"]
+_NEW_SEARCH = ["A good sci-fi classic", "A good book by Agatha Christie"]
 TOPICS = [
     "A good book about stoicism",
     "A mystery I can't put down",

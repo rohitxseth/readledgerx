@@ -312,9 +312,9 @@ RECOMMEND_BOOKS_DEF = {
         "name": "recommend_books",
         "description": (
             "Suggest what to read next: one book, or as many as they ask for, up to "
-            "three. Choose real, published books that fit what they asked for and what "
-            "they have read, leaving out books they already track. Each is looked up "
-            "first, and only one that exists is shown."
+            "five at a time. Choose real, published books that fit what they asked for "
+            "and what they have read, leaving out books they already track. Each is "
+            "looked up first, and only one that exists is shown."
         ),
         "parameters": {
             "type": "object",
@@ -325,6 +325,7 @@ RECOMMEND_BOOKS_DEF = {
                 },
                 "books": {
                     "type": "array",
+                    "minItems": 1,
                     "items": {
                         "type": "object",
                         "properties": {
@@ -385,7 +386,7 @@ _IN_WORDS = {"asked_a_question", "asked_how_long"}
 
 _AMOUNTS = ("pages", "percentage", "pages_left", "on_page")
 _MAX_STORED_DESCRIPTION = 1000
-_MAX_RECOMMENDATIONS = 3
+_MAX_RECOMMENDATIONS = 5
 
 
 def _reply(elements: list[dict], suggestions: Chips, **more: bool | list[str]) -> dict:
@@ -760,10 +761,14 @@ async def _look_up(service: BookService, pick: dict) -> Book | None:
 async def execute_recommend_books(args: dict, context: dict) -> dict:
     how_many = max(1, args.get("how_many") or 1)
     picks = _listed(args, "books", dict)[:_MAX_RECOMMENDATIONS]
+    if not picks:
+        raise TryAgain(
+            "You named no books, so none are shown. Call it again with them."
+        )
     service = get_book_service(context["conn"])
     found = await asyncio.gather(*(_look_up(service, pick) for pick in picks))
 
-    tracked = {book.title.casefold() for book in context["reading"]}
+    tracked = [book.title for book in context["reading"]]
     matches = [
         (
             book,
@@ -771,7 +776,7 @@ async def execute_recommend_books(args: dict, context: dict) -> dict:
             _listed(pick, "next_messages", str),
         )
         for book, pick in zip(found, picks, strict=True)
-        if book and book.title.casefold() not in tracked
+        if book and not any(is_same_title(book.title, title) for title in tracked)
     ][:how_many]
     if not matches:
         reason = "They already track that." if any(found) else "That wasn't found."

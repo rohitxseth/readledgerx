@@ -344,10 +344,10 @@ async def test_a_suggestion_passes_on_what_they_may_ask_next(monkeypatch, writte
     assert result["next_messages"] == kept
 
 
-@pytest.mark.parametrize("books", [["Hyperion"], "Hyperion", None])
+@pytest.mark.parametrize("books", [[], ["Hyperion"], "Hyperion", None])
 async def test_a_suggestion_without_its_details_is_asked_for_again(monkeypatch, books):
     _patch_search(monkeypatch, results=[HYPERION])
-    with pytest.raises(TryAgain, match="Suggest a different book"):
+    with pytest.raises(TryAgain, match="You named no books"):
         await tools.execute_recommend_books({"books": books}, _context())
 
 
@@ -389,15 +389,15 @@ async def test_a_book_they_already_track_asks_for_another(monkeypatch):
         )
 
 
-async def test_at_most_three_are_shown(monkeypatch):
-    books = [make_book(title=f"Book {word}", authors=["A. Writer"]) for word in ["One", "Two", "Three", "Four"]]
+async def test_at_most_five_are_shown(monkeypatch):
+    books = [make_book(title=f"Book {word}", authors=["A. Writer"]) for word in ["One", "Two", "Three", "Four", "Five", "Six"]]
     _patch_search(monkeypatch, results=books)
     context = _context()
     result = await tools.execute_recommend_books(
-        {"how_many": 4, "books": [_pick(book.title, "A. Writer") for book in books]}, context
+        {"how_many": 6, "books": [_pick(book.title, "A. Writer") for book in books]}, context
     )
-    assert _shown(result) == ["Book One", "Book Two", "Book Three"]
-    assert len(_recent_results(context)) == 3
+    assert _shown(result) == ["Book One", "Book Two", "Book Three", "Book Four", "Book Five"]
+    assert len(_recent_results(context)) == 5
 
 
 async def test_a_suggestion_nobody_can_check_is_never_shown(monkeypatch):
