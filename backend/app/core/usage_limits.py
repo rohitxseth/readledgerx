@@ -7,6 +7,7 @@ A limit of 0 turns that cap off, which is the default for local development.
 
 import hashlib
 from datetime import UTC, datetime
+from uuid import UUID
 
 from fastapi import Depends
 from sqlalchemy import text
@@ -30,6 +31,7 @@ _CHARGE = text(
     RETURNING count
     """
 )
+_USED = text("SELECT count FROM usage_counters WHERE day = :day AND scope = :scope")
 
 
 async def _charge(limits: list[tuple[str, int, UsageLimitError]]) -> None:
@@ -72,18 +74,11 @@ async def charge_request(user: User) -> None:
 
 
 def _own_limit(user: User) -> tuple[str, int, UsageLimitError]:
-    scope = f"user:{user.id}"
+    scope = f"user:{user.usage_id}"
     with_account = settings.daily_requests_per_user
     if user.is_guest:
         limit = settings.daily_requests_per_guest
-        return (
-            scope,
-            limit,
-            DemoLimitError(
-                f"That's all {limit} demo messages. "
-                f"Create a free account to unlock {with_account} a day."
-            ),
-        )
+        return scope, limit, _demo_limit(f"That's all {limit} demo messages.")
     return (
         scope,
         with_account,
@@ -91,6 +86,13 @@ def _own_limit(user: User) -> tuple[str, int, UsageLimitError]:
             f"You've used all {with_account} messages for today. "
             f"They reset at {_MIDNIGHT_UTC}."
         ),
+    )
+
+
+def _demo_limit(reached: str) -> DemoLimitError:
+    with_account = settings.daily_requests_per_user
+    return DemoLimitError(
+        f"{reached} Create a free account to unlock {with_account} a day."
     )
 
 
@@ -132,7 +134,10 @@ async def charge_code(email: str) -> None:
     )
 
 
-async def charge_demo() -> None:
+async def charge_demo(browser_id: UUID) -> None:
+    limit = settings.daily_requests_per_guest
+    if limit and await _used_today(f"user:{browser_id.hex}") >= limit:
+        raise _demo_limit(f"You've used all {limit} demo messages for today.")
     await _charge(
         [
             (
@@ -145,6 +150,12 @@ async def charge_demo() -> None:
             )
         ]
     )
+
+
+async def _used_today(scope: str) -> int:
+    params = {"day": datetime.now(UTC).date(), "scope": scope}
+    async with async_engine.connect() as conn:
+        return await conn.scalar(_USED, params) or 0
 
 
 async def charge_current_user(

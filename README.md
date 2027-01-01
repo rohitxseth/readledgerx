@@ -47,7 +47,7 @@ The model decides what you mean. Python decides what is true:
 
 ## Tests and evals
 
-395 backend tests and 48 frontend tests run in CI, with no database, network or LLM. One suite runs every shared operation through both the chat agent and the REST API and checks that the results match.
+401 backend tests and 52 frontend tests run in CI, with no database, network or LLM. One suite runs every shared operation through both the chat agent and the REST API and checks that the results match.
 
 Those tests use a scripted model, so they can't say whether the agent understands people. The evals can. They run 277 conversations through the real model, against a real database, and compare what was saved, said and shown with the right answer.
 
@@ -124,7 +124,7 @@ Then open <http://localhost:5173>.
 
 - **Secrets:** `DATABASE_URL` (the direct connection, not the pooled one), `OPENAI_API_KEY`, `GOOGLE_BOOKS_API_KEY` and `RESEND_API_KEY`. Resend also needs DNS records for the domain in `EMAIL_FROM`. Render generates `JWT_SECRET_KEY`.
 - **Usage caps:** the `DAILY_*` variables and `MONTHLY_REQUESTS_TOTAL` limit what a public instance can spend on messages, sign-ups, demos and login codes. The daily ones reset at midnight UTC (5:30 AM IST), and 0 means unlimited.
-- **Demo guests:** each visitor gets a private account for 15 minutes. Guests older than a day are deleted when the next one starts.
+- **Demo guests:** each visitor gets a private account for 15 minutes. Starting again in the same browser doesn't reset its message count. Guests older than a day are deleted when the next one starts.
 - **Health checks:** `/livez` leaves the database idle. `/health` checks it too.
 
 ## Known limitations

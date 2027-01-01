@@ -17,6 +17,10 @@ class User(BaseModel):
     def is_guest(self) -> bool:
         return self.email.endswith(GUEST_DOMAIN)
 
+    @property
+    def usage_id(self) -> str:
+        return self.email.partition("+")[0] if self.is_guest else str(self.id)
+
 
 class LoginCode(BaseModel):
     code_hash: str

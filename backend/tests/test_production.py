@@ -2,6 +2,7 @@
 
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
+from uuid import uuid4
 
 import httpx
 import pytest
@@ -21,7 +22,10 @@ from app.schemas.chat import MAX_MESSAGE_CHARS, ChatRequest
 from tests.conftest import make_user
 
 USER = make_user()
-GUEST = make_user(email="guest-1@guest.readledger.in")
+BROWSER = uuid4()
+GUEST, NEXT_GUEST = (
+    make_user(email=f"{BROWSER.hex}+{n}@guest.readledger.in") for n in (1, 2)
+)
 SECRET = "x" * 40
 
 
@@ -40,6 +44,11 @@ class _Counters:
         except Exception:
             self.counts = before
             raise
+
+    connect = begin
+
+    async def scalar(self, _stmt, params):
+        return self.counts.get(params["scope"])
 
     async def execute(self, _stmt, params):
         used = self.counts.get(params["scope"], 0)
@@ -62,6 +71,7 @@ def counters(monkeypatch):
     monkeypatch.setattr(settings, "daily_requests_per_guest", 1)
     monkeypatch.setattr(settings, "daily_requests_per_user", 2)
     monkeypatch.setattr(settings, "daily_requests_total", 3)
+    monkeypatch.setattr(settings, "daily_demos_total", 5)
     return fake
 
 
@@ -85,6 +95,38 @@ async def test_a_guest_has_a_cap_of_their_own_and_is_invited_to_sign_up(counters
         "That's all 1 demo messages. Create a free account to unlock 2 a day."
     )
     assert counters.counts["requests"] == 1
+
+
+async def test_restarting_the_demo_brings_no_new_messages(counters):
+    await usage_limits.charge_demo(BROWSER)
+    await usage_limits.charge_request(GUEST)
+    with pytest.raises(DemoLimitError, match="That's all 1 demo messages"):
+        await usage_limits.charge_request(NEXT_GUEST)
+
+    with pytest.raises(DemoLimitError) as refused:
+        await usage_limits.charge_demo(BROWSER)
+    assert refused.value.message == (
+        "You've used all 1 demo messages for today. "
+        "Create a free account to unlock 2 a day."
+    )
+    assert counters.counts["demos"] == 1
+
+
+async def test_a_demo_can_be_restarted_while_messages_are_left(counters, monkeypatch):
+    monkeypatch.setattr(settings, "daily_requests_per_guest", 2)
+    await usage_limits.charge_request(GUEST)
+    await usage_limits.charge_demo(BROWSER)
+    await usage_limits.charge_request(NEXT_GUEST)
+    with pytest.raises(DemoLimitError):
+        await usage_limits.charge_demo(BROWSER)
+    await usage_limits.charge_demo(uuid4())
+
+
+async def test_without_a_message_cap_the_demo_always_starts(counters, monkeypatch):
+    monkeypatch.setattr(settings, "daily_requests_per_guest", 0)
+    counters.counts[f"user:{BROWSER.hex}"] = 1000
+    await usage_limits.charge_demo(BROWSER)
+    assert counters.counts["demos"] == 1
 
 
 async def test_the_monthly_cap_counts_from_the_first_and_stops_everyone(
@@ -151,7 +193,7 @@ def test_chat_explains_the_cap_and_never_starts_the_turn(
 
     monkeypatch.setattr(chat_router, "_authenticate", authenticate)
     monkeypatch.setattr(chat_router, "process_message", turn)
-    counters.counts[f"user:{user.id}"] = 2
+    counters.counts[f"user:{user.usage_id}"] = 2
     with TestClient(app).websocket_connect("/chat/ws") as ws:
         ws.send_json({"type": "auth", "token": "good"})
         ws.receive_json()
