@@ -25,3 +25,8 @@ class ChatRequest(BaseModel):
     session_id: UUID | None = None
     message: str = Field("", max_length=MAX_MESSAGE_CHARS)
     action_data: ChatActionData | None = None
+
+    @property
+    def said(self) -> str:
+        click = self.action_data
+        return self.message or (f"[Action: {click.action}]" if click else "")

@@ -12,9 +12,9 @@ from datetime import UTC, date, datetime, timedelta
 import pytest
 
 from app.chat import tools
+from app.chat.suggestions import Suggestions
 from app.chat.tools import (
     TryAgain,
-    _book_ref,
     _compact_search_results,
     _describe_stats,
     _log_action,
@@ -30,7 +30,8 @@ from tests.conftest import FakeBookRepository, FakeSearchClient, make_book
 
 
 def _context(**more) -> dict:
-    return {"conn": None, "metadata": {}, "reading": [], **more}
+    context = {"conn": None, "metadata": {}, "reading": [], **more}
+    return {"suggest": Suggestions(context["reading"], {}), **context}
 
 
 class _NoOpIntelligence:
@@ -118,15 +119,8 @@ def test_recent_results_default_to_empty():
 # Action button payloads
 # ---------------------------------------------------------------------------
 
-def test_book_ref_pins_the_volume_id():
-    book = make_book(title="Dune", google_books_id="vol_dune")
-    assert _book_ref(book) == {"book_title": "Dune", "google_books_id": "vol_dune"}
-
-
 def test_a_clicked_button_names_its_own_volume():
-    """The payload a button emits is the payload a click hands back."""
-    payload = _book_ref(make_book(title="Dune", google_books_id="vol_dune"))
-    assert _volume_id(payload, _context(clicked=True)) == "vol_dune"
+    assert _volume_id({"google_books_id": "vol_dune"}, _context(clicked=True)) == "vol_dune"
 
 
 SHOWN = {"metadata": {"recent_search_results": [{"google_books_id": "vol_2"}]}}
@@ -277,7 +271,11 @@ async def test_a_suggestion_can_be_added_with_one_tap(monkeypatch):
     assert result["suggestions"][0] == {
         "label": "Add to my books",
         "action": "start_tracking",
-        "payload": {"book_title": "Hyperion", "google_books_id": HYPERION.google_books_id},
+        "payload": {
+            "basis": "asked_to_add",
+            "book_title": "Hyperion",
+            "google_books_id": HYPERION.google_books_id,
+        },
     }
 
 

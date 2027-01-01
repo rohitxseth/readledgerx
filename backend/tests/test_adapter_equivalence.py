@@ -20,6 +20,7 @@ import httpx
 import pytest
 
 from app.chat import tools
+from app.chat.suggestions import Suggestions
 from app.core.dependencies import (
     get_book_service,
     get_current_user,
@@ -125,6 +126,7 @@ async def via_agent(world: World, monkeypatch, tool: str, args: dict, **more) ->
     monkeypatch.setattr(tools, "get_book_service", lambda conn: world.books)
     monkeypatch.setattr(tools, "get_reading_service", lambda conn: world.reading)
     context = {"conn": None, "user": USER, "metadata": {}, "reading": [], **more}
+    context["suggest"] = Suggestions(context["reading"], {})
     return await tools.execute_tool(tool, args, context)
 
 

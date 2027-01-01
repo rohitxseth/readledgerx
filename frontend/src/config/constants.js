@@ -14,13 +14,6 @@ export const PING_INTERVAL = 25000;
 
 export const REPO_URL = "https://github.com/rohitxseth/readledgerx";
 
-export const DEMO_SUGGESTIONS = [
-  "I read 20 pages of Dune",
-  "How many pages did I read this week?",
-  "What should I read next?",
-  "Which book am I closest to finishing?",
-];
-
 export const DEFAULT_SUGGESTIONS = [
   "Show my progress",
   "What should I read next?",

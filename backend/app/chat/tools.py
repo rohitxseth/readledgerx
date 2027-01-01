@@ -1,9 +1,11 @@
 import asyncio
 import logging
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from typing import get_args
 
 from app.chat import ui
+from app.chat.suggestions import AFTER_EMPTY_SEARCH, AFTER_ERROR, AFTER_REMOVAL, Chips
 from app.core.dependencies import get_book_service, get_reading_service
 from app.core.exceptions import (
     BookResolutionError,
@@ -132,9 +134,9 @@ SEARCH_BOOKS_DEF = {
         "name": "search_books",
         "description": (
             "Search for an author, title, genre or topic the user named, and list what "
-            "is found. When they want ideas for what to read, or a good book about "
-            "something, use recommend_books instead. When they ask about a book, answer "
-            "from what you know."
+            "is found. When they want ideas for what to read, or a good book by someone "
+            "or about something, use recommend_books instead. When they ask about a book, "
+            "answer from what you know."
         ),
         "parameters": {
             "type": "object",
@@ -353,13 +355,12 @@ TOOL_STATUS = {
 
 LOOKUPS = {"search_books", "show_progress", "recommend_books"}
 
+_AMOUNTS = ("pages", "percentage", "pages_left", "on_page")
 _MAX_STORED_DESCRIPTION = 1000
 _MAX_RECOMMENDATIONS = 3
 
 
-def _reply(
-    elements: list[dict], suggestions: list[str | dict], suggests: bool = False
-) -> dict:
+def _reply(elements: list[dict], suggestions: Chips, suggests: bool = False) -> dict:
     return {
         "elements": elements,
         "suggestions": suggestions,
@@ -391,10 +392,6 @@ def _volume_id(args: dict, context: dict) -> str | None:
     volume_id = args.get("google_books_id")
     shown = {book["google_books_id"] for book in _recent_results(context)}
     return volume_id if context.get("clicked") or volume_id in shown else None
-
-
-def _book_ref(book: Book) -> dict:
-    return {"book_title": book.title, "google_books_id": book.google_books_id}
 
 
 def with_exact_date(args: dict) -> dict:
@@ -435,32 +432,34 @@ def _log_action(args: dict, context: dict) -> str:
 
 
 async def execute_log_reading(args: dict, context: dict) -> dict:
+    suggest = context["suggest"]
     book = await _resolve_book(args, context)
     read_on = _parse_date(args.get("date"))
-    result = await get_reading_service(context["conn"]).log_reading(
-        context["user"].id,
-        book.id,
-        action=_log_action(args, context),
-        pages=args.get("pages"),
-        percentage=args.get("percentage"),
-        pages_left=args.get("pages_left"),
-        on_page=args.get("on_page"),
-        session_date=read_on,
-    )
+    action = _log_action(args, context)
+    given = {key: args.get(key) for key in _AMOUNTS}
+    try:
+        result = await get_reading_service(context["conn"]).log_reading(
+            context["user"].id, book.id, action=action, session_date=read_on, **given
+        )
+    except BusinessLogicError as e:
+        if action == "add" and not any(given.values()):
+            chips = suggest.pages_to_log(book, args.get("date"))
+        else:
+            chips = suggest.after_failed_log(book)
+        return _problem(e.message, "warning", chips)
 
     back = result.restored
     aside = f" **'{back.title}'** is back on page {back.pages_read}." if back else ""
     if result.action == "remove":
         message = f"Removed **'{book.title}'** from your tracking list."
         style = "success"
+        chips = AFTER_REMOVAL
         if not result.sessions_removed:
             message = f"**'{book.title}'** isn't on your list."
             style = "info"
             aside = aside or ' "Undo that" brings back a book you just removed.'
-        return _reply(
-            [ui.text(message + aside, style=style)],
-            ["Show my progress", "Search books"],
-        )
+            chips = suggest.anytime()
+        return _reply([ui.text(message + aside, style=style)], chips)
 
     earlier = read_on and read_on.date() != datetime.now(UTC).date()
     day = f" for {read_on.day} {read_on:%B}" if earlier else ""
@@ -473,9 +472,11 @@ async def execute_log_reading(args: dict, context: dict) -> dict:
     }[result.action]
 
     elements = [ui.text(message + aside, style="success")]
+    chips = AFTER_REMOVAL
     if result.progress:
         elements.append(ui.book_progress_card(result.progress.model_dump(mode="json")))
-    return _reply(elements, ["Log more pages", "Show my progress", "Search books"])
+        chips = suggest.after_log(result.progress)
+    return _reply(elements, chips)
 
 
 async def execute_search_books(args: dict, context: dict) -> dict:
@@ -494,7 +495,7 @@ async def execute_search_books(args: dict, context: dict) -> dict:
                     style="info",
                 )
             ],
-            ["Search for another book", "Help"],
+            AFTER_EMPTY_SEARCH,
         )
 
     _remember_results(context, books)
@@ -503,12 +504,12 @@ async def execute_search_books(args: dict, context: dict) -> dict:
             ui.text(f"Books matching **'{query}'**:"),
             ui.book_list([book.model_dump(mode="json") for book in books]),
         ],
-        ["Track the first one", "Search for another book", "Show my progress"],
+        partial(context["suggest"].after_search, books),
     )
 
 
 async def execute_show_progress(args: dict, context: dict) -> dict:
-    user = context["user"]
+    user, suggest = context["user"], context["suggest"]
     reading_service = get_reading_service(context["conn"])
 
     if args.get("book_title"):
@@ -522,17 +523,14 @@ async def execute_show_progress(args: dict, context: dict) -> dict:
                         style="info",
                     )
                 ],
-                [
-                    ui.button("Start tracking it", "start_tracking", _book_ref(book)),
-                    "Show my progress",
-                ],
+                suggest.untracked(book),
             )
         return _reply(
             [
                 ui.text(f"Your progress on **'{book.title}'**:"),
                 ui.book_progress_card(progress.model_dump(mode="json")),
             ],
-            ["Log pages", "Show all my books", "Search books"],
+            suggest.about(progress),
         )
 
     filter_by, limit = args.get("filter"), args.get("limit")
@@ -542,12 +540,12 @@ async def execute_show_progress(args: dict, context: dict) -> dict:
     if not all_progress and filter_by:
         return _reply(
             [ui.text(f"No books are {filter_by.replace('_', ' ')}.", style="info")],
-            ["Show all my books", "Search books"],
+            suggest.anytime(),
         )
     if not all_progress:
         return _reply(
             [ui.text("You haven't tracked any reading yet!", style="info")],
-            ["Search books", "What should I read next?", "Help"],
+            suggest.anytime(),
         )
 
     books = [progress.model_dump(mode="json") for progress in all_progress]
@@ -556,7 +554,7 @@ async def execute_show_progress(args: dict, context: dict) -> dict:
             ui.text("Your reading progress:"),
             ui.book_progress_card(books[0]) if limit == 1 else ui.book_list(books),
         ],
-        ["Log pages", "What should I read next?", "Search books"],
+        suggest.after_books(all_progress),
     )
 
 
@@ -566,6 +564,7 @@ async def execute_start_tracking(args: dict, context: dict) -> dict:
         context["user"].id, book.id, pages=args.get("pages") or 0
     )
 
+    suggest = context["suggest"]
     progress = result.progress.model_dump(mode="json")
     if not result.created and not result.pages_logged:
         return _reply(
@@ -573,7 +572,7 @@ async def execute_start_tracking(args: dict, context: dict) -> dict:
                 ui.text(f"You're already tracking **'{book.title}'**!"),
                 ui.book_progress_card(progress),
             ],
-            ["Log pages", "Show all my books", "Search books"],
+            suggest.about(result.progress),
         )
 
     if result.created and result.pages_logged:
@@ -589,9 +588,10 @@ async def execute_start_tracking(args: dict, context: dict) -> dict:
     else:
         opening = f"Logged **{result.pages_logged} pages** of **'{book.title}'**."
 
+    follow_up = suggest.after_log if result.pages_logged else suggest.after_tracking
     return _reply(
         [ui.text(opening, style="success"), ui.book_progress_card(progress)],
-        ["Log pages", "Show my progress", "Search books"],
+        follow_up(result.progress),
     )
 
 
@@ -614,7 +614,7 @@ async def execute_undo_last_log(args: dict, context: dict) -> dict:
     elements = [ui.text(message, style="success")]
     if result.progress:
         elements.append(ui.book_progress_card(result.progress.model_dump(mode="json")))
-    return _reply(elements, ["Show my progress", "Log pages", "Search books"])
+    return _reply(elements, context["suggest"].after_undo(result.progress))
 
 
 def _describe_forecast(forecast: Forecast, args: dict) -> str:
@@ -667,7 +667,7 @@ async def execute_reading_stats(args: dict, context: dict) -> dict:
     )
     return _reply(
         [ui.text(_describe_stats(stats, args))],
-        ["How about last week?", "Show my progress", "What should I read next?"],
+        context["suggest"].after_stats(stats),
     )
 
 
@@ -695,17 +695,15 @@ async def execute_recommend_books(args: dict, context: dict) -> dict:
         reason = "They already track that." if any(found) else "That wasn't found."
         raise TryAgain(f"{reason} Suggest a different book.")
 
-    _remember_results(context, [book for book, _ in matches])
+    books = [book for book, _ in matches]
+    _remember_results(context, books)
+    suggest = context["suggest"]
     if how_many == 1:
         [(book, pitch)] = matches
         card = {**book.model_dump(mode="json"), "description": None}
         return _reply(
             [ui.text(pitch), ui.book_list([card])],
-            [
-                ui.button("Add to my books", "start_tracking", _book_ref(book)),
-                "Something shorter",
-                "Something different",
-            ],
+            suggest.after_recommending(book),
             suggests=True,
         )
 
@@ -715,7 +713,7 @@ async def execute_recommend_books(args: dict, context: dict) -> dict:
     ]
     return _reply(
         [ui.text("Here's what I'd read next:"), ui.book_list(cards)],
-        ["Track the first one", "Something shorter", "Something different"],
+        partial(suggest.after_listing, books),
     )
 
 
@@ -731,24 +729,29 @@ _TOOL_DISPATCH = {
 
 
 async def execute_tool(tool_name: str, args: dict, context: dict) -> dict:
-    basis = args.get("basis")
+    basis, suggest = args.get("basis"), context["suggest"]
     if basis in _NOT_SAVED:
-        return _problem(_NOT_SAVED[basis], "info")
+        ref = {
+            "book_title": args.get("book_title"),
+            "google_books_id": _volume_id(args, context),
+        }
+        chips = suggest.not_saved(basis, ref, _recent_results(context))
+        return _problem(_NOT_SAVED[basis], "info", chips)
     if tool_name not in _TOOL_DISPATCH:
         logger.warning("Unknown tool requested: %s", tool_name)
-        return _problem(f"Unknown tool: {tool_name}", "error")
+        return _problem(f"Unknown tool: {tool_name}", "error", suggest.anytime())
 
     try:
         result = await _TOOL_DISPATCH[tool_name](args, context)
     except ExternalServiceError as e:
-        return _problem(f"Search failed: {e.message}", "error", "Try again")
+        return _problem(f"Search failed: {e.message}", "error", AFTER_ERROR)
     except BookResolutionError as e:
-        return _problem(e.message, "warning", "Search books")
+        return _problem(e.message, "warning", suggest.not_found(args.get("book_title")))
     except DomainException as e:
-        return _problem(e.message, "warning")
+        return _problem(e.message, "warning", suggest.anytime())
     result["in_words"] = basis == "asked_a_question"
     return result
 
 
-def _problem(message: str, style: str, suggestion: str = "Show my progress") -> dict:
-    return _reply([ui.text(message, style=style)], [suggestion, "Help"])
+def _problem(message: str, style: str, suggestions: Chips) -> dict:
+    return _reply([ui.text(message, style=style)], suggestions)

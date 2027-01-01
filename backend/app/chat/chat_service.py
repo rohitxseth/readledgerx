@@ -11,11 +11,14 @@ from app.chat.session_manager import (
     load_session,
     save_metadata,
 )
+from app.chat.suggestions import Suggestions
 from app.core.dependencies import get_llm, get_reading_service
 from app.schemas.chat import ChatRequest
 from app.schemas.models import User
 
 SendFn = Callable[[dict], Awaitable[None]]
+
+_MAX_SUGGESTIONS = 3
 
 
 async def process_message(
@@ -25,10 +28,8 @@ async def process_message(
     session_id = session["id"]
     metadata = session["metadata"] or {}
 
-    click = request.action_data
-    said = f"[Action: {click.action}]" if click else request.message
     history = await get_conversation_history(conn, session_id)
-    await add_message(conn, session_id, "user", said)
+    await add_message(conn, session_id, "user", request.said)
 
     async def stream_callback(element: dict) -> None:
         if element["type"] in ("text_chunk", "text_restart"):
@@ -38,15 +39,18 @@ async def process_message(
                 {"type": "element", "session_id": str(session_id), "element": element}
             )
 
+    suggest = await Suggestions.for_reader(user.id, get_reading_service(conn))
     context = {
         "conn": conn,
         "user": user,
         "metadata": dict(metadata),
-        "reading": await get_reading_service(conn).get_all_progress(user.id),
+        "reading": suggest.reading,
+        "suggest": suggest,
         "last_log": _last_log(history),
     }
     agent = RouterAgent(get_llm(), context, stream_callback)
     result = await agent.run(request, history)
+    result["suggestions"] = result["suggestions"][:_MAX_SUGGESTIONS]
 
     if context["metadata"] != metadata:
         await save_metadata(conn, session_id, context["metadata"])

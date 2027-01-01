@@ -1,4 +1,13 @@
-import { API_BASE } from "../config/constants";
+import { API_BASE, CONNECT_TIMEOUT } from "../config/constants";
+
+export async function openingSuggestions(token) {
+  const response = await fetch(`${API_BASE}/chat/suggestions`, {
+    headers: { Authorization: `Bearer ${token}` },
+    signal: AbortSignal.timeout(CONNECT_TIMEOUT),
+  });
+  if (!response.ok) throw new Error(response.statusText);
+  return response.json();
+}
 
 export async function* streamReply(token, request) {
   const response = await fetch(`${API_BASE}/chat/message`, {
