@@ -53,11 +53,13 @@ def _read_between(start: date, end: date, titles: tuple[str, ...] = tuple(LIBRAR
 _MONDAY = _ago(TODAY.weekday())
 THIS_WEEK = _read_between(_MONDAY, TODAY)
 LAST_WEEK = _read_between(_MONDAY - timedelta(days=7), _MONDAY - timedelta(days=1))
+THIS_MONTH = _read_between(TODAY.replace(day=1), TODAY)
 YESTERDAY = _read_between(_ago(1), _ago(1))
 AVERAGE = round(THIS_WEEK / (TODAY.weekday() + 1))
 DUNE_THIS_WEEK = _read_between(_MONDAY, TODAY, ("Dune",))
 DUNE_YESTERDAY = _read_between(_ago(1), _ago(1), ("Dune",))
 HABITS_FINISH = TODAY + timedelta(days=10)
+DUNE_FINISH = TODAY + timedelta(days=12)
 
 DUNE = {"book_title": "Dune", "google_books_id": "dune"}
 SAPIENS = {"book_title": "Sapiens", "google_books_id": "sapiens"}
@@ -219,7 +221,7 @@ CASES = [
     Case("questions", ["how many books have I finished?"], says=["(?i)none|no |not |n't|n’t|0|yet"]),
     Case("questions", ["what's my average pages per day this week?"], says=[rf"\b{AVERAGE}\b"]),
     Case("questions", ["how many pages of Dune did I read this week?"], says=[rf"\b{DUNE_THIS_WEEK}\b"]),
-    Case("questions", ["if I read 30 pages a day when will I finish Dune?"], says=[r"\b(12|11|10)\b"]),
+    Case("questions", ["if I read 30 pages a day when will I finish Dune?"], says=[rf"\b(12|{DUNE_FINISH.day})\b"]),
     Case("questions", ["if I read 10 pages a day when will I finish Dune?"], says=[rf"\b35\b|\b{(TODAY + timedelta(days=35)).day}\b"]),
     Case("questions", ["how many pages a day do I need to finish The Hobbit in 5 days?"], says=[r"\b12\b"]),
     Case("questions", ["how long is Dune?"], says=["412"]),
@@ -228,7 +230,7 @@ CASES = [
     Case("questions", ["when will I be done with The Hobbit?"], says=[r"\d"]),
     Case("questions", ["which of my books have I read the least of?"], says=["Dune"]),
     Case("questions", ["am I closer to finishing The Hobbit or Atomic Habits?"], says=["Hobbit"]),
-    Case("questions", ["how many pages have I read this month?"], says=[r"\b462\b"]),
+    Case("questions", ["how many pages have I read this month?"], says=[rf"\b{THIS_MONTH}\b"]),
     Case("questions", ["what's my reading pace for Dune?"], says=[r"\b31\b"]),
     Case("questions", ["if I do 50 pages a day how long for Dune?"], says=[r"\b7\b|week"]),
     Case("questions", [f"I want to finish Atomic Habits by {_ago(-11).day} {_ago(-11):%B %Y}, how much per day?"], says=[r"\b14\b"]),

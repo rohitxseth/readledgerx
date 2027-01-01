@@ -606,6 +606,28 @@ def test_it_knows_the_date_and_the_reading_list():
     )
 
 
+def test_it_is_told_the_date_of_each_day_last_week(monkeypatch):
+    class NewYear(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2027, 1, 1, tzinfo=tz)
+
+    monkeypatch.setattr(router_agent, "datetime", NewYear)
+    assert router_agent._last_week() == (
+        "Yesterday was Thursday 2026-12-31. The days before it: Wednesday 2026-12-30, "
+        "Tuesday 2026-12-29, Monday 2026-12-28, Sunday 2026-12-27, Saturday 2026-12-26, "
+        "Friday 2026-12-25."
+    )
+
+
+async def test_last_weeks_dates_are_no_excuse_for_a_number(monkeypatch):
+    monkeypatch.setattr(router_agent, "_last_week", lambda: "Yesterday was the 777th.")
+    llm = _ScriptedLLM(_says("You read 777 pages."), _says("No idea."))
+    await _agent(llm=llm).run(_text("how much did I read?"), history=[])
+    assert llm.seen[0][1].content == "Yesterday was the 777th."
+    assert llm.seen[1][-1].content.startswith("777 isn't in the data.")
+
+
 def test_it_knows_the_totals_without_a_tool():
     [halfway], [finished], [unread] = _reading(), _reading(pages_read=412), _reading(pages_read=0)
     briefing = _briefing(

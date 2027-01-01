@@ -3,7 +3,7 @@ import json
 import logging
 import re
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import (
@@ -58,6 +58,14 @@ def _first_line(text: str) -> str:
     return text.strip().partition("\n")[0]
 
 
+def _last_week() -> str:
+    today = datetime.now(UTC)
+    yesterday, *earlier = (
+        f"{today - timedelta(days=ago):%A %Y-%m-%d}" for ago in range(1, 8)
+    )
+    return f"Yesterday was {yesterday}. The days before it: {', '.join(earlier)}."
+
+
 def _replay(calls: list[dict], turn: int) -> list[BaseMessage]:
     if not calls:
         return []
@@ -108,6 +116,7 @@ class RouterAgent:
 
         messages = self._build_messages(history, request)
         self._known = _numbers(" ".join(str(message.content) for message in messages))
+        messages.insert(1, SystemMessage(content=_last_week()))
         if history:
             last_reply = history[-1].get("ui_payload") or {}
             self._in_view = ui.books_on(last_reply.get("elements", []))

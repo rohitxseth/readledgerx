@@ -114,6 +114,7 @@ The Book of Three | Lloyd Alexander | 224 | fantasy adventure
 The Wind in the Willows | Kenneth Grahame | 224 | fantasy classics
 The Shadow of the Torturer | Gene Wolfe | 303 | science fiction fantasy
 A Psalm for the Wild-Built | Becky Chambers | 160 | science fiction short
+The Long Way to a Small, Angry Planet | Becky Chambers | 443 | science fiction space
 The Hitchhiker's Guide to the Galaxy | Douglas Adams | 224 | science fiction funny
 Three Men in a Boat | Jerome K. Jerome | 185 | funny classics
 The Old Man and the Sea | Ernest Hemingway | 127 | classics fiction short
