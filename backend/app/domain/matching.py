@@ -23,6 +23,10 @@ def is_same_title(one: str, other: str) -> bool:
     return bool(full) and (full in (other_full, other_main) or main == other_full)
 
 
+def shared_words(one: str, other: str) -> int:
+    return len(set(_words(one)) & set(_words(other)))
+
+
 def is_same_work(book: Book, title: str, author: str) -> bool:
     found = _words(book.title)
     surname = _words(author)[-1:]

@@ -224,6 +224,22 @@ def test_search_results_lead_to_what_the_reply_points_at(titles, reply, labels):
     assert _labels(_suggest(DUNE).after_search(books, reply)) == labels
 
 
+def test_an_author_in_the_reply_settles_which_of_two_books_it_is():
+    tanner, sellars = (
+        make_book(title="Stoicism", authors=[name]) for name in ("George Tanner", "JOHN SELLARS")
+    )
+    reply = "John Sellars's *Stoicism* is a clear introduction."
+    suggest = _suggest(DUNE)
+
+    track, _, another = suggest.after_search([tanner, sellars], reply)
+    assert track["payload"]["google_books_id"] == sellars.google_books_id
+    assert another == "Another good book by John Sellars"
+
+    found = [book.model_dump(mode="json") for book in (tanner, sellars)]
+    track, *_ = suggest.after_talking(reply, [], found)
+    assert track["payload"]["google_books_id"] == sellars.google_books_id
+
+
 @pytest.mark.parametrize(
     "reply, tracked, detail",
     [
@@ -284,7 +300,8 @@ def test_a_long_suggestion_can_be_swapped_for_a_shorter_one(page_count, detail):
     ],
 )
 def test_talking_leads_on_to_the_book_they_talked_about(reply, on_screen, first):
-    found = [{"title": "Hyperion", "google_books_id": "vol_hyperion"}]
+    hyperion = make_book(title="Hyperion", google_books_id="vol_hyperion")
+    found = [hyperion.model_dump(mode="json")]
     chips = _suggest(DUNE, HOBBIT, HABITS).after_talking(reply, on_screen, found)
     assert _labels(chips)[0] == first
     if first == "Track Hyperion":

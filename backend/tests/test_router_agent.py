@@ -19,6 +19,7 @@ from app.chat.suggestions import Suggestions
 from app.chat.tools import TryAgain
 from app.schemas.chat import ChatRequest
 from app.schemas.models import BookProgress
+from tests.conftest import make_book
 
 
 class _RecordingLLM:
@@ -734,7 +735,8 @@ async def test_a_tapped_button_reads_like_what_they_would_have_typed(tool_runs):
     "reply", ["*Hyperion* is a pilgrimage in space.", "It's a pilgrimage in space."]
 )
 async def test_talk_about_a_book_on_screen_leads_on_to_it(reply):
-    shown = ui.composite([ui.book_list([{"title": "Hyperion", "page_count": 482, "google_books_id": "v1"}])])
+    hyperion = make_book(title="Hyperion", google_books_id="v1").model_dump(mode="json")
+    shown = ui.composite([ui.book_list([hyperion])])
     earlier = {"role": "assistant", "content": "Try this.", "ui_payload": shown}
     agent = _agent(
         llm=_ScriptedLLM(_says(reply)),
