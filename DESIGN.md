@@ -372,7 +372,8 @@ Four of the rules needed more than one try:
 - **After a search, the reply decides.** If it points to one of the books found, the buttons
   are about that book. If it names several, the first is *Which one should I start with?* The
   model's own label for the search was no guide. It sometimes called *stoicism* a title,
-  because there is a book with that name.
+  because there is a book with that name. There are in fact several, so the author named in
+  the reply settles which one a tap adds.
 - **Search ideas ask for one book.** *Another book by Frank Herbert* always brought a list of
   everything he wrote, including the one being read. *Another good book by Frank Herbert* is
   taken as a request for a pick, and a pick is looked up before it is shown.
