@@ -17,6 +17,7 @@ from sqlalchemy import delete, select
 
 from app.chat import router_agent, ui
 from app.chat.chat_service import process_message
+from app.chat.suggestions import Chip, Suggestions
 from app.core import dependencies
 from app.database import async_engine
 from app.models import books, reading_sessions, users
@@ -24,7 +25,7 @@ from app.repositories.book_repository import BookRepository
 from app.repositories.reading_repository import ReadingRepository
 from app.repositories.user_repository import UserRepository
 from app.schemas.chat import ChatRequest
-from evals.cases import CASES, LIBRARY, TODAY, Case, Click
+from evals.cases import CASES, LIBRARY, TODAY, Case, Click, Tap
 from evals.catalogue import BOOKS, Catalogue
 
 _CONCURRENT = 6
@@ -150,17 +151,34 @@ def _problems(outcome: Outcome, pages: dict, sessions: list) -> list[str]:
     return problems
 
 
+async def _opening_chips(user) -> list[Chip]:
+    async with async_engine.connect() as conn:
+        service = dependencies.get_reading_service(conn)
+        return (await Suggestions.for_reader(user.id, service)).opening()
+
+
+def _labels(chips: list[Chip]) -> list[str]:
+    return [chip if isinstance(chip, str) else chip["label"] for chip in chips]
+
+
+def _request(turn: str | Click | Tap, chips: list[Chip]) -> dict:
+    if isinstance(turn, Click):
+        return {"action_data": {"action": turn.action, "payload": turn.payload}}
+    if isinstance(turn, str):
+        return {"message": turn}
+    chip = dict(zip(_labels(chips), chips, strict=True))[turn.label]
+    if isinstance(chip, str):
+        return {"message": chip}
+    action = {"action": chip["action"], "payload": chip["payload"]}
+    return {"message": chip["label"], "action_data": action}
+
+
 async def _talk(outcome: Outcome, user) -> None:
     session_id = None
+    chips = await _opening_chips(user)
     for turn in outcome.case.turns:
         _calls.get().clear()
-        if isinstance(turn, Click):
-            request = ChatRequest(
-                session_id=session_id,
-                action_data={"action": turn.action, "payload": turn.payload},
-            )
-        else:
-            request = ChatRequest(session_id=session_id, message=turn)
+        request = ChatRequest(session_id=session_id, **_request(turn, chips))
 
         seen, typed = [], []
 
@@ -184,10 +202,11 @@ async def _talk(outcome: Outcome, user) -> None:
         outcome.typed.append("".join(typed) == said)
         outcome.showed_cards.append(bool(ui.on_screen(reply["response"]["elements"])))
 
-        session_id = reply["session_id"]
+        session_id, chips = reply["session_id"], reply["suggestions"]
         outcome.replies.append(reply)
         outcome.transcript += [f"  > {turn}", *(f"    {call}" for call in _calls.get())]
         outcome.transcript += [f"  {line}" for line in _visible(reply).splitlines()]
+        outcome.transcript.append(f"    [chips] {' | '.join(_labels(chips))}")
 
 
 async def _run(case: Case, turnstile: asyncio.Semaphore) -> Outcome:

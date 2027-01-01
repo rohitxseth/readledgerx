@@ -6,6 +6,7 @@ from app.schemas.models import Book
 _ROWS = """
 Dune | Frank Herbert | 412 | science fiction desert politics
 Dune Messiah | Frank Herbert | 336 | science fiction
+Children of Dune | Frank Herbert | 408 | science fiction
 The Hobbit | J.R.R. Tolkien | 292 | fantasy adventure
 Atomic Habits | James Clear | 320 | habits productivity self-help
 Stoicism | John Sellars | 232 | stoicism philosophy
@@ -142,6 +143,23 @@ The Murder of Roger Ackroyd | Agatha Christie | 288 | mystery classics
 The Hound of the Baskervilles | Arthur Conan Doyle | 256 | mystery classics
 The Thursday Murder Club | Richard Osman | 382 | mystery funny
 In the Woods | Tana French | 429 | mystery
+The 7½ Deaths of Evelyn Hardcastle | Stuart Turton | 458 | mystery
+The Guest List | Lucy Foley | 330 | mystery thriller
+Gone Girl | Gillian Flynn | 415 | mystery thriller
+The Silent Patient | Alex Michaelides | 336 | mystery thriller
+The Girl with the Dragon Tattoo | Stieg Larsson | 465 | mystery thriller
+The Snowman | Jo Nesbø | 383 | mystery thriller
+Cosmos | Carl Sagan | 396 | space science
+The Right Stuff | Tom Wolfe | 352 | space history
+Packing for Mars | Mary Roach | 334 | space science funny
+The Immortal Life of Henrietta Lacks | Rebecca Skloot | 381 | science biography
+Giovanni's Room | James Baldwin | 159 | fiction classics
+Never Let Me Go | Kazuo Ishiguro | 288 | fiction science
+India After Gandhi | Ramachandra Guha | 900 | history india
+India: A History | John Keay | 578 | history india
+The Discovery of India | Jawaharlal Nehru | 595 | history india classics
+The Wonder That Was India | A.L. Basham | 568 | history india
+Early Indians | Tony Joseph | 272 | history india
 """.strip()
 
 _IGNORED = {"a", "an", "about", "and", "book", "books", "by", "in", "of", "on", "the"}
