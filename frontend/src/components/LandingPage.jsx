@@ -5,8 +5,21 @@ import LoginForm from "./LoginForm";
 const reducedMotion = () =>
   window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 
+const SIGN_UP = "Create a free account";
+
+function Notice({ text, role }) {
+  const [before, after] = text.split(SIGN_UP);
+  return (
+    <p className="landing-notice" role={role}>
+      {before}
+      {after !== undefined && <a href="#account">{SIGN_UP}</a>}
+      {after}
+    </p>
+  );
+}
+
 function LandingPage({ demoEnded, signingUp, onDemo, onSendCode, onVerify }) {
-  const [error, setError] = useState("");
+  const [error, setError] = useState(null);
   const [starting, setStarting] = useState(false);
 
   useEffect(() => {
@@ -14,12 +27,12 @@ function LandingPage({ demoEnded, signingUp, onDemo, onSendCode, onVerify }) {
   }, [signingUp]);
 
   async function startDemo() {
-    setError("");
+    setError(null);
     setStarting(true);
     try {
       await onDemo();
     } catch (err) {
-      setError(err.message);
+      setError(err);
       setStarting(false);
     }
   }
@@ -33,10 +46,10 @@ function LandingPage({ demoEnded, signingUp, onDemo, onSendCode, onVerify }) {
           ReadLedger <a href="#account">Log in</a>
         </p>
         {demoEnded && (
-          <p className="landing-notice" role="status">
-            Your demo has ended. <a href="#account">Create a free account</a> to
-            track your own books.
-          </p>
+          <Notice
+            role="status"
+            text={`Your demo has ended. ${SIGN_UP} to track your own books.`}
+          />
         )}
         <h1>Track your reading by typing a sentence.</h1>
         <p className="landing-lead">
@@ -58,9 +71,10 @@ function LandingPage({ demoEnded, signingUp, onDemo, onSendCode, onVerify }) {
           </a>
         </div>
         <p className="landing-hint">No sign-up. It opens with sample books.</p>
-        {error && (
+        {error?.limit && <Notice role="alert" text={error.message} />}
+        {error && !error.limit && (
           <div className="error landing-error" role="alert">
-            {error}
+            {error.message}
           </div>
         )}
 

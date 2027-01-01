@@ -818,6 +818,13 @@ before anything has streamed: once text has reached the client, a retry would st
 second, different answer after the first. The two resolution calls fall back instead
 (§7).
 
+**Demo messages are counted per browser.** Every demo is a new guest account, so a count per
+guest meant that restarting the demo brought another 40 messages. The browser now keeps a
+random ID from the server, and all its guests share one counter. The ID is used for nothing
+but counting, so sending someone else's opens nothing. A private window gets around it.
+Counting per IP address would be harder to fool, but an office or a mobile network shares
+one address, and turning away a real visitor costs more than the messages do.
+
 **JWT rather than server-side sessions.** Tokens carry `sub` and `exp` and nothing else,
 so authenticating a request is a signature check plus one user lookup, with no session
 store. The cost is that logout cannot invalidate a live token — seven days is a long

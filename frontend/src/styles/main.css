@@ -131,6 +131,10 @@ body {
   line-height: 1.5;
 }
 
+.landing-hint + .landing-notice {
+  margin: 1rem 0 0;
+}
+
 .landing-error {
   text-align: left;
 }

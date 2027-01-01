@@ -91,6 +91,23 @@ test("the demo is remembered until the visitor signs in or logs out", async () =
   expect(isDemo()).toBe(false);
 });
 
+test("the next demo in this browser goes on with the same message count", async () => {
+  respondWith(201, JSON.stringify({ token: "guest", user_name: null, browser_id: "b1" }));
+  await startDemo();
+  logout();
+  await startDemo();
+  const sent = fetch.mock.calls.map(([, { body }]) => JSON.parse(body));
+  expect(sent).toEqual([{ browser_id: null }, { browser_id: "b1" }]);
+});
+
+test.each([
+  [429, true],
+  [502, false],
+])("a demo refused with %i is a limit: %s", async (status, limit) => {
+  respondWith(status, JSON.stringify({ detail: "No demo today." }));
+  await expect(startDemo()).rejects.toMatchObject({ message: "No demo today.", limit });
+});
+
 function saveToken(minutesLeft) {
   const exp = Date.now() / 1000 + minutesLeft * 60;
   localStorage.setItem("token", `header.${btoa(JSON.stringify({ exp }))}.signature`);

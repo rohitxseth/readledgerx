@@ -191,7 +191,7 @@ async def test_a_failed_audit_write_fails_the_registration(world):
 
 
 class _Guests:
-    async def create_guest(self):
+    async def create_guest(self, browser_id):
         return await FakeUserRepository().create("guest@guest.readledger.in", None)
 
 

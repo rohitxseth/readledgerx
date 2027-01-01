@@ -1,5 +1,6 @@
 import logging
 from typing import Annotated
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, status
 from fastapi.responses import JSONResponse
@@ -44,6 +45,14 @@ class AuthResponse(BaseModel):
     user_id: str
     user_email: str
     user_name: str | None
+
+
+class DemoRequest(BaseModel):
+    browser_id: UUID | None = None
+
+
+class DemoResponse(AuthResponse):
+    browser_id: UUID
 
 
 class NameNeeded(BaseModel):
@@ -98,15 +107,21 @@ async def verify(
     )
 
 
-@router.post("/demo", response_model=AuthResponse, status_code=status.HTTP_201_CREATED)
+@router.post("/demo", response_model=DemoResponse, status_code=status.HTTP_201_CREATED)
 async def start_demo(
+    request: DemoRequest = DemoRequest(),
     demo_service: DemoService = Depends(get_demo_service),
     auth_service: AuthService = Depends(get_auth_service),
 ):
     """Sign in as a new guest with sample books, without registering."""
-    await charge_demo()
-    user = await demo_service.create_guest()
+    browser_id = request.browser_id or uuid4()
+    await charge_demo(browser_id)
+    user = await demo_service.create_guest(browser_id)
     token = auth_service.create_access_token(user.id, DEMO_SESSION)
-    return AuthResponse(
-        token=token, user_id=str(user.id), user_email=user.email, user_name=user.name
+    return DemoResponse(
+        token=token,
+        user_id=str(user.id),
+        user_email=user.email,
+        user_name=user.name,
+        browser_id=browser_id,
     )

@@ -15,7 +15,9 @@ async function post(endpoint, body) {
   }
 
   if (!response.ok) {
-    throw new Error(await errorMessage(response));
+    const error = new Error(await errorMessage(response));
+    error.limit = response.status === 429;
+    throw error;
   }
 
   return response;
@@ -51,8 +53,10 @@ export async function verifyCode(email, code, name) {
 }
 
 export async function startDemo() {
-  const data = await signIn("/auth/demo", {});
+  const browserId = localStorage.getItem("browser_id");
+  const data = await signIn("/auth/demo", { browser_id: browserId });
   localStorage.setItem("demo", "true");
+  if (data.browser_id) localStorage.setItem("browser_id", data.browser_id);
   return data;
 }
 
