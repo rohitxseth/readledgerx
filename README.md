@@ -17,6 +17,7 @@ FastAPI · LangChain · OpenAI · PostgreSQL · React · WebSockets · Docker
 - Suggests what to read next: *"something like Dune, but shorter"*.
 - Talks about books and searches for them: *"is Dune worth sticking with?"*, *"books by Ayn Rand"*.
 - Types its replies live, and shows cards only when there is something to look at or choose from.
+- Offers the next step as a button, picked from your own reading: *"I read 20 pages of Dune"*, *"When will I finish it?"*, *"Undo that"*.
 - Offers the same operations as a REST API, documented at `/docs`.
 
 ## How it works
@@ -47,16 +48,16 @@ The model decides what you mean. Python decides what is true:
 
 ## Tests and evals
 
-401 backend tests and 52 frontend tests run in CI, with no database, network or LLM. One suite runs every shared operation through both the chat agent and the REST API and checks that the results match.
+484 backend tests and 55 frontend tests run in CI, with no database, network or LLM. One suite runs every shared operation through both the chat agent and the REST API and checks that the results match.
 
-Those tests use a scripted model, so they can't say whether the agent understands people. The evals can. They run 277 conversations through the real model, against a real database, and compare what was saved, said and shown with the right answer.
+Those tests use a scripted model, so they can't say whether the agent understands people. The evals can. They run 310 conversations through the real model, against a real database, and compare what was saved, said and shown with the right answer.
 
 | Last two runs, `gpt-6-luna` | |
 |---|---:|
-| Conversations handled correctly | 550 of 552 |
+| Conversations handled correctly | 616 of 619 |
 | Median time to the first words or card | 0.7 s |
 | Median time to a full reply | 1.4 s |
-| Replies that type out live | 99% |
+| Replies that type out live | 96% |
 
 That flatters it, because the prompt and the checks were tuned on most of these conversations. On 44 that neither version had seen, the first version of the agent got 60% right and the redesigned one 95%.
 

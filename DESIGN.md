@@ -344,6 +344,48 @@ The model now passes how many were asked for, one by default, and the sentence i
 say. That sentence is the reply, so there is nothing left for a second call to add, and a
 suggestion takes 1.6 seconds instead of 2.6.
 
+### What to tap next
+
+Every reply comes with up to three buttons above the message box, and readers turned out to
+use them more than the keyboard. They used to be fixed for each tool. *"How about last
+week?"* offered the same question again, and *Log pages* asked how many, which had to be
+typed.
+
+`app/chat/suggestions.py` now picks them from the reader's own books: *I read 20 pages of
+Dune*, *When will I finish it?*, *Undo that*. Code does this rather than the model, for three
+reasons:
+
+- **It can only offer what works.** A button is built from a book the reader has, was just
+  shown or just talked about. A test presses every one, five taps deep, and checks that it
+  works and leads somewhere new.
+- **It costs no call and no wait.**
+- **A tap is a decision already made.** Most buttons carry a tool and its arguments, so the
+  tool runs at once and the model only writes the reply. That takes one call instead of two,
+  0.8 seconds instead of 1.5, and half the tokens. It can't be misread either. When the model
+  still passed taps on, *Start Tracking* once marked the book finished as well.
+
+Four of the rules needed more than one try:
+
+- **The number of pages is what they usually read in one go**: the median of the last five
+  entries for that book. Totals per day would feed on themselves. Tap 20 twice and tomorrow
+  it would say 40.
+- **After a search, the reply decides.** If it points to one of the books found, the buttons
+  are about that book. If it names several, the first is *Which one should I start with?* The
+  model's own label for the search was no guide. It sometimes called *stoicism* a title,
+  because there is a book with that name.
+- **Search ideas ask for one book.** *Another book by Frank Herbert* always brought a list of
+  everything he wrote, including the one being read. *Another good book by Frank Herbert* is
+  taken as a request for a pick, and a pick is looked up before it is shown.
+- **An offer gets an answer.** When a reply ends in *"Want me to take it off your list?"*, the
+  buttons are *Yes, please* and *No, thanks*.
+
+The ones on the opening screen come from `GET /chat/suggestions`. If that fails, the page
+shows three general ones.
+
+The buttons are in English, so a tap counts as a message in English and the reply follows,
+even in a chat that was in Hindi. Asking the model to keep to the language they type in
+worked most of the time, and now and then produced Hungarian.
+
 ### Determinism where determinism is cheap
 
 `"help"` and its variants are intercepted before the LLM is called at all and answered
@@ -351,10 +393,8 @@ with a fixed help card. A known question with a fixed answer should not cost a n
 round-trip or risk a rephrasing. The intercept runs before the check for LLM credentials,
 so help keeps working even when no model is configured.
 
-The button that adds a suggested book skips the first LLM call too. A tap already names a
-tool and its arguments, and asking the model to pass that on gave it the chance to do
-something else: once, *Start Tracking* also marked the book finished. The tool runs directly
-and the model only writes the reply.
+*Search books* and *Log pages* are answered the same way, because all they need is a
+question back.
 
 The same instinct shapes the retry policy: two attempts with a short backoff, then the
 fixed text if a tool has already run, or a plain error element if not. An LLM call is
@@ -451,7 +491,7 @@ missing progress card.
 - **New widgets don't need a coordinated deploy.** A new element type is a backend change
   plus one `case` in the renderer — no feature flags, no version negotiation.
 - **Interaction is uniform.** A reply's `suggestions` appear as buttons above the message
-  box. Most send a sentence. One that carries an `action` and a `payload` sends them back as
+  box. Some send a sentence. Those that carry an `action` and a `payload` send them back as
   `action_data` through the same connection, and the agent handles it as another turn, one
   that starts with the tool already chosen. Only `sign_up`, offered when a demo runs out of
   messages, stays in the client. The chat UI needs no endpoint per button. The
@@ -603,9 +643,9 @@ Matching is ordered by how sure it is, because a loose substring test cuts both 
    *"Dune Messiah"* and does not. Without that floor, searching for a sequel would
    hijack every later mention of the original.
 
-The button that adds a suggested book carries the same identity. It includes the book's
-`google_books_id`, and a tap resolves that id directly rather than re-matching on a title
-string, because titles are not unique. *"Track the second one"* works the same
+Buttons that name a book carry the same identity. They include its `google_books_id`, and a
+tap resolves that id directly rather than re-matching on a title string, because titles are
+not unique. *"Track the second one"* works the same
 way: the lists on screen are part of the model's input with their ids, and an id is used
 only if it belongs to a book that was actually shown. The book keeps the page count it was
 shown with, because Google can report a different one when asked for the volume itself.
