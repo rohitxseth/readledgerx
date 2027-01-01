@@ -203,13 +203,28 @@ def _no_delays(monkeypatch):
 
 
 async def test_a_reply_the_llm_writes_twice_is_shown_once():
-    parts = ["Enjoy", " it tonight!", "\nEnjoy", " the book!"]
+    parts = ["Enjoy", " it tonight!", "\n> Is it long?", "\n\nEnjoy", " the book!\n> Is it long?"]
     llm = _ScriptedLLM([AIMessageChunk(content=part) for part in parts])
     events = []
     result = await _streaming_agent(llm, events).run(_text("I'll read Dune tonight"), history=[])
 
     assert [event["content"] for event in events] == ["Enjoy", " it tonight!"]
     assert result["response"]["elements"] == [ui.text("Enjoy it tonight!")]
+
+
+@pytest.mark.parametrize("written, shown", [
+    ("Enjoy it tonight!\nEnjoy the book tonight!\n> Is it long?", "Enjoy it tonight!"),
+    ("“Enjoy it tonight!”\nEnjoy it.", "“Enjoy it tonight!”"),
+    ("Pages turn softly,\nmoonlight on the sill\n\n> Another one", "Pages turn softly,\nmoonlight on the sill"),
+    ("Three ways in:\n- a short one\n- a loud one\n> Which is best?", "Three ways in:\n- a short one\n- a loud one"),
+])
+async def test_a_reply_ends_where_its_first_sentence_does_or_keeps_its_lines(written, shown):
+    events = []
+    llm = _ScriptedLLM([AIMessageChunk(content=part) for part in re.findall(r"\S+\s*", written)])
+    result = await _streaming_agent(llm, events).run(_text("hi"), history=[])
+
+    assert result["response"]["elements"] == [ui.text(shown)]
+    assert "".join(event["content"] for event in events) == shown
 
 
 async def test_no_retry_once_text_has_streamed_to_the_client():

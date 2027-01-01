@@ -51,6 +51,8 @@ _SEARCH_PHRASES = frozenset(
 )
 _LOG_PHRASES = frozenset({"log pages", "log more pages", "log another book"})
 
+_NEXT_MESSAGE = re.compile(r"^[ \t]*>+", re.MULTILINE)
+_SENTENCE_END = re.compile(r"[.!?…।][\"'”’)*]*$")
 _NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
 _QUOTE_OR_TITLE = re.compile(r'[“"][^”"]*(?:[”"]|$)|\*(?=\S)[^*]*(?:\*|$)')
 _YEAR = re.compile(r"\b(?:1\d{3}|20\d{2})(?![.,]?\d| ?page)")
@@ -65,13 +67,15 @@ def _claims(text: str) -> str:
     return _QUOTE_OR_TITLE.sub(lambda name: " " * len(name[0]), text)
 
 
-def _first_line(text: str) -> str:
-    return text.strip().partition("\n")[0].rstrip()
+def _reply_in(text: str) -> str:
+    reply = _NEXT_MESSAGE.split(text, maxsplit=1)[0].strip()
+    first_line = reply.partition("\n")[0].rstrip()
+    return first_line if _SENTENCE_END.search(first_line) else reply
 
 
 def _next_messages(text: str) -> list[str]:
-    lines = [line.strip() for line in text.strip().splitlines()[1:]]
-    return [line.lstrip("> ") for line in lines if line.startswith(">")]
+    _, *lines = _NEXT_MESSAGE.split(text)
+    return [line.partition("\n")[0].strip() for line in lines]
 
 
 def _last_week() -> str:
@@ -164,7 +168,7 @@ class RouterAgent:
                     break
                 continue
 
-            reply = _first_line(response.content)
+            reply = _reply_in(response.content)
             self._next_messages = _next_messages(response.content)
             if not reply:
                 logger.warning("The LLM replied with nothing")
@@ -201,7 +205,7 @@ class RouterAgent:
             try:
                 async for chunk in llm_with_tools.astream(messages):
                     response = chunk if response is None else response + chunk
-                    text = _first_line(response.content)
+                    text = _reply_in(response.content)
                     typed += await self._type(self._checked(text)[len(typed) :])
                 if response and not self._unknown(text):
                     await self._type(text[len(typed) :])
