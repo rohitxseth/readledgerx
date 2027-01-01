@@ -1,17 +1,19 @@
 """Behaviour that matters only once the app is public: caps, sizes, config."""
 
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
+from app.chat import ui
 from app.config import llm_config
 from app.config.settings import Settings, settings
 from app.core import usage_limits
 from app.core.dependencies import get_current_user
-from app.core.exceptions import UsageLimitError
+from app.core.exceptions import DemoLimitError, UsageLimitError
 from app.domain.mappers import BookMapper
 from app.main import Frontend, app
 from app.routers import chat as chat_router
@@ -19,6 +21,7 @@ from app.schemas.chat import MAX_MESSAGE_CHARS, ChatRequest
 from tests.conftest import make_user
 
 USER = make_user()
+GUEST = make_user(email="guest-1@guest.readledger.in")
 SECRET = "x" * 40
 
 
@@ -27,6 +30,7 @@ class _Counters:
 
     def __init__(self):
         self.counts: dict[str, int] = {}
+        self.days = {}
 
     @asynccontextmanager
     async def begin(self):
@@ -39,6 +43,7 @@ class _Counters:
 
     async def execute(self, _stmt, params):
         used = self.counts.get(params["scope"], 0)
+        self.days[params["scope"]] = params["day"]
         allowed = used < params["limit"]
         if allowed:
             self.counts[params["scope"]] = used + 1
@@ -54,25 +59,53 @@ class _Counters:
 def counters(monkeypatch):
     fake = _Counters()
     monkeypatch.setattr(usage_limits, "async_engine", fake)
+    monkeypatch.setattr(settings, "daily_requests_per_guest", 1)
     monkeypatch.setattr(settings, "daily_requests_per_user", 2)
     monkeypatch.setattr(settings, "daily_requests_total", 3)
     return fake
 
 
 async def test_a_user_is_stopped_at_their_own_cap(counters):
-    await usage_limits.charge_request(USER.id)
-    await usage_limits.charge_request(USER.id)
-    with pytest.raises(UsageLimitError, match="message limit"):
-        await usage_limits.charge_request(USER.id)
+    await usage_limits.charge_request(USER)
+    await usage_limits.charge_request(USER)
+    with pytest.raises(UsageLimitError) as refused:
+        await usage_limits.charge_request(USER)
+    assert refused.value.message == (
+        "You've used all 2 messages for today. They reset at 5:30 AM IST."
+    )
+    assert not isinstance(refused.value, DemoLimitError)
     assert counters.counts["requests"] == 2
+
+
+async def test_a_guest_has_a_cap_of_their_own_and_is_invited_to_sign_up(counters):
+    await usage_limits.charge_request(GUEST)
+    with pytest.raises(DemoLimitError) as refused:
+        await usage_limits.charge_request(GUEST)
+    assert refused.value.message == (
+        "That's all 1 demo messages. Create a free account to unlock 2 a day."
+    )
+    assert counters.counts["requests"] == 1
+
+
+async def test_the_monthly_cap_counts_from_the_first_and_stops_everyone(
+    counters, monkeypatch
+):
+    monkeypatch.setattr(settings, "monthly_requests_total", 2)
+    for user in (USER, GUEST):
+        await usage_limits.charge_request(user)
+    with pytest.raises(UsageLimitError, match="limit for this month") as refused:
+        await usage_limits.charge_request(USER)
+    assert not isinstance(refused.value, DemoLimitError)
+    assert counters.days["requests:month"] == datetime.now(UTC).date().replace(day=1)
+    assert counters.counts[f"user:{USER.id}"] == 1
 
 
 async def test_the_total_cap_stops_everyone_without_charging_the_user(counters):
     other = make_user()
     for user in (USER, USER, other):
-        await usage_limits.charge_request(user.id)
+        await usage_limits.charge_request(user)
     with pytest.raises(UsageLimitError, match="limit for today"):
-        await usage_limits.charge_request(other.id)
+        await usage_limits.charge_request(other)
     assert counters.counts[f"user:{other.id}"] == 1
 
 
@@ -104,21 +137,29 @@ async def test_rest_returns_429_over_the_cap(counters):
     assert r.status_code == 429
 
 
-def test_chat_explains_the_cap_and_never_starts_the_turn(counters, monkeypatch):
+@pytest.mark.parametrize(
+    ("user", "suggestions"), [(USER, None), (GUEST, [ui.SIGN_UP])]
+)
+def test_chat_explains_the_cap_and_never_starts_the_turn(
+    user, suggestions, counters, monkeypatch
+):
     async def authenticate(token):
-        return USER
+        return user
 
     async def turn(*args):
         pytest.fail("the turn ran although the user was over the cap")
 
     monkeypatch.setattr(chat_router, "_authenticate", authenticate)
     monkeypatch.setattr(chat_router, "process_message", turn)
-    counters.counts[f"user:{USER.id}"] = 2
+    counters.counts[f"user:{user.id}"] = 2
     with TestClient(app).websocket_connect("/chat/ws") as ws:
         ws.send_json({"type": "auth", "token": "good"})
         ws.receive_json()
         ws.send_json({"type": "message", "message": "hi"})
-        assert "message limit" in ws.receive_json()["message"]
+        frame = ws.receive_json()
+    assert frame["type"] == "error"
+    assert frame["element"]["elements"][0]["style"] == "default"
+    assert frame["suggestions"] == suggestions
 
 
 def test_oversized_input_is_rejected_before_it_reaches_the_llm():

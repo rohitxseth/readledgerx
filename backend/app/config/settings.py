@@ -25,9 +25,11 @@ class Settings(BaseSettings):
     resend_api_key: str | None = None
     email_from: str = "ReadLedger <login@readledger.in>"
 
-    # Daily caps, enforced in app/core/usage_limits.py. 0 means unlimited.
+    # Usage caps, enforced in app/core/usage_limits.py. 0 means unlimited.
+    daily_requests_per_guest: int = 0
     daily_requests_per_user: int = 0
     daily_requests_total: int = 0
+    monthly_requests_total: int = 0
     daily_signups_total: int = 0
     daily_demos_total: int = 0
     daily_codes_per_email: int = 0

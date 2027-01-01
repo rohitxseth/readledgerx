@@ -12,7 +12,12 @@ from pydantic import ValidationError
 from app.chat import ui
 from app.chat.chat_service import SendFn, process_message
 from app.core.dependencies import authenticate, get_user_repository, security
-from app.core.exceptions import AuthenticationError, DomainException, UsageLimitError
+from app.core.exceptions import (
+    AuthenticationError,
+    DemoLimitError,
+    DomainException,
+    UsageLimitError,
+)
 from app.core.usage_limits import charge_request
 from app.database import async_engine
 from app.schemas.chat import ChatRequest
@@ -110,14 +115,16 @@ async def _stream_turn(request: ChatRequest, user: User) -> AsyncIterator[str]:
 
 async def _take_turn(request: ChatRequest, user: User, send: SendFn) -> None:
     try:
-        await charge_request(user.id)
+        await charge_request(user)
         async with async_engine.begin() as conn:
             reply = await process_message(request, user, conn, send)
         await send({"type": "done", **reply})
     except WebSocketDisconnect:
         raise
+    except DemoLimitError as e:
+        await send(ui.error_frame(e.message, "default", [ui.SIGN_UP]))
     except UsageLimitError as e:
-        await send(ui.error_frame(e.message))
+        await send(ui.error_frame(e.message, "default"))
     except Exception:
         logger.exception("Chat turn failed")
         await send(ui.error_frame("Something went wrong processing your message."))

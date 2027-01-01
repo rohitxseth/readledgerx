@@ -4,14 +4,13 @@ from uuid import uuid4
 
 from app.core.exceptions import ExternalServiceError
 from app.interfaces.repository_interfaces import IReadingRepository, IUserRepository
-from app.schemas.models import Book, User
+from app.schemas.models import GUEST_DOMAIN, Book, User
 from app.services.book_service import BookService
 
 logger = logging.getLogger(__name__)
 
 DEMO_SESSION = timedelta(minutes=15)
 GUEST_LIFETIME = timedelta(days=1)
-GUEST_DOMAIN = "@guest.readledger.in"
 
 SAMPLE_READING = [
     ("Atomic Habits", "3kMB0QEACAAJ", {9: 0.18, 6: 0.2, 3: 0.14}),

@@ -116,6 +116,7 @@ export function useChatWebSocket(token, onLogout, initialSuggestions) {
             ...prev.filter(({ _streaming }) => !_streaming),
             { role: "assistant", elements: data.element.elements },
           ]);
+          if (data.suggestions) setSuggestions(data.suggestions);
           setIsLoading(false);
           break;
       }

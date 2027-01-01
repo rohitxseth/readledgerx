@@ -24,6 +24,10 @@ class UsageLimitError(DomainException):
     pass
 
 
+class DemoLimitError(UsageLimitError):
+    pass
+
+
 class ExternalServiceError(DomainException):
     def __init__(self, service: str, message: str):
         super().__init__(f"{service}: {message}")
