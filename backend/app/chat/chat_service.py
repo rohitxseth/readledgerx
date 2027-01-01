@@ -60,9 +60,7 @@ async def process_message(
         tool_calls=agent.calls or None,
     )
 
-    reply = {"session_id": str(session_id), "message_id": message_id, **result}
-    await send_fn({"type": "done", **reply})
-    return reply
+    return {"session_id": str(session_id), "message_id": message_id, **result}
 
 
 async def _resolve_session(

@@ -177,7 +177,8 @@ async def _talk(outcome: Outcome, user) -> None:
         started = perf_counter()
         async with async_engine.begin() as conn:
             reply = await process_message(request, user, conn, receive)
-        outcome.seconds.append(perf_counter() - started)
+        seen.append(perf_counter())
+        outcome.seconds.append(seen[-1] - started)
         outcome.first_seen.append(seen[0] - started)
         said = ui.spoken(reply["response"]["elements"])
         outcome.typed.append("".join(typed) == said)

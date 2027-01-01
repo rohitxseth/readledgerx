@@ -21,6 +21,7 @@ from app.chat.tools import (
     _parse_date,
     _recent_results,
     _volume_id,
+    with_exact_date,
 )
 from app.core.exceptions import BusinessLogicError, ExternalServiceError
 from app.schemas.models import BookPages, BookProgress, Forecast, ReadingStats
@@ -155,6 +156,25 @@ def test_reading_on_another_day_never_replaces_the_last_entry(changes, action):
 def test_a_first_entry_has_nothing_to_replace():
     args = {"basis": "read_it", "action": "replace", "pages": 17, "date": "2026-12-31"}
     assert _log_action(args, {"last_log": {}}) == "add"
+
+
+@pytest.mark.parametrize("said, saved", [
+    ("today", "2027-01-01"),
+    ("yesterday", "2026-12-31"),
+    ("2026-12-25", "2026-12-25"),
+])
+def test_today_and_yesterday_become_dates_before_they_are_used(monkeypatch, said, saved):
+    class NewYear(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2027, 1, 1, tzinfo=tz)
+
+    monkeypatch.setattr(tools, "datetime", NewYear)
+    assert with_exact_date({"pages": 20, "date": said}) == {"pages": 20, "date": saved}
+
+
+def test_a_call_without_a_date_is_left_alone():
+    assert with_exact_date({"pages": 20}) == {"pages": 20}
 
 
 def test_dates_the_llm_works_out_are_kept():

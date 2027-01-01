@@ -3,7 +3,7 @@ import json
 import logging
 import re
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import (
@@ -23,6 +23,7 @@ from app.chat.tools import (
     TOOL_STATUS,
     TryAgain,
     execute_tool,
+    with_exact_date,
 )
 from app.schemas.chat import ChatActionData, ChatRequest
 
@@ -56,6 +57,14 @@ def _claims(text: str) -> str:
 
 def _first_line(text: str) -> str:
     return text.strip().partition("\n")[0]
+
+
+def _last_week() -> str:
+    today = datetime.now(UTC)
+    yesterday, *earlier = (
+        f"{today - timedelta(days=ago):%A %Y-%m-%d}" for ago in range(1, 8)
+    )
+    return f"Yesterday was {yesterday}. The days before it: {', '.join(earlier)}."
 
 
 def _replay(calls: list[dict], turn: int) -> list[BaseMessage]:
@@ -108,6 +117,7 @@ class RouterAgent:
 
         messages = self._build_messages(history, request)
         self._known = _numbers(" ".join(str(message.content) for message in messages))
+        messages.insert(1, SystemMessage(content=_last_week()))
         if history:
             last_reply = history[-1].get("ui_payload") or {}
             self._in_view = ui.books_on(last_reply.get("elements", []))
@@ -204,7 +214,7 @@ class RouterAgent:
 
         results = []
         for call in response.tool_calls:
-            name, args = call["name"], call["args"]
+            name, args = call["name"], with_exact_date(call["args"])
             if (name, args) in already_run:
                 outcome = "Already done."
             else:
@@ -286,13 +296,16 @@ class RouterAgent:
                 messages += _replay(past.get("tool_calls") or [], turn)
                 messages.append(AIMessage(content=past["content"]))
 
-        said = request.message
         if click := request.action_data:
             said = f"[Action: {click.action}]"
             if click.payload:
                 said += f" Payload: {json.dumps(click.payload)}"
-        if said:
             messages.append(HumanMessage(content=said))
+        elif request.message:
+            messages += [
+                HumanMessage(content=request.message),
+                SystemMessage(content="Reply in the language they just used."),
+            ]
         return messages
 
     def _situation(self) -> str:

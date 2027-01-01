@@ -1,6 +1,7 @@
 from app.schemas.models import BookProgress
 
 SEARCH_EXAMPLES = ["Sci-fi books", "Books by Ayn Rand", "Books about stoicism"]
+SIGN_UP = {"label": "Create account", "action": "sign_up"}
 
 
 def text(content: str, style: str = "default") -> dict:
@@ -27,11 +28,14 @@ def composite(elements: list[dict]) -> dict:
     return {"type": "composite", "elements": elements}
 
 
-def error_frame(message: str) -> dict:
+def error_frame(
+    message: str, style: str = "error", suggestions: list[dict] | None = None
+) -> dict:
     return {
         "type": "error",
         "message": message,
-        "element": composite([text(message, style="error")]),
+        "element": composite([text(message, style=style)]),
+        "suggestions": suggestions,
     }
 
 

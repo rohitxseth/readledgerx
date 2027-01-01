@@ -7,6 +7,7 @@ export const WS_URL = `${API_BASE.replace(/^http/, "ws")}/chat/ws`;
 // Matches MAX_MESSAGE_CHARS in backend/app/schemas/chat.py.
 export const MAX_MESSAGE_CHARS = 1000;
 
+export const CONNECT_TIMEOUT = 5000;
 export const RECONNECT_BASE_DELAY = 1000;
 export const RECONNECT_MAX_DELAY = 30000;
 export const PING_INTERVAL = 25000;

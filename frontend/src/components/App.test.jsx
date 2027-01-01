@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import App from "./App";
 
 let sockets;
+let socket;
 
 beforeEach(() => {
   sockets = 0;
@@ -10,9 +11,13 @@ beforeEach(() => {
   vi.stubGlobal(
     "WebSocket",
     class {
+      static OPEN = 1;
+      readyState = 1;
       constructor() {
         sockets++;
+        socket = this;
       }
+      send() {}
       close() {}
     },
   );
@@ -40,7 +45,46 @@ test("refreshing a running demo returns to the chat", () => {
 test("refreshing a demo that has ended returns to the landing page", () => {
   refreshDemo(-1);
   expect(screen.getByText("Try the demo")).toBeTruthy();
+  expect(screen.getByRole("status").textContent).toBe(
+    "Your demo has ended. Create a free account to track your own books.",
+  );
   expect(sockets).toBe(0);
+});
+
+test("leaving a running demo says nothing about it ending", () => {
+  refreshDemo(1);
+  fireEvent.click(screen.getByText("Exit demo"));
+  expect(screen.getByText("Try the demo")).toBeTruthy();
+  expect(screen.queryByRole("status")).toBeNull();
+});
+
+test("a guest who runs out of messages is taken to the login box", () => {
+  const shown = vi.fn();
+  refreshDemo(1);
+  act(() => socket.onmessage({ data: JSON.stringify({ type: "auth_ok" }) }));
+  fireEvent.click(screen.getByText("Which book am I closest to finishing?"));
+  act(() =>
+    socket.onmessage({
+      data: JSON.stringify({
+        type: "error",
+        message: "That's all 40 demo messages.",
+        element: {
+          elements: [{ type: "text", content: "That's all 40 demo messages.", style: "error" }],
+        },
+        suggestions: [{ label: "Create account", action: "sign_up" }],
+      }),
+    }),
+  );
+  expect(screen.getByText("That's all 40 demo messages.")).toBeTruthy();
+  expect(document.querySelectorAll(".suggestion-chip").length).toBe(1);
+
+  Element.prototype.scrollIntoView = function () {
+    shown(this.id);
+  };
+  fireEvent.click(screen.getByRole("button", { name: "Create account" }));
+  expect(screen.getByLabelText("Email")).toBeTruthy();
+  expect(shown).toHaveBeenCalledWith("account");
+  expect(localStorage.getItem("token")).toBeNull();
 });
 
 test("a new reader is asked for a name, not sent back into an ended demo", async () => {
