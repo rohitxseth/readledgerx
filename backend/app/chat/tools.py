@@ -323,8 +323,19 @@ RECOMMEND_BOOKS_DEF = {
                                     "name, in *italics*, and say why it suits them."
                                 ),
                             },
+                            "next_messages": {
+                                "type": "array",
+                                "items": {"type": "string"},
+                                "description": (
+                                    "Three things they are likely to ask next about "
+                                    "this pick, in their own voice and at most seven "
+                                    "words each, such as 'Is it part of a series?'. "
+                                    "Adding it and asking for a different one have "
+                                    "buttons of their own."
+                                ),
+                            },
                         },
-                        "required": ["title", "author", "pitch"],
+                        "required": ["title", "author", "pitch", "next_messages"],
                     },
                 },
             },
@@ -360,12 +371,15 @@ _MAX_STORED_DESCRIPTION = 1000
 _MAX_RECOMMENDATIONS = 3
 
 
-def _reply(elements: list[dict], suggestions: Chips, suggests: bool = False) -> dict:
+def _reply(elements: list[dict], suggestions: Chips, **more: bool | list[str]) -> dict:
     return {
         "elements": elements,
         "suggestions": suggestions,
-        "suggests": suggests,
+        "suggests": False,
+        "asks": False,
         "in_words": False,
+        "next_messages": [],
+        **more,
     }
 
 
@@ -444,9 +458,8 @@ async def execute_log_reading(args: dict, context: dict) -> dict:
     except BusinessLogicError as e:
         if action == "add" and not any(given.values()):
             chips = suggest.pages_to_log(book, args.get("date"))
-        else:
-            chips = suggest.after_failed_log(book)
-        return _problem(e.message, "warning", chips)
+            return _reply([ui.text(e.message)], chips, asks=True)
+        return _problem(e.message, "warning", suggest.after_failed_log(book))
 
     back = result.restored
     aside = f" **'{back.title}'** is back on page {back.pages_read}." if back else ""
@@ -530,7 +543,7 @@ async def execute_show_progress(args: dict, context: dict) -> dict:
                 ui.text(f"Your progress on **'{book.title}'**:"),
                 ui.book_progress_card(progress.model_dump(mode="json")),
             ],
-            suggest.about(progress),
+            suggest.after_progress(progress),
         )
 
     filter_by, limit = args.get("filter"), args.get("limit")
@@ -572,7 +585,7 @@ async def execute_start_tracking(args: dict, context: dict) -> dict:
                 ui.text(f"You're already tracking **'{book.title}'**!"),
                 ui.book_progress_card(progress),
             ],
-            suggest.about(result.progress),
+            suggest.after_progress(result.progress),
         )
 
     if result.created and result.pages_logged:
@@ -676,6 +689,11 @@ async def execute_reading_stats(args: dict, context: dict) -> dict:
     )
 
 
+def _listed(args: dict, key: str, kind: type) -> list:
+    given = args.get(key)
+    return [x for x in given if isinstance(x, kind)] if isinstance(given, list) else []
+
+
 async def _look_up(service: BookService, pick: dict) -> Book | None:
     try:
         return await service.find(pick.get("title") or "", pick.get("author") or "")
@@ -686,13 +704,17 @@ async def _look_up(service: BookService, pick: dict) -> Book | None:
 
 async def execute_recommend_books(args: dict, context: dict) -> dict:
     how_many = max(1, args.get("how_many") or 1)
-    picks = (args.get("books") or [])[:_MAX_RECOMMENDATIONS]
+    picks = _listed(args, "books", dict)[:_MAX_RECOMMENDATIONS]
     service = get_book_service(context["conn"])
     found = await asyncio.gather(*(_look_up(service, pick) for pick in picks))
 
     tracked = {book.title.casefold() for book in context["reading"]}
     matches = [
-        (book, (pick.get("pitch") or "").strip() or f"How about *{book.title}*?")
+        (
+            book,
+            (pick.get("pitch") or "").strip() or f"How about *{book.title}*?",
+            _listed(pick, "next_messages", str),
+        )
         for book, pick in zip(found, picks, strict=True)
         if book and book.title.casefold() not in tracked
     ][:how_many]
@@ -700,21 +722,22 @@ async def execute_recommend_books(args: dict, context: dict) -> dict:
         reason = "They already track that." if any(found) else "That wasn't found."
         raise TryAgain(f"{reason} Suggest a different book.")
 
-    books = [book for book, _ in matches]
+    books = [book for book, *_ in matches]
     _remember_results(context, books)
     suggest = context["suggest"]
     if how_many == 1:
-        [(book, pitch)] = matches
+        [(book, pitch, next_messages)] = matches
         card = {**book.model_dump(mode="json"), "description": None}
         return _reply(
             [ui.text(pitch), ui.book_list([card])],
             suggest.after_recommending(book),
             suggests=True,
+            next_messages=next_messages,
         )
 
     cards = [
         {**book.model_dump(mode="json"), "description": pitch.replace("*", "")}
-        for book, pitch in matches
+        for book, pitch, _ in matches
     ]
     return _reply(
         [ui.text("Here's what I'd read next:"), ui.book_list(cards)],
@@ -741,7 +764,8 @@ async def execute_tool(tool_name: str, args: dict, context: dict) -> dict:
             "google_books_id": _volume_id(args, context),
         }
         chips = suggest.not_saved(basis, ref, _recent_results(context))
-        return _problem(_NOT_SAVED[basis], "info", chips)
+        text = ui.text(_NOT_SAVED[basis], style="info")
+        return _reply([text], chips, asks=bool(chips))
     if tool_name not in _TOOL_DISPATCH:
         logger.warning("Unknown tool requested: %s", tool_name)
         return _problem(f"Unknown tool: {tool_name}", "error", suggest.anytime())

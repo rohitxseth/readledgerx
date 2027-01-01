@@ -279,6 +279,25 @@ async def test_a_suggestion_can_be_added_with_one_tap(monkeypatch):
     }
 
 
+@pytest.mark.parametrize(
+    "written, kept",
+    [(["Is it long?"], ["Is it long?"]), ([None, "Is it long?"], ["Is it long?"]), ("Is it long?", [])],
+)
+async def test_a_suggestion_passes_on_what_they_may_ask_next(monkeypatch, written, kept):
+    _patch_search(monkeypatch, results=[HYPERION])
+    result = await tools.execute_recommend_books(
+        {"books": [{**_pick("Hyperion", "Dan Simmons"), "next_messages": written}]}, _context()
+    )
+    assert result["next_messages"] == kept
+
+
+@pytest.mark.parametrize("books", [["Hyperion"], "Hyperion", None])
+async def test_a_suggestion_without_its_details_is_asked_for_again(monkeypatch, books):
+    _patch_search(monkeypatch, results=[HYPERION])
+    with pytest.raises(TryAgain, match="Suggest a different book"):
+        await tools.execute_recommend_books({"books": books}, _context())
+
+
 async def test_several_suggestions_carry_their_own_reasons(monkeypatch):
     books = [make_book(title=title, authors=["A. Writer"]) for title in ["Emma", "Persuasion"]]
     _patch_search(monkeypatch, results=books)

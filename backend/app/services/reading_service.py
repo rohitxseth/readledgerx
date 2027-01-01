@@ -385,7 +385,7 @@ class ReadingService:
     ) -> int:
         if pages is None and percentage is None:
             raise BusinessLogicError(
-                "How many pages? Give a page count or a percentage."
+                f"How many pages of '{book.title}'? A number or a percentage works."
             )
 
         if pages is None:

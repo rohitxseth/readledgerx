@@ -5,7 +5,7 @@ import httpx
 import pytest
 
 from app.chat import tools
-from app.chat.suggestions import AFTER_ERROR, Suggestions
+from app.chat.suggestions import AFTER_ERROR, Suggestions, blend
 from app.core.dependencies import get_current_user, get_reading_service
 from app.core.exceptions import ExternalServiceError
 from app.main import app
@@ -62,11 +62,16 @@ def _stats(period="this_week", progress=None, forecast=None) -> ReadingStats:
 def test_it_opens_with_the_book_they_read_last():
     assert _labels(_suggest(DUNE, HOBBIT).opening()) == [
         "I read 20 pages of Dune",
+        "Log pages",
         "When will I finish Dune?",
         "How many pages this week?",
         "What should I read next?",
         "Show my progress",
     ]
+
+
+def test_log_pages_is_for_choosing_between_books():
+    assert "Log pages" not in _suggest(DUNE, EMMA).opening()
 
 
 def test_a_tap_logs_their_usual_pages_of_that_exact_book():
@@ -112,44 +117,49 @@ def test_a_book_logged_today_is_not_offered_again():
 
 def test_only_a_book_they_are_still_reading_has_a_finish_date():
     for book in (HABITS, EMMA, _book("Dune", 60, days_ago=14)):
-        assert "When will I finish it?" not in _labels(_suggest(book).about(book))
+        labels = _labels(_suggest(book).about(book))
+        assert not [label for label in labels if label.startswith("When will I finish")]
 
 
-def test_log_pages_offers_each_book_not_read_today():
-    suggest = _suggest(DUNE_TODAY, HOBBIT, HABITS, EMMA, hobbit=15)
-    assert _labels(suggest.books_to_log()) == [
-        "15 pages of The Hobbit",
-        "15 pages of Atomic Habits",
-    ]
-    assert _labels(_suggest(DUNE_TODAY).books_to_log()) == ["20 pages of Dune"]
+def test_every_book_they_are_reading_can_be_picked():
+    suggest = _suggest(DUNE_TODAY, HOBBIT, HABITS, EMMA)
+    picks = suggest.books_to_log()
+    assert _labels(picks) == ["Dune", "The Hobbit", "Atomic Habits"]
+    assert not [pick for pick in picks if "pages" in pick["payload"]]
+    assert _labels(suggest.books_to_log(another=True)) == ["The Hobbit", "Atomic Habits"]
     assert _suggest(EMMA).books_to_log() == []
 
 
 @pytest.mark.parametrize(
     "book, usual, labels",
     [
-        (DUNE, None, ["10 pages", "20 pages", "30 pages", "I finished Dune"]),
-        (DUNE, 5, ["5 pages", "10 pages", "20 pages", "I finished Dune"]),
-        (_book("Dune", 385), None, ["10 pages", "I finished Dune"]),
+        (DUNE, None, ["10 pages", "20 pages", "30 pages", "40 pages", "I finished it"]),
+        (DUNE, 5, ["5 pages", "10 pages", "15 pages", "20 pages", "I finished it"]),
+        (_book("Dune", 385), None, ["5 pages", "10 pages", "I finished it"]),
+        (_book("Dune", 396), None, ["I finished it"]),
     ],
 )
 def test_asking_how_many_pages_offers_amounts_that_fit(book, usual, labels):
     asked_about = make_book(id=book.book_id, title="Dune")
     chips = _suggest(book, dune=usual).pages_to_log(asked_about, "2026-12-30")
     assert _labels(chips) == labels
-    assert {chip["payload"]["date"] for chip in chips[:-1]} == {"2026-12-30"}
+    assert {chip["payload"]["date"] for chip in chips} == {"2026-12-30"}
 
 
 def test_amounts_fit_a_book_they_do_not_track_yet():
     chips = _suggest().pages_to_log(make_book(title="Emma", page_count=25), None)
-    assert _labels(chips) == ["10 pages", "20 pages"]
+    assert _labels(chips) == ["5 pages", "10 pages", "20 pages", "I finished it"]
 
 
 @pytest.mark.parametrize(
     "reading, book, labels",
     [
-        ([DUNE], DUNE_TODAY, ["When will I finish it?", "Undo that", "How many pages this week?"]),
-        ([DUNE, HOBBIT], DUNE_TODAY, ["When will I finish it?", "Undo that", "Log another book"]),
+        ([DUNE], DUNE_TODAY, ["When will I finish Dune?", "Undo that", "How many pages this week?"]),
+        (
+            [DUNE, HOBBIT],
+            DUNE_TODAY,
+            ["When will I finish Dune?", "Undo that", "Log another book", "How many pages this week?"],
+        ),
         ([EMMA], EMMA, ["What should I read next?", "Undo that", "Another good book by Jane Austen"]),
     ],
 )
@@ -168,25 +178,42 @@ def test_periods_lead_on_to_one_another():
     ]
 
 
+def _forecast(pages_left, pages_per_day) -> Forecast:
+    today = datetime.now(UTC).date()
+    return Forecast(pages_left=pages_left, pages_per_day=pages_per_day, days=9, finish_on=today)
+
+
 def test_a_finish_date_leads_to_what_if_i_read_faster():
-    forecast = Forecast(pages_left=340, pages_per_day=22, days=16, finish_on=datetime.now(UTC).date())
+    forecast = _forecast(340, 22)
     suggest = _suggest(DUNE)
     [faster, *rest] = suggest.after_stats(_stats(progress=DUNE, forecast=forecast))
     assert faster["label"] == "What if I read 30 pages a day?"
     assert faster["payload"]["pages_per_day"] == 30
-    assert _labels(rest)[:2] == ["I read 20 pages of Dune", "Show my progress"]
+    others = ["How many pages this week?", "Show my progress", "What should I read next?"]
+    assert _labels(rest) == others
 
-    almost_done = forecast.model_copy(update={"pages_left": 30})
-    chips = suggest.after_stats(_stats(progress=DUNE, forecast=almost_done))
-    assert _labels(chips)[0] == "I read 20 pages of Dune"
+    almost_done = _stats(progress=DUNE, forecast=_forecast(30, 22))
+    assert _labels(suggest.after_stats(almost_done)) == others
+
+
+@pytest.mark.parametrize("total, labels", [
+    (320, ["I read 20 pages of The Monster", "How long at 20 pages a day?"]),
+    (18, ["I finished The Monster"]),
+])
+def test_a_book_they_have_not_started_can_still_be_planned(total, labels):
+    monster = _book("The Monster", 0, total, 0)
+    suggest = _suggest(monster)
+    for chips in (suggest.after_tracking(monster), suggest.after_stats(_stats(progress=monster))):
+        assert _labels(chips)[:len(labels)] == labels
+        assert ("How long at 20 pages a day?" in _labels(chips)) is (total > 20)
 
 
 def test_search_ideas_come_from_what_they_read():
-    by_author, similar, topic = _suggest(DUNE, HOBBIT, HABITS).search_ideas()
+    by_author, similar, *topics = _suggest(DUNE, HOBBIT, HABITS).search_ideas()
     assert by_author == "Another good book by Frank Herbert"
     assert similar == "Something like The Hobbit"
-    assert topic
-    assert len(_suggest().search_ideas()) == 3
+    assert len(set(topics)) == 2
+    assert len(_suggest().search_ideas()) == 4
 
 
 @pytest.mark.parametrize(
@@ -215,7 +242,7 @@ def test_search_ideas_come_from_what_they_read():
         (
             ["Dune", "Dune: The Graphic Novel"],
             "You're already reading *Dune*.",
-            ["I read 20 pages of Dune", "When will I finish it?", "Show all my books", "What should I read next?"],
+            ["When will I finish Dune?", "Show all my books", "What should I read next?", "How many pages this week?"],
         ),
     ],
 )
@@ -274,14 +301,13 @@ def test_a_list_of_suggestions_leads_to_the_one_the_reply_picks(reply, tracked, 
     ],
 )
 def test_long_titles_are_shortened(title, name):
-    chips = _suggest(_book(title, 0)).books_to_log()
-    assert _labels(chips) == [f"20 pages of {name}"]
+    assert _labels(_suggest(_book(title, 0)).books_to_log()) == [name]
 
 
-@pytest.mark.parametrize("page_count, detail", [(300, "What's it about?"), (700, "Something shorter")])
-def test_a_long_suggestion_can_be_swapped_for_a_shorter_one(page_count, detail):
+@pytest.mark.parametrize("page_count, shorter", [(300, []), (700, ["Something shorter"])])
+def test_a_long_suggestion_can_be_swapped_for_a_shorter_one(page_count, shorter):
     chips = _suggest().after_recommending(make_book(page_count=page_count))
-    assert _labels(chips) == ["Add to my books", detail, "Something different"]
+    assert _labels(chips) == ["Add to my books", "What's it about?", *shorter, "Something different"]
 
 
 @pytest.mark.parametrize(
@@ -289,14 +315,12 @@ def test_a_long_suggestion_can_be_swapped_for_a_shorter_one(page_count, detail):
     [
         ("*Hyperion* is a pilgrimage in space.", [], "Track Hyperion"),
         ("If you liked *Dune*, try *Hyperion*.", [], "Track Hyperion"),
-        ("*The Hobbit* is the cosier one.", [], "I read 20 pages of The Hobbit"),
-        ("You're on page **60** of *Dune*.", [], "I read 20 pages of Dune"),
-        ("*Atomic* is a quick read.", [], "I read 20 pages of Atomic Habits"),
+        ("You're on page **60** of *Dune*.", [], "When will I finish Dune?"),
         ("It's about a desert planet.", ["Hyperion", "Dune"], "Track Hyperion"),
         ("It's as grand as *Dune*, but funnier.", ["Hyperion"], "Track Hyperion"),
-        ("*Dune* is the longer one.", ["Emma", "Hyperion"], "I read 20 pages of Dune"),
-        ("*द हॉबिट* में 58 पन्ने बाकी हैं।", [], "I read 20 pages of Dune"),
-        ("You're welcome!", [], "I read 20 pages of Dune"),
+        ("*Dune* is the longer one.", ["Emma", "Hyperion"], "When will I finish Dune?"),
+        ("*द हॉबिट* में 58 पन्ने बाकी हैं।", [], "When will I finish Dune?"),
+        ("You're welcome!", [], "When will I finish Dune?"),
     ],
 )
 def test_talking_leads_on_to_the_book_they_talked_about(reply, on_screen, first):
@@ -309,6 +333,21 @@ def test_talking_leads_on_to_the_book_they_talked_about(reply, on_screen, first)
 
 
 @pytest.mark.parametrize(
+    "reply, name",
+    [
+        ("*The Hobbit* is the cosier one.", "The Hobbit"),
+        ("*Atomic* is a quick read.", "Atomic Habits"),
+        ("*Dune* is the longer one.", "Dune"),
+    ],
+)
+def test_talk_about_a_book_they_track_is_about_that_book(reply, name):
+    started = HABITS.model_copy(update={"pages_read": 40})
+    [finish, *_] = _suggest(DUNE, HOBBIT, started).after_talking(reply, [], [])
+    assert finish["label"] == f"When will I finish {name}?"
+    assert finish["payload"]["book_title"].startswith(name)
+
+
+@pytest.mark.parametrize(
     "reply, offers",
     [
         ("That's okay. Want me to take *Dune* off your list?", True),
@@ -318,35 +357,29 @@ def test_talking_leads_on_to_the_book_they_talked_about(reply, on_screen, first)
         ("What title, author or topic should I search for?", False),
         ("Which book do you want me to add?", False),
         ("Want me to add it? Just say so.", False),
+        ("Want me to remove it, or keep it for later?", False),
     ],
 )
 def test_an_offer_is_answered_with_yes_or_no(reply, offers):
     chips = _suggest(DUNE).after_talking(reply, [], [])
     assert (chips == ["Yes, please", "No, thanks"]) == offers
-
-
-def test_a_reply_about_several_books_names_the_one_it_asks_about():
-    suggest = _suggest(DUNE, HOBBIT)
-    one = suggest.after_talking("*Dune* is a slow burn.", ["Dune"], [])
-    two = suggest.after_talking("*The Hobbit* is shorter than *Dune*.", [], [])
-    assert "When will I finish it?" in _labels(one)
-    assert "When will I finish The Hobbit?" in _labels(two)
+    assert (blend(chips, ["Why not?"])[0] == "Yes, please") == offers
+    assert blend(chips, ["Yes, please", "Why not?"]).count("Yes, please") == 1
 
 
 def test_a_pace_nobody_reads_at_is_not_suggested():
-    forecast = Forecast(pages_left=340, pages_per_day=170, days=2, finish_on=datetime.now(UTC).date())
-    chips = _suggest(DUNE).after_stats(_stats(progress=DUNE, forecast=forecast))
-    assert _labels(chips)[0] == "I read 20 pages of Dune"
+    stats = _stats(progress=DUNE, forecast=_forecast(340, 170))
+    assert _labels(_suggest(DUNE).after_stats(stats))[0] == "How many pages this week?"
 
 
 def test_an_unnamed_book_can_be_picked():
-    assert _labels(_suggest(DUNE).not_found(None)) == ["20 pages of Dune"]
+    assert _labels(_suggest(DUNE).not_found(None)) == ["Dune"]
     assert _labels(_suggest().not_found(None))[0] == "I'm reading Atomic Habits"
 
 
 def test_a_plan_to_read_a_book_they_track_is_about_their_reading():
     ref = {"book_title": "Dune", "google_books_id": None}
-    assert _labels(_suggest(DUNE).not_saved("considering", ref, []))[0] == "I read 20 pages of Dune"
+    assert _labels(_suggest(DUNE).not_saved("considering", ref, []))[0] == "When will I finish Dune?"
 
 
 @pytest.mark.parametrize(
@@ -368,9 +401,37 @@ async def test_a_question_comes_with_its_answers(basis, labels):
     result = await tools.execute_tool("log_reading", args, context)
 
     assert _labels(result["suggestions"]) == labels
+    assert result["asks"] is bool(labels)
     for chip in result["suggestions"]:
         if isinstance(chip, dict):
             assert chip["payload"]["google_books_id"] != "made_up"
+
+
+SAVE = {"label": "Undo that", "action": "undo_last_log", "payload": {}}
+WEEK = {"label": "How many pages this week?", "action": "reading_stats", "payload": {}}
+
+
+@pytest.mark.parametrize(
+    "written, labels",
+    [
+        ([], ["Undo that", "How many pages this week?", "Log another book"]),
+        (["Is it long?"], ["Undo that", "Is it long?", "Log another book"]),
+        (["Is *Emma* long?", "Is Emma long?"], ["Undo that", "Is Emma long?", "Log another book"]),
+        (["Show me more. ", "It's [title]"], ["Undo that", "Show me more", "Log another book"]),
+        (["", "x" * 60], ["Undo that", "How many pages this week?", "Log another book"]),
+        (["Add Emma to my list", "Undo that", "Suggest something different"],
+         ["Undo that", "How many pages this week?", "Log another book"]),
+        (["A?", "B?", "C?", "D?"], ["Undo that", "A?", "Log another book", "B?", "C?"]),
+    ],
+)
+def test_written_questions_take_the_place_of_ready_made_ones(written, labels):
+    assert _labels(blend([SAVE, WEEK, "Log another book"], written)) == labels
+
+
+def test_a_ready_made_question_keeps_its_button():
+    assert blend([SAVE, WEEK], ["Is it long?", "how many pages this week?"]) == [
+        SAVE, "Is it long?", WEEK,
+    ]
 
 
 SHELF = [
@@ -378,6 +439,9 @@ SHELF = [
     make_book(title="The Hobbit", page_count=300, authors=["J.R.R. Tolkien"]),
     make_book(title="Emma", page_count=40, authors=["Jane Austen"]),
 ]
+
+
+PICKERS = ("Log pages", "Log another book")
 
 
 async def _tap_through(taps, monkeypatch):
@@ -397,8 +461,11 @@ async def _tap_through(taps, monkeypatch):
 
     chips = (await Suggestions.for_reader(USER.id, reading_service)).opening()
     for tap in taps:
-        [chip] = [c for c in chips if isinstance(c, dict) and c["label"] == tap]
+        [chip] = [c for c in chips if tap in _labels([c])]
         suggest = await Suggestions.for_reader(USER.id, reading_service)
+        if chip in PICKERS:
+            chips = suggest.books_to_log(another=chip != "Log pages")
+            continue
         context = {
             "conn": None,
             "user": USER,
@@ -423,7 +490,7 @@ async def test_every_button_works_and_leads_somewhere_new(monkeypatch):
         path = paths.pop()
         chips = await _tap_through(path, monkeypatch)
         assert len(set(_labels(chips))) == len(chips), path
-        buttons = [chip["label"] for chip in chips if isinstance(chip, dict)]
+        buttons = _labels(c for c in chips if isinstance(c, dict) or c in PICKERS)
         tried += len(buttons)
         if len(path) < 5:
             paths += [[*path, label] for label in buttons]
