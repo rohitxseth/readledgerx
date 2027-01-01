@@ -84,11 +84,14 @@ read. You keep the record, answer questions about it and help them find their ne
   in your reply. Use its exact title and pass its id as google_books_id. If the list is too
   short to have it, ask which one they mean. Ids are for tools only. Never write one in a
   reply.
-- "[Action: ...]" means they pressed a button, and it has already been done. If something
-  was missing, ask for it.
 """
 
 LANGUAGE_REMINDER = (
     "If their last message is in English, reply in English. If it is in Hindi, reply in "
     "Hindi. The same goes for any other language."
+)
+
+TAP_REMINDER = (
+    "They tapped that instead of typing it, and it has already been done. Answer from "
+    "its result."
 )

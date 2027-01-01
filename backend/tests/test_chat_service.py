@@ -206,6 +206,25 @@ async def test_a_turn_knows_what_was_logged_last(stored_turn, monkeypatch):
     assert seen == [{}, {"pages": 20}]
 
 
+async def test_a_tapped_button_is_kept_by_its_name(stored_turn):
+    def tap(label):
+        return ChatRequest(message=label, action_data={"action": "show_progress"})
+
+    for label in ("Show my progress", ""):
+        await chat_service.process_message(tap(label), USER, None, _ignore)
+
+    said = [m["content"] for m in stored_turn if m["role"] == "user"]
+    assert said == ["Show my progress", "[Action: show_progress]"]
+
+
+async def test_a_reply_comes_with_at_most_three_suggestions(stored_turn, monkeypatch):
+    async def run(self, request, history):
+        return {"response": ui.composite([]), "suggestions": list("abcd")}
+
+    monkeypatch.setattr(chat_service.RouterAgent, "run", run)
+    assert (await _say("hi"))["suggestions"] == ["a", "b", "c"]
+
+
 async def test_what_a_tool_remembers_reaches_the_next_turn(stored_turn, monkeypatch):
     seen = []
 

@@ -26,6 +26,7 @@ def _progress_query(user_id: UUID) -> Select:
             books.c.authors,
             books.c.page_count.label("total_pages"),
             books.c.thumbnail_url,
+            books.c.google_volume_id,
             func.sum(reading_sessions.c.pages).label("pages_read"),
             func.max(reading_sessions.c.read_on).label("last_read_date"),
             func.max(reading_sessions.c.created_at).label("last_session_at"),
@@ -40,6 +41,7 @@ def _progress_query(user_id: UUID) -> Select:
             books.c.authors,
             books.c.page_count,
             books.c.thumbnail_url,
+            books.c.google_volume_id,
         )
     )
 
@@ -95,6 +97,18 @@ class ReadingRepository:
         )
         result = await self.conn.execute(stmt)
         return [BookProgressMapper.from_db(dict(row._mapping)) for row in result]
+
+    async def get_recent_sessions(
+        self, user_id: UUID, limit: int
+    ) -> list[ReadingSession]:
+        stmt = (
+            select(reading_sessions)
+            .where(reading_sessions.c.user_id == user_id, reading_sessions.c.pages > 0)
+            .order_by(desc(reading_sessions.c.created_at))
+            .limit(limit)
+        )
+        rows = await self.conn.execute(stmt)
+        return [ReadingSessionMapper.from_db(dict(row._mapping)) for row in rows]
 
     async def get_daily_pages(
         self,

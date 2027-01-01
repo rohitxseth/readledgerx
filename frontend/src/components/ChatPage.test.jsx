@@ -2,11 +2,24 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import ChatPage from "./ChatPage";
 
+const LOG_DUNE = {
+  label: "I read 20 pages of Dune",
+  action: "log_reading",
+  payload: { book_title: "Dune", pages: 20 },
+};
+
 let socket;
+let opening;
 
 beforeEach(() => {
   Element.prototype.scrollIntoView = () => {};
   localStorage.setItem("token", "header.body.signature");
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(() => new Promise((resolve, reject) => {
+      opening = { arrives: (chips) => resolve(Response.json(chips)), fails: reject };
+    })),
+  );
   vi.stubGlobal(
     "WebSocket",
     class {
@@ -62,8 +75,43 @@ function reply() {
   return [...parts].map((part) => part.textContent);
 }
 
+const chips = () =>
+  [...document.querySelectorAll(".suggestion-chip")].map((chip) => chip.textContent);
+
 const typing = () => document.querySelector(".bdui-text--typing");
 const waiting = () => document.querySelector(".typing-indicator");
+
+test("the chat opens with suggestions picked for this reader", async () => {
+  const [url, { headers }] = fetch.mock.calls[0];
+  expect(url).toMatch(/\/chat\/suggestions$/);
+  expect(headers.Authorization).toBe("Bearer header.body.signature");
+  expect(screen.queryByText("What would you like to do?")).toBeNull();
+
+  opening.arrives([LOG_DUNE, "Search books"]);
+  expect(await screen.findByText("What would you like to do?")).toBeTruthy();
+  expect(chips()).toEqual(["I read 20 pages of Dune", "Search books"]);
+
+  fireEvent.click(screen.getByText("I read 20 pages of Dune"));
+  expect(socket.sent.at(-1)).toEqual({
+    type: "message",
+    session_id: null,
+    message: "I read 20 pages of Dune",
+    action_data: { action: "log_reading", payload: LOG_DUNE.payload },
+  });
+});
+
+test("general suggestions stand in when the reader's own can't be loaded", async () => {
+  opening.fails(new TypeError("Failed to fetch"));
+  expect(await screen.findByText("What would you like to do?")).toBeTruthy();
+  expect(chips()).toEqual(["Show my progress", "What should I read next?", "Help"]);
+});
+
+test("opening suggestions that arrive late leave newer ones alone", async () => {
+  say("hi");
+  receive(done([text("Hello.")], ["Undo that"]));
+  await act(async () => opening.arrives([LOG_DUNE]));
+  expect(chips()).toEqual(["Undo that"]);
+});
 
 test("a reply is typed as it arrives", () => {
   say("how far am I?");

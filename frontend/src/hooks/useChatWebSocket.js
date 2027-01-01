@@ -2,11 +2,12 @@ import { useState, useRef, useEffect, useCallback } from "react";
 import {
   WS_URL,
   CONNECT_TIMEOUT,
+  DEFAULT_SUGGESTIONS,
   RECONNECT_BASE_DELAY,
   RECONNECT_MAX_DELAY,
   PING_INTERVAL,
 } from "../config/constants";
-import { streamReply } from "../services/chat";
+import { openingSuggestions, streamReply } from "../services/chat";
 
 const NEW_REPLY = {
   role: "assistant",
@@ -28,11 +29,11 @@ function addText(elements, content) {
     : [...elements, { type: "text", style: "default", content }];
 }
 
-export function useChatWebSocket(token, onLogout, initialSuggestions) {
+export function useChatWebSocket(token, onLogout) {
   const [messages, setMessages] = useState([]);
   const [connected, setConnected] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
-  const [suggestions, setSuggestions] = useState(initialSuggestions);
+  const [suggestions, setSuggestions] = useState([]);
   const [sessionId, setSessionId] = useState(null);
 
   const wsRef = useRef(null);
@@ -194,6 +195,12 @@ export function useChatWebSocket(token, onLogout, initialSuggestions) {
     };
   }, [createSocket, clearTimers]);
 
+  useEffect(() => {
+    openingSuggestions(token)
+      .catch(() => DEFAULT_SUGGESTIONS)
+      .then((opening) => setSuggestions((now) => (now.length ? now : opening)));
+  }, [token]);
+
   async function post(request) {
     let finished = false;
     try {
@@ -224,7 +231,7 @@ export function useChatWebSocket(token, onLogout, initialSuggestions) {
   }
 
   function sendAction(action, payload, label) {
-    return send(label, { action_data: { action, payload } });
+    return send(label, { message: label, action_data: { action, payload } });
   }
 
   return {

@@ -62,6 +62,7 @@ class BookProgress(BaseModel):
     # created_at carries the sub-day ordering needed to break that tie.
     last_session_at: datetime | None = None
     thumbnail_url: str | None = None
+    google_books_id: str | None = None
 
 
 class NormalizedQuery(BaseModel):

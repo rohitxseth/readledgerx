@@ -1,9 +1,5 @@
 import { useState, useRef, useEffect } from "react";
-import {
-  DEFAULT_SUGGESTIONS,
-  DEMO_SUGGESTIONS,
-  MAX_MESSAGE_CHARS,
-} from "../config/constants";
+import { MAX_MESSAGE_CHARS } from "../config/constants";
 import { getName, getToken, isDemo } from "../services/auth";
 import { useChatWebSocket } from "../hooks/useChatWebSocket";
 import BduiRenderer from "./BduiRenderer";
@@ -24,11 +20,7 @@ function ChatPage({ onLogout, onSignUp }) {
     suggestions,
     sendMessage,
     sendAction,
-  } = useChatWebSocket(
-    token,
-    onLogout,
-    demo ? DEMO_SUGGESTIONS : DEFAULT_SUGGESTIONS,
-  );
+  } = useChatWebSocket(token, onLogout);
 
   const [input, setInput] = useState("");
 
@@ -52,11 +44,11 @@ function ChatPage({ onLogout, onSignUp }) {
     handleSend(input);
   };
 
-  const chips = suggestions.map((suggestion) => {
+  const chips = suggestions.map((suggestion, index) => {
     const { label, action, payload } = suggestion;
     return (
       <button
-        key={label || suggestion}
+        key={index}
         className={`suggestion-chip ${action === "sign_up" ? "suggestion-chip--primary" : ""}`}
         onClick={() => {
           if (action === "sign_up") onSignUp();
@@ -92,7 +84,7 @@ function ChatPage({ onLogout, onSignUp }) {
       )}
 
       <div className="messages">
-        {messages.length === 0 && (
+        {messages.length === 0 && suggestions.length > 0 && (
           <div className="empty-state">
             <p className="empty-state__title">
               {name

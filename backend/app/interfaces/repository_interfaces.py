@@ -65,6 +65,10 @@ class IReadingRepository(Protocol):
 
     async def get_all_progress(self, user_id: UUID) -> list[BookProgress]: ...
 
+    async def get_recent_sessions(
+        self, user_id: UUID, limit: int
+    ) -> list[ReadingSession]: ...
+
     async def get_daily_pages(
         self,
         user_id: UUID,

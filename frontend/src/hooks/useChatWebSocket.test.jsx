@@ -11,6 +11,7 @@ beforeEach(() => {
   onLogout = vi.fn();
   Element.prototype.scrollIntoView = () => {};
   localStorage.setItem("token", "header.body.signature");
+  vi.stubGlobal("fetch", () => new Promise(() => {}));
   vi.stubGlobal(
     "WebSocket",
     class {

@@ -13,8 +13,9 @@ import pytest
 from langchain_core.messages import AIMessageChunk, ToolMessage
 
 from app.chat import router_agent, ui
-from app.chat.prompt import LANGUAGE_REMINDER, SYSTEM_PROMPT
+from app.chat.prompt import LANGUAGE_REMINDER, SYSTEM_PROMPT, TAP_REMINDER
 from app.chat.router_agent import RouterAgent
+from app.chat.suggestions import Suggestions
 from app.chat.tools import TryAgain
 from app.schemas.chat import ChatRequest
 from app.schemas.models import BookProgress
@@ -36,9 +37,10 @@ async def _ignore(element):
 
 
 def _agent(llm="recording", stream=_ignore, **context):
+    context = {"metadata": {}, "reading": [], **context}
     return RouterAgent(
         _RecordingLLM() if llm == "recording" else llm,
-        {"metadata": {}, "reading": [], **context},
+        {"suggest": Suggestions(context["reading"], {}), **context},
         stream,
     )
 
@@ -47,8 +49,8 @@ def _text(message: str) -> ChatRequest:
     return ChatRequest(message=message)
 
 
-def _click(action: str, payload: dict) -> ChatRequest:
-    return ChatRequest(action_data={"action": action, "payload": payload})
+def _click(action: str, payload: dict, label: str = "") -> ChatRequest:
+    return ChatRequest(message=label, action_data={"action": action, "payload": payload})
 
 
 def _element_types(result: dict) -> list[str]:
@@ -87,9 +89,10 @@ def test_other_messages_are_not_intercepted(message):
     assert _agent()._intercept(message) is None
 
 
-def test_action_clicks_are_not_intercepted():
-    click = _click("log_reading", {"book_title": "Help"})
-    assert _agent()._intercept(click.message) is None
+async def test_action_clicks_are_not_intercepted(tool_runs):
+    click = _click("log_reading", {"book_title": "Help"}, label="Help")
+    await _agent(llm=_ScriptedLLM(_says("Done."))).run(click, history=[])
+    assert tool_runs == [("log_reading", {"book_title": "Help"})]
 
 
 # ---------------------------------------------------------------------------
@@ -105,14 +108,28 @@ async def test_help_is_still_intercepted(message):
     assert _element_types(result) == ["help_card"]
 
 
-@pytest.mark.parametrize("message", ["Search books", "search for a book", "Search for another book"])
+@pytest.mark.parametrize("message", ["Search books", "find a book", "Search for another book"])
 async def test_a_search_for_nothing_in_particular_asks_what_for(message):
     agent = _agent()
     result = await agent.run(_text(message), history=[])
 
     assert agent.llm.used is False
     assert _element_types(result) == ["text"]
-    assert result["suggestions"] == ui.SEARCH_EXAMPLES
+    assert result["suggestions"] == agent.context["suggest"].search_ideas()
+
+
+@pytest.mark.parametrize("message", ["Log pages", "log another book"])
+async def test_log_pages_offers_the_books_they_are_reading(message):
+    book = BookProgress(**_progress(book_id=uuid.uuid4()))
+    agent = _agent(reading=[book])
+    result = await agent.run(_text(message), history=[])
+
+    assert agent.llm.used is False
+    assert [chip["label"] for chip in result["suggestions"]] == ["20 pages of Dune"]
+
+
+def test_log_pages_without_a_book_is_left_to_the_llm():
+    assert _agent()._intercept("Log pages") is None
 
 
 def test_every_element_type_is_one_the_renderer_handles():
@@ -703,8 +720,58 @@ def test_an_earlier_reply_that_used_no_tool_adds_nothing_else():
     assert [type(m).__name__ for m in messages[2:-1]] == ["AIMessage", "HumanMessage"]
 
 
-def test_only_a_typed_message_sets_the_language_of_the_reply():
+async def test_a_tapped_button_reads_like_what_they_would_have_typed(tool_runs):
+    llm = _ScriptedLLM(_says("Nice."))
+    await _agent(llm=llm).run(_click(*LOG, label="I read 20 pages of Dune"), history=[])
+    [said, *reminders, call, result] = llm.seen[0][-5:]
+    assert said.content == "I read 20 pages of Dune"
+    assert [m.content for m in reminders] == [LANGUAGE_REMINDER, TAP_REMINDER]
+    assert call.tool_calls[0]["name"] == "log_reading"
+    assert "Logged **20 pages**" in result.content
+
+
+@pytest.mark.parametrize(
+    "reply", ["*Hyperion* is a pilgrimage in space.", "It's a pilgrimage in space."]
+)
+async def test_talk_about_a_book_on_screen_leads_on_to_it(reply):
+    shown = ui.composite([ui.book_list([{"title": "Hyperion", "page_count": 482, "google_books_id": "v1"}])])
+    earlier = {"role": "assistant", "content": "Try this.", "ui_payload": shown}
+    agent = _agent(
+        llm=_ScriptedLLM(_says(reply)),
+        metadata={"recent_search_results": shown["elements"][0]["books"]},
+    )
+    result = await agent.run(_text("What's it about?"), history=[earlier])
+    track = result["suggestions"][0]
+    assert track["label"] == "Track Hyperion"
+    assert track["payload"]["google_books_id"] == "v1"
+
+
+async def test_a_result_without_suggestions_gets_them_from_the_reply(play):
+    play({**_tool_result(ui.text("Nothing was saved.")), "suggestions": []})
+    llm = _ScriptedLLM(_calls(LOG), _says("*Emma* is a treat."))
+    result = await _agent(llm=llm).run(_text("I want to read Emma"), history=[])
+    assert result["suggestions"][0]["label"] == "Track Emma"
+
+
+def test_every_message_sets_the_language_of_its_reply():
     typed = _agent()._build_messages([], _text("मैंने ड्यून के 15 पन्ने पढ़े"))
-    clicked = _agent()._build_messages([], _click("show_progress", {}))
     assert typed[-1].content == LANGUAGE_REMINDER
-    assert clicked[-1].content == "[Action: show_progress]"
+
+
+def test_a_tap_without_a_name_is_told_by_its_action():
+    tapped = _agent()._build_messages([], _click("show_progress", {}))
+    assert tapped[-3].content == "[Action: show_progress]"
+
+
+async def test_a_question_about_a_book_leads_to_that_book(play):
+    play(_tool_result(ui.text("Your books:"), in_words=True))
+    llm = _ScriptedLLM(_calls(LOG), _says("No, *Emma* isn't one of them."))
+    result = await _agent(llm=llm).run(_text("do I have Emma?"), history=[])
+    assert result["suggestions"][0]["label"] == "Track Emma"
+
+
+async def test_suggestions_can_wait_for_the_reply(play):
+    play({**_tool_result(ui.text("Found two.")), "suggestions": lambda reply: [reply]})
+    llm = _ScriptedLLM(_calls(LOG), _says("*Emma* is the one."))
+    result = await _agent(llm=llm).run(_text("find emma"), history=[])
+    assert result["suggestions"] == ["*Emma* is the one."]

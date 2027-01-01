@@ -83,4 +83,5 @@ class BookProgressMapper:
             last_read_date=row["last_read_date"],
             last_session_at=row.get("last_session_at"),
             thumbnail_url=row["thumbnail_url"],
+            google_books_id=row["google_volume_id"],
         )
