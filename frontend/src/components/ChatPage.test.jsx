@@ -81,6 +81,17 @@ const chips = () =>
 const typing = () => document.querySelector(".bdui-text--typing");
 const waiting = () => document.querySelector(".typing-indicator");
 
+test("what they type while a reply is on its way is kept", () => {
+  say("hi");
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "and Dune?" } });
+  fireEvent.submit(screen.getByRole("textbox"));
+  expect(socket.sent.filter((frame) => frame.type === "message")).toHaveLength(1);
+
+  receive(done([text("Hello.")], ["Show my progress"]));
+  fireEvent.click(screen.getByText("Show my progress"));
+  expect(screen.getByRole("textbox").value).toBe("and Dune?");
+});
+
 test("the chat opens with suggestions picked for this reader", async () => {
   const [url, { headers }] = fetch.mock.calls[0];
   expect(url).toMatch(/\/chat\/suggestions$/);
