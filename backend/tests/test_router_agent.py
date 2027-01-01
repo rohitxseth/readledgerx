@@ -6,7 +6,7 @@ results, and what it tells the LLM about the conversation so far.
 import json
 import re
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -674,6 +674,14 @@ async def test_what_a_turn_did_is_kept_and_shown_to_the_llm_next_time(tool_runs)
     assert result.tool_call_id == asked.tool_calls[0]["id"]
     assert result.content == call["outcome"] and "Logged **20 pages**" in result.content
     assert reply.content == "Nice."
+
+
+async def test_a_turn_is_remembered_with_the_exact_day(tool_runs):
+    name, args = LOG
+    agent = _agent(llm=_ScriptedLLM(_calls((name, {**args, "date": "yesterday"})), _says("Nice.")))
+    await agent.run(_text("I read 20 pages of Dune yesterday"), history=[])
+    yesterday = datetime.now(UTC).date() - timedelta(days=1)
+    assert agent.calls[0]["args"]["date"] == str(yesterday)
 
 
 async def test_the_same_amount_can_be_logged_again_in_a_new_message(tool_runs):

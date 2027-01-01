@@ -1,6 +1,6 @@
 import asyncio
 import logging
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import get_args
 
 from app.chat import ui
@@ -116,7 +116,8 @@ LOG_READING_DEF = {
                 "date": {
                     "type": "string",
                     "description": (
-                        "The day they read it, as YYYY-MM-DD. Last night is yesterday."
+                        "The day they read it: 'today', 'yesterday', which is also "
+                        "last night, or any other day as YYYY-MM-DD."
                     ),
                 },
             },
@@ -394,6 +395,14 @@ def _volume_id(args: dict, context: dict) -> str | None:
 
 def _book_ref(book: Book) -> dict:
     return {"book_title": book.title, "google_books_id": book.google_books_id}
+
+
+def with_exact_date(args: dict) -> dict:
+    days_ago = {"today": 0, "yesterday": 1}.get(args.get("date"))
+    if days_ago is None:
+        return args
+    day = datetime.now(UTC) - timedelta(days=days_ago)
+    return {**args, "date": f"{day:%Y-%m-%d}"}
 
 
 def _parse_date(date_str: str | None) -> datetime | None:

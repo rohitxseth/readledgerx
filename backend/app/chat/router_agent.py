@@ -23,6 +23,7 @@ from app.chat.tools import (
     TOOL_STATUS,
     TryAgain,
     execute_tool,
+    with_exact_date,
 )
 from app.schemas.chat import ChatActionData, ChatRequest
 
@@ -213,7 +214,7 @@ class RouterAgent:
 
         results = []
         for call in response.tool_calls:
-            name, args = call["name"], call["args"]
+            name, args = call["name"], with_exact_date(call["args"])
             if (name, args) in already_run:
                 outcome = "Already done."
             else:
