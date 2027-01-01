@@ -260,6 +260,27 @@ def test_browsers_recheck_every_file_without_a_hashed_name(tmp_path):
     assert "immutable" in site.get("/assets/index-Ab12.js").headers["cache-control"]
 
 
+def test_an_unknown_address_opens_the_app_in_a_browser_only(tmp_path):
+    (tmp_path / "index.html").write_text("the app")
+    site = TestClient(Frontend(directory=tmp_path, html=True), raise_server_exceptions=False)
+    browser = {"Accept": "text/html,application/xhtml+xml,*/*;q=0.8"}
+
+    page = site.get("/about", headers=browser)
+    again = site.get("/about", headers={**browser, "If-None-Match": page.headers["etag"]})
+
+    assert (page.status_code, page.text) == (404, "the app")
+    assert again.status_code == 304
+    assert site.get("/missing.js").text != "the app"
+
+
+def test_pages_cannot_be_framed_or_load_scripts_from_elsewhere(tmp_path):
+    (tmp_path / "index.html").write_text("the app")
+    headers = TestClient(Frontend(directory=tmp_path, html=True)).get("/").headers
+
+    assert "default-src 'self'" in headers["content-security-policy"]
+    assert headers["x-frame-options"] == "DENY"
+
+
 @pytest.mark.parametrize("message", ["", "   "])
 def test_an_empty_message_is_rejected(message):
     with pytest.raises(ValidationError, match="can't be empty"):
