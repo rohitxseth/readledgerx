@@ -8,7 +8,7 @@ from typing import Self
 from uuid import UUID
 
 from app.chat import ui
-from app.domain.matching import is_same_title
+from app.domain.matching import is_same_title, shared_words
 from app.schemas.models import Book, BookProgress, ReadingStats
 from app.services.reading_service import PACE_DAYS, ReadingService
 
@@ -88,12 +88,19 @@ def _titles_in(reply: str) -> list[str]:
     return [title for title in titles if re.search(r"[a-z0-9]", title, re.IGNORECASE)]
 
 
+def _meant(title: str, reply: str, books: list[Book]) -> Book | None:
+    return max(
+        (book for book in books if is_same_title(book.title, title)),
+        key=lambda book: shared_words(" ".join(book.authors), reply),
+        default=None,
+    )
+
+
 def _named_in(reply: str, books: list[Book]) -> list[Book]:
     named = {}
     for title, _ in Counter(_titles_in(reply)).most_common():
-        for book in books:
-            if is_same_title(book.title, title):
-                named.setdefault(_main_part(book.title).casefold(), book)
+        if book := _meant(title, reply, books):
+            named.setdefault(_main_part(book.title).casefold(), book)
     return list(named.values())
 
 
@@ -135,7 +142,10 @@ def _something_like(title: str) -> str:
 
 
 def _another_by(book: Book | BookProgress) -> list[Chip]:
-    return [f"Another good book by {_name(book.authors[0])}"] if book.authors else []
+    return [
+        f"Another good book by {_name(name.title() if name.isupper() else name)}"
+        for name in book.authors[:1]
+    ]
 
 
 def _when_finished(book: BookProgress, name: str = "it") -> list[Chip]:
@@ -280,11 +290,11 @@ class Suggestions:
         titles = _titles_in(reply)
         if len(on_screen) == 1 or not titles:
             titles += on_screen[:1]
+        shown = [Book.model_validate(book) for book in found]
         for title in titles:
             if not self._find(title, shortened=True):
-                same = [book for book in found if is_same_title(book["title"], title)]
-                volume_id = same[0]["google_books_id"] if same else None
-                ref = {"book_title": title, "google_books_id": volume_id}
+                book = _meant(title, reply, shown)
+                ref = _ref(book) if book else {"book_title": title}
                 track = _track(f"Track {_name(title)}", ref)
                 return [track, _something_like(title), _NEXT]
         if not titles:
