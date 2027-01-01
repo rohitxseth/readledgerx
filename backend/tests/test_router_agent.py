@@ -403,15 +403,21 @@ async def test_fixed_text_for_several_calls_shares_one_card(tool_runs):
     "Twenty more pages down.",
     "It's a denser read than *1984*.",
     "Next time, just say “I read 45 pages”.",
+    "It came out in 1965, two years before the 1967 moon novels.",
 ])
-async def test_a_reply_may_use_numbers_from_the_data_titles_and_examples(tool_runs, reply):
+async def test_a_reply_may_use_years_and_numbers_from_the_data_titles_and_examples(tool_runs, reply):
     llm = _ScriptedLLM(_calls(LOG), _says(reply))
     result = await _agent(llm=llm).run(_text("I read 20 pages of Dune"), history=[])
 
     assert ui.spoken(result["response"]["elements"]) == reply
 
 
-@pytest.mark.parametrize("reply, number", [("Only 351 to go.", "351"), ("You're 15% in.", "15")])
+@pytest.mark.parametrize("reply, number", [
+    ("Only 351 to go.", "351"),
+    ("You're 15% in.", "15"),
+    ("It has 1488 pages.", "1488"),
+    ("You've read 1,965 so far.", "1965"),
+])
 async def test_a_number_the_data_does_not_contain_is_taken_back(tool_runs, reply, number):
     events = []
     llm = _ScriptedLLM(_calls(LOG), _says(reply), _says("That's 352 to go."))

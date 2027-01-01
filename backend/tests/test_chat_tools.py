@@ -258,6 +258,16 @@ async def test_a_question_about_a_book_is_not_a_search(monkeypatch):
     assert client.last_query is None
 
 
+async def test_how_long_a_book_is_gets_looked_up_and_told_in_words(monkeypatch):
+    _patch_search(monkeypatch, results=[make_book(title="War and Peace", page_count=1392)])
+    args = {"basis": "asked_how_long", "query": "War and Peace"}
+
+    result = await tools.execute_tool("search_books", args, _context())
+
+    assert result["in_words"] and not result["failed"]
+    assert "1392 pages" in ui.on_screen(result["elements"])
+
+
 async def test_a_length_nobody_knows_is_left_out(monkeypatch):
     _patch_search(monkeypatch, results=[make_book(title="Dune", page_count=0)])
     result = await tools.execute_tool("search_books", {"query": "Dune"}, _context())

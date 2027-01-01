@@ -153,11 +153,13 @@ SEARCH_BOOKS_DEF = {
             "properties": {
                 "basis": {
                     "type": "string",
-                    "enum": ["asked_to_find", "asked_about_a_book"],
+                    "enum": ["asked_to_find", "asked_how_long", "asked_about_a_book"],
                     "description": (
                         "What they told you. 'asked_to_find': they want to find or see "
-                        "books. 'asked_about_a_book': they want to know something about "
-                        "a book, such as what it is about or if it is any good."
+                        "books. 'asked_how_long': they want to know how many pages a "
+                        "book has. 'asked_about_a_book': they want to know something "
+                        "else about a book, such as what it is about or if it is any "
+                        "good."
                     ),
                 },
                 "query": {"type": "string"},
@@ -378,6 +380,8 @@ TOOL_STATUS = {
 }
 
 LOOKUPS = {"search_books", "show_progress", "recommend_books"}
+
+_IN_WORDS = {"asked_a_question", "asked_how_long"}
 
 _AMOUNTS = ("pages", "percentage", "pages_left", "on_page")
 _MAX_STORED_DESCRIPTION = 1000
@@ -830,7 +834,7 @@ async def execute_tool(tool_name: str, args: dict, context: dict) -> dict:
         return _problem(e.message, "warning", suggest.not_found(args.get("book_title")))
     except DomainException as e:
         return _problem(e.message, "warning", suggest.anytime())
-    result["in_words"] = basis == "asked_a_question"
+    result["in_words"] = basis in _IN_WORDS
     return result
 
 

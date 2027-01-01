@@ -53,6 +53,8 @@ _LOG_PHRASES = frozenset({"log pages", "log more pages", "log another book"})
 
 _NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
 _QUOTE_OR_TITLE = re.compile(r'[“"][^”"]*(?:[”"]|$)|\*(?=\S)[^*]*(?:\*|$)')
+_YEAR = re.compile(r"\b(?:1\d{3}|20\d{2})(?![.,]?\d| ?page)")
+_NEXT_WORD = re.compile(r"\D{0,5}")
 
 
 def _numbers(text: str) -> set[str]:
@@ -305,11 +307,15 @@ class RouterAgent:
                 await self._stream(card)
 
     def _unknown(self, text: str) -> set[str]:
-        return _numbers(_claims(text)) - self._known
+        return _numbers(_YEAR.sub("", _claims(text))) - self._known
 
     def _checked(self, text: str) -> str:
         for number in _NUMBER.finditer(_claims(text)):
-            if number.end() == len(text) or self._unknown(number[0]):
+            after = _NEXT_WORD.match(text, number.end())[0]
+            may_be_pages = len(after) < len(" page") and self._unknown(
+                number[0] + " page"
+            )
+            if not after or may_be_pages or self._unknown(number[0] + after):
                 return text[: number.start()]
         return text
 
