@@ -1,8 +1,8 @@
 import json
-from typing import Any
+from typing import Any, Self
 from uuid import UUID
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 # Everything here reaches the LLM prompt, so its size is a cost.
 MAX_MESSAGE_CHARS = 1000
@@ -25,6 +25,12 @@ class ChatRequest(BaseModel):
     session_id: UUID | None = None
     message: str = Field("", max_length=MAX_MESSAGE_CHARS)
     action_data: ChatActionData | None = None
+
+    @model_validator(mode="after")
+    def _says_something(self) -> Self:
+        if not self.said.strip():
+            raise ValueError("A message can't be empty.")
+        return self
 
     @property
     def said(self) -> str:

@@ -258,3 +258,9 @@ def test_browsers_recheck_every_file_without_a_hashed_name(tmp_path):
     assert page.headers["cache-control"] == again.headers["cache-control"] == "no-cache"
     assert again.status_code == 304
     assert "immutable" in site.get("/assets/index-Ab12.js").headers["cache-control"]
+
+
+@pytest.mark.parametrize("message", ["", "   "])
+def test_an_empty_message_is_rejected(message):
+    with pytest.raises(ValidationError, match="can't be empty"):
+        ChatRequest(message=message)

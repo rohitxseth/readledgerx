@@ -473,7 +473,25 @@ async def test_a_replacement_keeps_the_day_and_stays_the_last_entry(library):
     undone = await service.undo_last_log(user_id)
 
     assert (result.action, result.pages) == ("replace", 25)
-    assert (undone.session.pages_read, undone.session.session_date) == (25, yesterday)
+    assert (undone.session.pages_read, undone.session.session_date.date()) == (25, yesterday.date())
+
+
+@pytest.mark.parametrize("action", ["add", "set", "replace"])
+async def test_a_day_still_to_come_has_no_reading(library, action):
+    service, user_id, dune, _ = library
+    await service.log_reading(user_id, dune.id, pages=20)
+    next_week = date.today() + timedelta(days=7)
+
+    with pytest.raises(BusinessLogicError, match="still to come"):
+        await service.log_reading(user_id, dune.id, action=action, pages=30, session_date=next_week)
+    assert (await service.get_book_progress(user_id, dune.id)).pages_read == 20
+
+
+async def test_it_may_already_be_tomorrow_where_they_are(library):
+    service, user_id, dune, _ = library
+    tomorrow = datetime.now(UTC).date() + timedelta(days=1)
+    result = await service.log_reading(user_id, dune.id, pages=20, session_date=tomorrow)
+    assert result.progress.pages_read == 20
 
 
 async def test_a_page_moves_to_the_right_book(library):

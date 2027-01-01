@@ -172,7 +172,7 @@ def test_a_call_without_a_date_is_left_alone():
 
 
 def test_dates_the_llm_works_out_are_kept():
-    assert _parse_date("2026-12-20").date() == date(2026, 12, 20)
+    assert _parse_date("2026-12-20") == date(2026, 12, 20)
 
 
 @pytest.mark.parametrize("missing", [None, ""])

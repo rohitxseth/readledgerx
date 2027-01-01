@@ -1,6 +1,6 @@
 import asyncio
 import logging
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from functools import partial
 from typing import get_args
 
@@ -423,11 +423,11 @@ def with_exact_date(args: dict) -> dict:
     return {**args, "date": f"{day:%Y-%m-%d}"}
 
 
-def _parse_date(date_str: str | None) -> datetime | None:
+def _parse_date(date_str: str | None) -> date | None:
     if not date_str:
         return None
     try:
-        return datetime.fromisoformat(date_str)
+        return datetime.fromisoformat(date_str).date()
     except ValueError:
         raise BusinessLogicError(
             f"'{date_str}' isn't a date I can use. Write it as YYYY-MM-DD."
@@ -482,7 +482,7 @@ async def execute_log_reading(args: dict, context: dict) -> dict:
             chips = suggest.anytime()
         return _reply([ui.text(message + aside, style=style)], chips)
 
-    earlier = read_on and read_on.date() != datetime.now(UTC).date()
+    earlier = read_on and read_on != datetime.now(UTC).date()
     day = f" for {read_on.day} {read_on:%B}" if earlier else ""
     amount = f"{result.pages} pages" if args.get("pages") else f"page {result.pages}"
     message = {
@@ -689,7 +689,7 @@ async def execute_reading_stats(args: dict, context: dict) -> dict:
         period=args.get("period") or "this_week",
         book_id=book.id if book else None,
         pages_per_day=args.get("pages_per_day"),
-        finish_by=finish_by.date() if finish_by else None,
+        finish_by=finish_by,
     )
     return _reply(
         [ui.text(_describe_stats(stats, args))],

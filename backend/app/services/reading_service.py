@@ -161,6 +161,7 @@ class ReadingService:
     ) -> ReadingLogResult:
         if action not in get_args(LogAction):
             raise BusinessLogicError(f"Unknown action '{action}'.")
+        self._validate_day(session_date)
         if action == "replace":
             return await self._replace_last_log(
                 user_id, book_id, pages, percentage, pages_left, on_page, session_date
@@ -230,7 +231,7 @@ class ReadingService:
                 pages_left=pages_left,
                 on_page=on_page,
                 session_date=session_date
-                or (undone.session and undone.session.session_date),
+                or (undone.session and undone.session.session_date.date()),
             )
         put_back = wrong_book and undone.session is None
         return result.model_copy(
@@ -357,6 +358,13 @@ class ReadingService:
             days=days,
             finish_on=finish_by or last_day,
         )
+
+    @staticmethod
+    def _validate_day(day: date | None) -> None:
+        if day and day > datetime.now(UTC).date() + timedelta(days=1):
+            raise BusinessLogicError(
+                f"{day.day} {day:%B %Y} is still to come, so nothing was saved."
+            )
 
     @staticmethod
     def _validate_pages(pages: int) -> None:
