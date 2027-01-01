@@ -164,9 +164,9 @@ of a password with a reset link.
 The chat interface is backed by an LLM agent that uses tool-calling to map what someone
 says onto backend operations, then replies in its own words. Per message:
 
-1. Build the model input: the system prompt, today's date and the reader's books, the 20
-   most recent earlier messages with the tool calls behind each reply, then the current
-   message
+1. Build the model input: the system prompt, the dates of the last week, the reader's
+   books, the 20 most recent earlier messages with the tool calls behind each reply, then
+   the current message and a reminder to answer in its language
 2. Stream from the LLM with seven tool schemas bound
 3. If it calls tools → run them, show their cards, hand the results back and ask again
 4. If it writes text → check it as it streams, and that is the reply
@@ -301,6 +301,27 @@ replayed in the form the model was trained on: the call, its result, the reply. 
 follow-ups to a saved entry, from *"thanks!"* to *"did you save it?"*, nothing was saved
 twice. Two were still misread as corrections, both of them *"wow really?"*.
 
+### Dates
+
+The model used to turn *"yesterday"* into a date itself. On 1 January 2027 it wrote
+2026-01-01 in 23 tries out of 25. Every run before that had been in December, where it got
+this right. Giving it the right date in the prompt only halved the misses.
+
+So it now passes on `today` or `yesterday`, and code works out the date before anything is
+saved or remembered. For *"on Sunday"* or *"three days ago"* it picks from a list of the last
+seven days. That list is left out of the number check, or every *27* would count as data.
+
+### Languages
+
+A reply follows the language of the latest message. As a rule in the prompt this didn't
+hold: after one message in Hindi, questions in English were mostly answered in Hindi,
+because the conversation so far outweighed the rule. With one more line right after the
+message, it went wrong once in 22 tries.
+
+That line changed something else. After removing a book, the model said it had failed in 6
+tries out of 24. The tool answered *"I've removed…"*, where every other one says *"Logged…"*
+or *"Changed…"*. With *"Removed…"* it was right 20 times out of 20.
+
 ### Suggestions
 
 *"What should I read next?"* used to be intercepted with a regex and declined, because the
@@ -390,6 +411,19 @@ They travel over one WebSocket. The frames of one turn:
 ← {"type":"done","session_id":"…","message_id":"…","response":{…},"suggestions":[…]}
 ```
 
+`done` is sent once the turn is committed, so a client that has seen it can rely on it.
+
+### When WebSockets are blocked
+
+Some company networks refuse WebSockets or leave them hanging, and the demo used to sit at
+*"Connecting…"* there. If the socket is refused, or isn't ready after five seconds, the
+client now posts each message to `/chat/message` and reads the same frames from the
+response as it streams. Both routes call `_take_turn`, so the limits, the transaction and
+the errors are the same. A socket that has worked before is reconnected, not replaced.
+
+Two transports are one more than the app needs. If one had to go it would be the WebSocket,
+which only saves a token check and a request per message.
+
 ### Why not just return markdown?
 
 That was the obvious alternative, and rejecting it is the actual decision here.
@@ -412,8 +446,9 @@ missing progress card.
   plus one `case` in the renderer — no feature flags, no version negotiation.
 - **Interaction is uniform.** A reply's `suggestions` appear as buttons above the message
   box. Most send a sentence. One that carries an `action` and a `payload` sends them back as
-  `action_data` through the same WebSocket, and the agent handles it as another turn, one
-  that starts with the tool already chosen. The chat UI needs no endpoint per button. The
+  `action_data` through the same connection, and the agent handles it as another turn, one
+  that starts with the tool already chosen. Only `sign_up`, offered when a demo runs out of
+  messages, stays in the client. The chat UI needs no endpoint per button. The
   REST API (§8) is a separate adapter for programmatic clients, not something the chat UI
   calls.
 - **Responses can be replayed.** Elements are persisted in `chat_messages.ui_payload`, so a
@@ -682,7 +717,7 @@ inside the agent's card is byte-for-byte the JSON the REST route returns.
 Anything that exists because the input is a conversation stays in the conversational
 adapter:
 
-- dates like *"last Friday"*, which the model turns into an ISO date; REST takes one directly
+- words like *"yesterday"* and *"last Friday"*, which become ISO dates; REST takes one directly
 - the search results remembered in session metadata, and the volume ids in button
   payloads — conversation state a stateless client doesn't have
 - the `basis` check, the number check and choosing what to suggest, which exist because a
@@ -768,9 +803,9 @@ before the user it names existed.
 
 **A chat turn is one transaction with one failure boundary.** The user message, any tool
 writes, the session metadata and the assistant reply share one connection. Apart from
-LLM calls, nothing below the WebSocket handler catches unexpected errors: if any step
-fails, the turn rolls back and the handler sends a BDUI error element, so the user never
-sees a reply that wasn't saved. Expected failures — a book that can't be found, more pages
+LLM calls, nothing below the chat router catches unexpected errors: if any step fails, the
+turn rolls back and the router sends a BDUI error element, so the user never sees a reply
+that wasn't saved. Expected failures — a book that can't be found, more pages
 than the book has — are domain errors that the tools turn into ordinary replies. LLM
 failures are handled where the call is made. Each agent call is retried once, and only
 before anything has streamed: once text has reached the client, a retry would stream a
