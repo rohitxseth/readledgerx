@@ -1,13 +1,18 @@
+import asyncio
+import json
 import logging
+from collections.abc import AsyncIterator
 from contextlib import suppress
 
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
+from fastapi.responses import StreamingResponse
+from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import ValidationError
 
 from app.chat import ui
-from app.chat.chat_service import process_message
-from app.core.dependencies import authenticate, get_user_repository
-from app.core.exceptions import DomainException, UsageLimitError
+from app.chat.chat_service import SendFn, process_message
+from app.core.dependencies import authenticate, get_user_repository, security
+from app.core.exceptions import AuthenticationError, DomainException, UsageLimitError
 from app.core.usage_limits import charge_request
 from app.database import async_engine
 from app.schemas.chat import ChatRequest
@@ -32,7 +37,7 @@ async def ws_chat(websocket: WebSocket):
             await websocket.close(code=4001, reason="Auth required")
             return
 
-        user = await _authenticate_ws(auth_data["token"])
+        user = await _authenticate(auth_data["token"])
         if not user:
             await websocket.send_json(ui.error_frame("Invalid or expired token."))
             await websocket.close(code=4003, reason="Auth failed")
@@ -65,19 +70,7 @@ async def ws_chat(websocket: WebSocket):
                 )
                 continue
 
-            try:
-                await charge_request(user.id)
-                async with async_engine.begin() as conn:
-                    await process_message(request, user, conn, websocket.send_json)
-            except WebSocketDisconnect:
-                raise
-            except UsageLimitError as e:
-                await websocket.send_json(ui.error_frame(e.message))
-            except Exception:
-                logger.exception("Chat turn failed")
-                await websocket.send_json(
-                    ui.error_frame("Something went wrong processing your message.")
-                )
+            await _take_turn(request, user, websocket.send_json)
 
     except WebSocketDisconnect:
         logger.info(
@@ -89,7 +82,48 @@ async def ws_chat(websocket: WebSocket):
             await websocket.close(code=1011, reason="Internal error")
 
 
-async def _authenticate_ws(token: str) -> User | None:
+@router.post("/message")
+async def post_message(
+    request: ChatRequest,
+    credentials: HTTPAuthorizationCredentials = Depends(security),
+) -> StreamingResponse:
+    user = await _authenticate(credentials.credentials)
+    if not user:
+        raise AuthenticationError("Invalid or expired token.")
+    return StreamingResponse(
+        _stream_turn(request, user),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+    )
+
+
+async def _stream_turn(request: ChatRequest, user: User) -> AsyncIterator[str]:
+    frames: asyncio.Queue[dict | None] = asyncio.Queue()
+    turn = asyncio.create_task(_take_turn(request, user, frames.put))
+    turn.add_done_callback(lambda _: frames.put_nowait(None))
+    try:
+        while frame := await frames.get():
+            yield f"data: {json.dumps(frame)}\n\n"
+    finally:
+        turn.cancel()
+
+
+async def _take_turn(request: ChatRequest, user: User, send: SendFn) -> None:
+    try:
+        await charge_request(user.id)
+        async with async_engine.begin() as conn:
+            reply = await process_message(request, user, conn, send)
+        await send({"type": "done", **reply})
+    except WebSocketDisconnect:
+        raise
+    except UsageLimitError as e:
+        await send(ui.error_frame(e.message))
+    except Exception:
+        logger.exception("Chat turn failed")
+        await send(ui.error_frame("Something went wrong processing your message."))
+
+
+async def _authenticate(token: str) -> User | None:
     async with async_engine.begin() as conn:
         try:
             return await authenticate(token, get_user_repository(conn))

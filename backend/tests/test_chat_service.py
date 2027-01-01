@@ -6,6 +6,8 @@ errors being swallowed (with a made-up message id in their place), and the
 WebSocket reporting a failed turn as a proper error element.
 """
 
+import asyncio
+import json
 import uuid
 from contextlib import asynccontextmanager
 
@@ -332,12 +334,14 @@ def test_a_malformed_session_id_is_rejected_at_the_boundary():
 
 
 # ---------------------------------------------------------------------------
-# The WebSocket is the one place a failed turn is handled
+# The router is the one place a failed turn is handled
 # ---------------------------------------------------------------------------
 
 
 @pytest.fixture
-def ws(monkeypatch):
+def saved(monkeypatch):
+    saved = []
+
     async def authenticate(token):
         return USER if token == "good" else None
 
@@ -345,9 +349,15 @@ def ws(monkeypatch):
         @asynccontextmanager
         async def begin(self):
             yield None
+            saved.append("turn")
 
-    monkeypatch.setattr(chat_router, "_authenticate_ws", authenticate)
+    monkeypatch.setattr(chat_router, "_authenticate", authenticate)
     monkeypatch.setattr(chat_router, "async_engine", _Engine())
+    return saved
+
+
+@pytest.fixture
+def ws(saved):
     with TestClient(app).websocket_connect("/chat/ws") as socket:
         socket.send_json({"type": "auth", "token": "good"})
         assert socket.receive_json()["type"] == "auth_ok"
@@ -382,9 +392,77 @@ def test_a_failed_turn_sends_an_error_element_and_keeps_the_socket_open(
 
 
 def test_a_successful_turn_streams_through_to_done(ws, monkeypatch):
-    async def turn(body, user, conn, send_fn=None):
-        await send_fn({"type": "done"})
-
-    monkeypatch.setattr(chat_router, "process_message", turn)
+    monkeypatch.setattr(chat_router, "process_message", _turn)
     ws.send_json({"type": "message", "message": "hi"})
-    assert ws.receive_json()["type"] == "done"
+    assert [ws.receive_json() for _ in FRAMES] == FRAMES
+
+
+FRAMES = [{"type": "text_chunk", "content": "Hello."}, {"type": "done", "session_id": "s1"}]
+
+
+async def _turn(body, user, conn, send_fn):
+    await send_fn(FRAMES[0])
+    return {"session_id": "s1"}
+
+
+def _post(token="good", message="hi"):
+    response = TestClient(app).post(
+        "/chat/message",
+        json={"message": message},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    frames = [
+        json.loads(line.removeprefix("data: "))
+        for line in response.text.splitlines()
+        if line.startswith("data: ")
+    ]
+    return response, frames
+
+
+def test_a_web_request_gets_the_same_frames_as_the_websocket(saved, monkeypatch):
+    monkeypatch.setattr(chat_router, "process_message", _turn)
+    response, frames = _post()
+    assert frames == FRAMES
+    assert response.headers["content-type"].startswith("text/event-stream")
+
+
+def test_a_failed_turn_is_explained_over_a_web_request_too(saved, monkeypatch):
+    async def failing_turn(*args):
+        raise RuntimeError("connection reset by database")
+
+    monkeypatch.setattr(chat_router, "process_message", failing_turn)
+    _, [frame] = _post()
+    assert frame["type"] == "error"
+    assert "database" not in frame["message"]
+    assert saved == []
+
+
+def test_a_web_request_needs_a_valid_login(saved):
+    response, frames = _post(token="expired")
+    assert response.status_code == 401
+    assert frames == []
+
+
+async def test_done_is_sent_only_once_the_turn_is_saved(saved, monkeypatch):
+    monkeypatch.setattr(chat_router, "process_message", _turn)
+    seen = []
+
+    async def send(frame):
+        seen.append((frame["type"], list(saved)))
+
+    await chat_router._take_turn(ChatRequest(message="hi"), USER, send)
+    assert seen == [("text_chunk", []), ("done", ["turn"])]
+
+
+async def test_leaving_in_the_middle_of_a_web_request_saves_nothing(saved, monkeypatch):
+    async def endless_turn(body, user, conn, send_fn):
+        await send_fn(FRAMES[0])
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(chat_router, "process_message", endless_turn)
+    reply = chat_router._stream_turn(ChatRequest(message="hi"), USER)
+    await anext(reply)
+    await reply.aclose()
+    await asyncio.sleep(0)
+    assert saved == []
+    assert all(task is asyncio.current_task() for task in asyncio.all_tasks())

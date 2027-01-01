@@ -111,7 +111,7 @@ def test_chat_explains_the_cap_and_never_starts_the_turn(counters, monkeypatch):
     async def turn(*args):
         pytest.fail("the turn ran although the user was over the cap")
 
-    monkeypatch.setattr(chat_router, "_authenticate_ws", authenticate)
+    monkeypatch.setattr(chat_router, "_authenticate", authenticate)
     monkeypatch.setattr(chat_router, "process_message", turn)
     counters.counts[f"user:{USER.id}"] = 2
     with TestClient(app).websocket_connect("/chat/ws") as ws:
