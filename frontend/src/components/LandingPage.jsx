@@ -1,13 +1,17 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { REPO_URL } from "../config/constants";
 import LoginForm from "./LoginForm";
 
 const reducedMotion = () =>
   window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 
-function LandingPage({ onDemo, onSendCode, onVerify }) {
+function LandingPage({ demoEnded, signingUp, onDemo, onSendCode, onVerify }) {
   const [error, setError] = useState("");
   const [starting, setStarting] = useState(false);
+
+  useEffect(() => {
+    if (signingUp) document.getElementById("account").scrollIntoView();
+  }, [signingUp]);
 
   async function startDemo() {
     setError("");
@@ -28,6 +32,12 @@ function LandingPage({ onDemo, onSendCode, onVerify }) {
         <p className="landing-brand">
           ReadLedger <a href="#account">Log in</a>
         </p>
+        {demoEnded && (
+          <p className="landing-notice" role="status">
+            Your demo has ended. <a href="#account">Create a free account</a> to
+            track your own books.
+          </p>
+        )}
         <h1>Track your reading by typing a sentence.</h1>
         <p className="landing-lead">
           Say "I read 40 pages of Dune" and it's logged. Ask how much you read

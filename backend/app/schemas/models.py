@@ -4,12 +4,18 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
+GUEST_DOMAIN = "@guest.readledger.in"
+
 
 class User(BaseModel):
     id: UUID
     email: str
     created_at: datetime
     name: str | None = None
+
+    @property
+    def is_guest(self) -> bool:
+        return self.email.endswith(GUEST_DOMAIN)
 
 
 class LoginCode(BaseModel):

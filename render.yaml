@@ -28,14 +28,18 @@ services:
         value: gpt-6-luna
       - key: OPENAI_REASONING_EFFORT
         value: none
+      - key: DAILY_REQUESTS_PER_GUEST
+        value: 40
       - key: DAILY_REQUESTS_PER_USER
-        value: 20
+        value: 100
       - key: DAILY_REQUESTS_TOTAL
-        value: 250
+        value: 1000
+      - key: MONTHLY_REQUESTS_TOTAL
+        value: 10000
       - key: DAILY_SIGNUPS_TOTAL
         value: 50
       - key: DAILY_DEMOS_TOTAL
-        value: 100
+        value: 300
       - key: DAILY_CODES_PER_EMAIL
         value: 10
       - key: DAILY_CODES_TOTAL

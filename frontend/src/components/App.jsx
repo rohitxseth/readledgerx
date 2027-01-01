@@ -12,12 +12,12 @@ import LandingPage from "./LandingPage";
 
 function App() {
   const [token, setToken] = useState(null);
+  const [demoEnded, setDemoEnded] = useState(false);
+  const [signingUp, setSigningUp] = useState(false);
 
   useEffect(() => {
-    const savedToken = getToken();
-    if (savedToken && !demoHasEnded()) {
-      setToken(savedToken);
-    }
+    if (demoHasEnded()) leave();
+    else setToken(getToken());
   }, []);
 
   async function signIn(request) {
@@ -26,17 +26,21 @@ function App() {
     return data;
   }
 
-  function handleLogout() {
+  function leave(toSignUp = false) {
+    setDemoEnded(demoHasEnded());
+    setSigningUp(toSignUp);
     logout();
     setToken(null);
   }
 
   if (token) {
-    return <ChatPage onLogout={handleLogout} />;
+    return <ChatPage onLogout={() => leave()} onSignUp={() => leave(true)} />;
   }
 
   return (
     <LandingPage
+      demoEnded={demoEnded}
+      signingUp={signingUp}
       onDemo={() => signIn(startDemo())}
       onSendCode={sendCode}
       onVerify={(...details) => signIn(verifyCode(...details))}

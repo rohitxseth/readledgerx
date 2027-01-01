@@ -1,10 +1,12 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import {
   WS_URL,
+  CONNECT_TIMEOUT,
   RECONNECT_BASE_DELAY,
   RECONNECT_MAX_DELAY,
   PING_INTERVAL,
 } from "../config/constants";
+import { streamReply } from "../services/chat";
 
 const NEW_REPLY = {
   role: "assistant",
@@ -35,10 +37,12 @@ export function useChatWebSocket(token, onLogout, initialSuggestions) {
 
   const wsRef = useRef(null);
   const reconnectAttemptRef = useRef(0);
-  const timersRef = useRef({ ping: null, reconnect: null });
+  const timersRef = useRef({ connect: null, ping: null, reconnect: null });
   const intentionalCloseRef = useRef(false);
+  const webSocketWorksRef = useRef(false);
 
   const clearTimers = useCallback(() => {
+    clearTimeout(timersRef.current.connect);
     clearInterval(timersRef.current.ping);
     clearTimeout(timersRef.current.reconnect);
   }, []);
@@ -58,32 +62,18 @@ export function useChatWebSocket(token, onLogout, initialSuggestions) {
     });
   }, []);
 
-  const createSocket = useCallback(() => {
-    const ws = new WebSocket(WS_URL);
-    wsRef.current = ws;
+  const dropReply = useCallback(() => {
+    setIsLoading(false);
+    updateReply(({ elements }) => ({
+      elements: [...elements, DROPPED],
+      progressMsg: null,
+      _streaming: false,
+    }));
+  }, [updateReply]);
 
-    ws.onopen = () => {
-      ws.send(JSON.stringify({ type: "auth", token }));
-    };
-
-    ws.onmessage = (event) => {
-      let data;
-      try {
-        data = JSON.parse(event.data);
-      } catch {
-        return;
-      }
-
+  const receive = useCallback(
+    (data) => {
       switch (data.type) {
-        case "auth_ok":
-          reconnectAttemptRef.current = 0;
-          setConnected(true);
-          clearTimers();
-          timersRef.current.ping = setInterval(() => {
-            sendPayload({ type: "ping" });
-          }, PING_INTERVAL);
-          break;
-
         case "text_chunk":
           updateReply(({ elements }) => ({
             elements: addText(elements, data.content),
@@ -126,31 +116,69 @@ export function useChatWebSocket(token, onLogout, initialSuggestions) {
             ...prev.filter(({ _streaming }) => !_streaming),
             { role: "assistant", elements: data.element.elements },
           ]);
+          if (data.suggestions) setSuggestions(data.suggestions);
           setIsLoading(false);
           break;
       }
+    },
+    [onLogout, updateReply],
+  );
+
+  const createSocket = useCallback(() => {
+    const ws = new WebSocket(WS_URL);
+    wsRef.current = ws;
+    if (!webSocketWorksRef.current) {
+      timersRef.current.connect = setTimeout(() => {
+        ws.close();
+        setConnected(true);
+      }, CONNECT_TIMEOUT);
+    }
+
+    ws.onopen = () => {
+      ws.send(JSON.stringify({ type: "auth", token }));
+    };
+
+    ws.onmessage = (event) => {
+      let data;
+      try {
+        data = JSON.parse(event.data);
+      } catch {
+        return;
+      }
+
+      if (data.type !== "auth_ok") {
+        receive(data);
+        return;
+      }
+
+      webSocketWorksRef.current = true;
+      reconnectAttemptRef.current = 0;
+      setConnected(true);
+      clearTimers();
+      timersRef.current.ping = setInterval(() => {
+        sendPayload({ type: "ping" });
+      }, PING_INTERVAL);
     };
 
     ws.onclose = () => {
       clearTimers();
-      setConnected(false);
-      setIsLoading(false);
-      updateReply(({ elements }) => ({
-        elements: [...elements, DROPPED],
-        progressMsg: null,
-        _streaming: false,
-      }));
+      if (intentionalCloseRef.current) return;
 
-      if (!intentionalCloseRef.current) {
-        const delay = Math.min(
-          RECONNECT_BASE_DELAY * 2 ** reconnectAttemptRef.current,
-          RECONNECT_MAX_DELAY,
-        );
-        reconnectAttemptRef.current++;
-        timersRef.current.reconnect = setTimeout(createSocket, delay);
+      if (!webSocketWorksRef.current) {
+        setConnected(true);
+        return;
       }
+
+      setConnected(false);
+      dropReply();
+      const delay = Math.min(
+        RECONNECT_BASE_DELAY * 2 ** reconnectAttemptRef.current,
+        RECONNECT_MAX_DELAY,
+      );
+      reconnectAttemptRef.current++;
+      timersRef.current.reconnect = setTimeout(createSocket, delay);
     };
-  }, [token, onLogout, clearTimers, sendPayload, updateReply]);
+  }, [token, clearTimers, dropReply, receive, sendPayload]);
 
   useEffect(() => {
     intentionalCloseRef.current = false;
@@ -166,12 +194,27 @@ export function useChatWebSocket(token, onLogout, initialSuggestions) {
     };
   }, [createSocket, clearTimers]);
 
+  async function post(request) {
+    let finished = false;
+    try {
+      for await (const frame of streamReply(token, request)) {
+        receive(frame);
+        finished = frame.type === "done" || frame.type === "error";
+      }
+    } catch {
+      finished = false;
+    }
+    if (!finished) dropReply();
+  }
+
   function send(label, request) {
     if (isLoading || !connected) return false;
 
     setMessages((prev) => [...prev, { role: "user", content: label }, NEW_REPLY]);
     setIsLoading(true);
-    sendPayload({ type: "message", session_id: sessionId, ...request });
+    const message = { session_id: sessionId, ...request };
+    if (webSocketWorksRef.current) sendPayload({ type: "message", ...message });
+    else post(message);
     return true;
   }
 

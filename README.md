@@ -47,15 +47,15 @@ The model decides what you mean. Python decides what is true:
 
 ## Tests and evals
 
-379 backend tests and 38 frontend tests run in CI, with no database, network or LLM. One suite runs every shared operation through both the chat agent and the REST API and checks that the results match.
+395 backend tests and 48 frontend tests run in CI, with no database, network or LLM. One suite runs every shared operation through both the chat agent and the REST API and checks that the results match.
 
-Those tests use a scripted model, so they can't say whether the agent understands people. The evals can. They run 269 conversations through the real model, against a real database, and compare what was saved, said and shown with the right answer.
+Those tests use a scripted model, so they can't say whether the agent understands people. The evals can. They run 275 conversations through the real model, against a real database, and compare what was saved, said and shown with the right answer.
 
 | Last two runs, `gpt-6-luna` | |
 |---|---:|
-| Conversations handled correctly | 537 of 538 |
-| Median time to the first words or card | 0.8 s |
-| Median time to a full reply | 1.4 s |
+| Conversations handled correctly | 546 of 550 |
+| Median time to the first words or card | 0.7 s |
+| Median time to a full reply | 1.3 s |
 | Replies that type out live | 99% |
 
 That flatters it, because the prompt and the checks were tuned on most of these conversations. On 44 that neither version had seen, the first version of the agent got 60% right and the redesigned one 95%.
@@ -65,7 +65,7 @@ cd backend && uv run pytest
 cd frontend && npm install && npm test
 ```
 
-The evals need an API key and an empty database of their own. A full run takes about two minutes and costs about three US cents.
+The evals need an API key and an empty database of their own. A full run takes about two minutes and costs about four US cents.
 
 ```bash
 docker compose exec postgres-db createdb -U user evals
@@ -123,7 +123,7 @@ Then open <http://localhost:5173>.
 `render.yaml` runs the image on Render, with a hosted PostgreSQL such as Neon. Pushing to `deploy-production` deploys once GitHub Actions passes.
 
 - **Secrets:** `DATABASE_URL` (the direct connection, not the pooled one), `OPENAI_API_KEY`, `GOOGLE_BOOKS_API_KEY` and `RESEND_API_KEY`. Resend also needs DNS records for the domain in `EMAIL_FROM`. Render generates `JWT_SECRET_KEY`.
-- **Daily caps:** the `DAILY_*` variables limit what a public instance can spend on messages, sign-ups, demos and login codes. They reset at midnight UTC, and 0 means unlimited.
+- **Usage caps:** the `DAILY_*` variables and `MONTHLY_REQUESTS_TOTAL` limit what a public instance can spend on messages, sign-ups, demos and login codes. The daily ones reset at midnight UTC (5:30 AM IST), and 0 means unlimited.
 - **Demo guests:** each visitor gets a private account for 15 minutes. Guests older than a day are deleted when the next one starts.
 - **Health checks:** `/livez` leaves the database idle. `/health` checks it too.
 
@@ -148,7 +148,7 @@ backend/app/
   repositories/   SQL
   integrations/   Google Books and email
   domain/         mappers and title matching
-  core/           wiring, errors and daily caps
+  core/           wiring, errors and usage caps
 backend/tests/    in-memory tests
 backend/evals/    conversations scored with the real model
 frontend/src/     the React client

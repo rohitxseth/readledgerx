@@ -12,7 +12,7 @@ import Icon from "./Icon";
 const touchScreen = () =>
   window.matchMedia?.("(pointer: coarse)").matches ?? false;
 
-function ChatPage({ onLogout }) {
+function ChatPage({ onLogout, onSignUp }) {
   const token = getToken();
   const demo = isDemo();
   const name = getName();
@@ -57,10 +57,12 @@ function ChatPage({ onLogout }) {
     return (
       <button
         key={label || suggestion}
-        className="suggestion-chip"
-        onClick={() =>
-          action ? sendAction(action, payload, label) : handleSend(suggestion)
-        }
+        className={`suggestion-chip ${action === "sign_up" ? "suggestion-chip--primary" : ""}`}
+        onClick={() => {
+          if (action === "sign_up") onSignUp();
+          else if (action) sendAction(action, payload, label);
+          else handleSend(suggestion);
+        }}
         disabled={!connected}
       >
         {label || suggestion}
@@ -84,7 +86,8 @@ function ChatPage({ onLogout }) {
 
       {demo && (
         <p className="demo-note">
-          You're in a private demo with sample books. It lasts 15 minutes.
+          15-minute demo with sample books. It isn't saved, so an account starts
+          fresh.
         </p>
       )}
 
