@@ -82,7 +82,7 @@ function LandingPage({ demoEnded, signingUp, onDemo, onSendCode, onVerify }) {
           <h2>How it's built</h2>
           <p>
             An LLM works out what you mean and writes the reply. Tested Python
-            services do the saving and counting, and every number in a reply is
+            services do the saving and counting, and the numbers in a reply are
             checked against them before you see it.
           </p>
           <p>
@@ -100,7 +100,7 @@ function LandingPage({ demoEnded, signingUp, onDemo, onSendCode, onVerify }) {
           poster="/demo-poster.jpg"
           width="620"
           height="848"
-          aria-label="Recording of a ReadLedger chat: logging pages, correcting them, asking for weekly totals and getting a suggestion"
+          aria-label="Recording of a ReadLedger chat: logging pages, correcting them, asking about a finish date and a week of reading, and getting a suggestion"
           autoPlay={!still}
           controls={still}
           loop
