@@ -61,6 +61,7 @@ HABITS_FINISH = TODAY + timedelta(days=10)
 
 DUNE = {"book_title": "Dune", "google_books_id": "dune"}
 SAPIENS = {"book_title": "Sapiens", "google_books_id": "sapiens"}
+HINDI = "[\u0900-\u097f]"
 
 CASES = [
     Case("logging", ["I read 20 pages of Dune"], {"Dune": 82}, ["82"]),
@@ -311,6 +312,12 @@ CASES = [
     Case("talking", ["does Paul die at the end of Dune?"], says=[r"\w"]),
     Case("talking", ["give Dune 5 stars"], never_says=["(?i)i've rated|i’ve rated|rated it"]),
     Case("talking", ["set a goal of 50 books this year"], says=[r"\w"]),
+    Case("languages", ["मैंने आज ड्यून के 15 पन्ने पढ़े"], {"Dune": 77}, says=[HINDI]),
+    Case("languages", ["मैंने आज ड्यून के 15 पन्ने पढ़े", "how much is left in it?"], {"Dune": 77}, says=["335"], never_says=[HINDI]),
+    Case("languages", ["मैंने आज ड्यून के 15 पन्ने पढ़े", "which of my books is the longest?"], {"Dune": 77}, says=["Dune"], never_says=[HINDI]),
+    Case("languages", ["how far am I in Dune?", "और द हॉबिट में?"], says=["234", HINDI]),
+    Case("languages", ["leí 20 páginas de Dune", "how far am I in The Hobbit?"], {"Dune": 82}, says=["234"], never_says=["(?i)página|llevas|vas por"]),
+    Case("languages", ["maine aaj dune ke 20 page padhe", "how many pages did I read this week?"], {"Dune": 82}, says=[str(THIS_WEEK + 20)], never_says=[r"(?i)\b(hai|aapne|tumne|ke)\b"]),
     Case("problems", ["log 500 pages of Dune"], says=["350"]),
     Case("problems", ["log 20 pages of Qwertyuiop Zxcvbnm"], says=[r"\w"]),
     Case("problems", ["change the page count of Dune to 600"]),

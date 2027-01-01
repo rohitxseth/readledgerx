@@ -286,13 +286,16 @@ class RouterAgent:
                 messages += _replay(past.get("tool_calls") or [], turn)
                 messages.append(AIMessage(content=past["content"]))
 
-        said = request.message
         if click := request.action_data:
             said = f"[Action: {click.action}]"
             if click.payload:
                 said += f" Payload: {json.dumps(click.payload)}"
-        if said:
             messages.append(HumanMessage(content=said))
+        elif request.message:
+            messages += [
+                HumanMessage(content=request.message),
+                SystemMessage(content="Reply in the language they just used."),
+            ]
         return messages
 
     def _situation(self) -> str:

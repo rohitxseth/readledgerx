@@ -591,7 +591,7 @@ def _reading(count=1, pages_read=60) -> list[BookProgress]:
 
 
 def _briefing(**context) -> str:
-    return _agent(**context)._build_messages([], _text("hi"))[-2].content
+    return _agent(**context)._build_messages([], _text("hi"))[1].content
 
 
 def test_it_knows_the_date_and_the_reading_list():
@@ -647,7 +647,7 @@ async def test_what_a_turn_did_is_kept_and_shown_to_the_llm_next_time(tool_runs)
     assert (call["name"], call["args"]) == LOG
 
     earlier = {"role": "assistant", "content": "Nice.", "tool_calls": agent.calls}
-    [asked, result, reply] = _agent()._build_messages([earlier], _text("ok"))[2:-1]
+    [asked, result, reply] = _agent()._build_messages([earlier], _text("ok"))[2:-2]
     assert [(made["name"], made["args"]) for made in asked.tool_calls] == [LOG]
     assert result.tool_call_id == asked.tool_calls[0]["id"]
     assert result.content == call["outcome"] and "Logged **20 pages**" in result.content
@@ -670,4 +670,11 @@ async def test_the_same_amount_can_be_logged_again_in_a_new_message(tool_runs):
 def test_an_earlier_reply_that_used_no_tool_adds_nothing_else():
     stored = {"role": "assistant", "content": "Hi!", "ui_payload": ui.composite([ui.text("Hi!")])}
     messages = _agent()._build_messages([stored], _text("and now?"))
-    assert [type(m).__name__ for m in messages[2:]] == ["AIMessage", "HumanMessage"]
+    assert [type(m).__name__ for m in messages[2:-1]] == ["AIMessage", "HumanMessage"]
+
+
+def test_only_a_typed_message_sets_the_language_of_the_reply():
+    typed = _agent()._build_messages([], _text("मैंने ड्यून के 15 पन्ने पढ़े"))
+    clicked = _agent()._build_messages([], _click("show_progress", {}))
+    assert typed[-1].content == "Reply in the language they just used."
+    assert clicked[-1].content == "[Action: show_progress]"

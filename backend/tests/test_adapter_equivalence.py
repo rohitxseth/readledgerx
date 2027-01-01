@@ -422,7 +422,7 @@ async def test_undo_puts_a_book_back(monkeypatch, change):
 @pytest.mark.parametrize("change, corrected, says", [
     ({"action": "reduce", "pages": 12}, {"pages": 12}, "Reduced progress by **12 pages** for **'The Hobbit'**."),
     ({"on_page": 20}, {"on_page": 20}, "Changed your last entry to **page 20** of **'The Hobbit'**."),
-    ({"action": "remove"}, {}, "I've removed **'The Hobbit'** from your tracking list."),
+    ({"action": "remove"}, {}, "Removed **'The Hobbit'** from your tracking list."),
 ])
 async def test_a_change_to_the_wrong_book_moves_to_the_right_one(monkeypatch, change, corrected, says):
     rest_world, agent_world = World(), World()

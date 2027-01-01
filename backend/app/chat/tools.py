@@ -442,7 +442,7 @@ async def execute_log_reading(args: dict, context: dict) -> dict:
     back = result.restored
     aside = f" **'{back.title}'** is back on page {back.pages_read}." if back else ""
     if result.action == "remove":
-        message = f"I've removed **'{book.title}'** from your tracking list."
+        message = f"Removed **'{book.title}'** from your tracking list."
         style = "success"
         if not result.sessions_removed:
             message = f"**'{book.title}'** isn't on your list."
