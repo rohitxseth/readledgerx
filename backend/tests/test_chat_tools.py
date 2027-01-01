@@ -383,8 +383,21 @@ def test_an_empty_period_says_so():
 ])
 def test_a_forecast_says_what_it_is_based_on(args, sentence):
     finish = datetime.now(UTC).date() + timedelta(days=5)
-    forecast = Forecast(pages_left=134, pages_per_day=27, finish_on=finish)
+    forecast = Forecast(pages_left=134, pages_per_day=27, days=5, finish_on=finish)
     described = _describe_stats(_stats(progress=_progress(), forecast=forecast), args)
+    assert described.endswith(sentence.format(f"{finish.day} {finish:%B %Y}"))
+
+
+@pytest.mark.parametrize("days_from_now, sentence", [
+    (0, "At 60 pages a day, the last 18 fit into one day, so it could be finished **today**."),
+    (1, "At 60 pages a day, the last 18 would take about 1 day, until around **{}**."),
+])
+def test_a_book_that_fits_into_one_day_can_be_finished_today(days_from_now, sentence):
+    finish = datetime.now(UTC).date() + timedelta(days=days_from_now)
+    forecast = Forecast(pages_left=18, pages_per_day=60, days=1, finish_on=finish)
+    described = _describe_stats(
+        _stats(progress=_progress(), forecast=forecast), {"pages_per_day": 60}
+    )
     assert described.endswith(sentence.format(f"{finish.day} {finish:%B %Y}"))
 
 

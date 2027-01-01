@@ -629,10 +629,15 @@ def _describe_forecast(forecast: Forecast, args: dict) -> str:
     pace = f"{forecast.pages_per_day} pages a day"
     if not args.get("pages_per_day"):
         pace = f"your recent pace of about {pace}"
-    days = (finish - datetime.now(UTC).date()).days
+    if finish <= datetime.now(UTC).date():
+        return (
+            f"At {pace}, the last {forecast.pages_left} fit into one day, so it could be "
+            "finished **today**."
+        )
+    days = "1 day" if forecast.days == 1 else f"{forecast.days} days"
     return (
-        f"At {pace}, the last {forecast.pages_left} would take about "
-        f"{'1 day' if days == 1 else f'{days} days'}, until around {day}."
+        f"At {pace}, the last {forecast.pages_left} would take about {days}, "
+        f"until around {day}."
     )
 
 

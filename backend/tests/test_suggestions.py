@@ -169,7 +169,7 @@ def test_periods_lead_on_to_one_another():
 
 
 def test_a_finish_date_leads_to_what_if_i_read_faster():
-    forecast = Forecast(pages_left=340, pages_per_day=22, finish_on=datetime.now(UTC).date())
+    forecast = Forecast(pages_left=340, pages_per_day=22, days=16, finish_on=datetime.now(UTC).date())
     suggest = _suggest(DUNE)
     [faster, *rest] = suggest.after_stats(_stats(progress=DUNE, forecast=forecast))
     assert faster["label"] == "What if I read 30 pages a day?"
@@ -334,7 +334,7 @@ def test_a_reply_about_several_books_names_the_one_it_asks_about():
 
 
 def test_a_pace_nobody_reads_at_is_not_suggested():
-    forecast = Forecast(pages_left=340, pages_per_day=170, finish_on=datetime.now(UTC).date())
+    forecast = Forecast(pages_left=340, pages_per_day=170, days=2, finish_on=datetime.now(UTC).date())
     chips = _suggest(DUNE).after_stats(_stats(progress=DUNE, forecast=forecast))
     assert _labels(chips)[0] == "I read 20 pages of Dune"
 

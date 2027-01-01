@@ -348,10 +348,14 @@ class ReadingService:
             pace = pages_left / max(1, (finish_by - today).days)
         if pages_left <= 0 or not pace:
             return None
+        days = ceil(pages_left / pace)
+        read_today = progress.pages_read > 0 and progress.last_read_date.date() >= today
+        last_day = today + timedelta(days=days if read_today else days - 1)
         return Forecast(
             pages_left=pages_left,
             pages_per_day=ceil(pace) if finish_by else max(1, round(pace)),
-            finish_on=finish_by or today + timedelta(days=ceil(pages_left / pace)),
+            days=days,
+            finish_on=finish_by or last_day,
         )
 
     @staticmethod
