@@ -5,7 +5,7 @@ import re
 import sys
 from collections import Counter
 from contextvars import ContextVar
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from statistics import median
@@ -17,7 +17,7 @@ from sqlalchemy import delete, select
 
 from app.chat import router_agent, ui
 from app.chat.chat_service import process_message
-from app.chat.suggestions import Chip, Suggestions
+from app.chat.suggestions import Chip, Suggestions, is_fixed
 from app.core import dependencies
 from app.database import async_engine
 from app.models import books, reading_sessions, users
@@ -162,15 +162,16 @@ def _labels(chips: list[Chip]) -> list[str]:
 
 
 def _request(turn: str | Click | Tap, chips: list[Chip]) -> dict:
-    if isinstance(turn, Click):
-        return {"action_data": {"action": turn.action, "payload": turn.payload}}
+    if isinstance(turn, Tap) and turn.label:
+        turn = dict(zip(_labels(chips), chips, strict=True))[turn.label]
+    elif isinstance(turn, Tap):
+        turn = next(chip for chip in chips if not is_fixed(chip))
+    elif isinstance(turn, Click):
+        turn = asdict(turn)
     if isinstance(turn, str):
         return {"message": turn}
-    chip = dict(zip(_labels(chips), chips, strict=True))[turn.label]
-    if isinstance(chip, str):
-        return {"message": chip}
-    action = {"action": chip["action"], "payload": chip["payload"]}
-    return {"message": chip["label"], "action_data": action}
+    action = {"action": turn["action"], "payload": turn["payload"]}
+    return {"message": turn["label"], "action_data": action}
 
 
 async def _talk(outcome: Outcome, user) -> None:
@@ -204,7 +205,8 @@ async def _talk(outcome: Outcome, user) -> None:
 
         session_id, chips = reply["session_id"], reply["suggestions"]
         outcome.replies.append(reply)
-        outcome.transcript += [f"  > {turn}", *(f"    {call}" for call in _calls.get())]
+        sent = request.said if isinstance(turn, str) else f"[tap] {request.said}"
+        outcome.transcript += [f"  > {sent}", *(f"    {call}" for call in _calls.get())]
         outcome.transcript += [f"  {line}" for line in _visible(reply).splitlines()]
         outcome.transcript.append(f"    [chips] {' | '.join(_labels(chips))}")
 
