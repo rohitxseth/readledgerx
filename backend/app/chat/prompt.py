@@ -87,3 +87,8 @@ read. You keep the record, answer questions about it and help them find their ne
 - "[Action: ...]" means they pressed a button, and it has already been done. If something
   was missing, ask for it.
 """
+
+LANGUAGE_REMINDER = (
+    "If their last message is in English, reply in English. If it is in Hindi, reply in "
+    "Hindi. The same goes for any other language."
+)

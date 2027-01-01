@@ -16,7 +16,7 @@ from langchain_core.messages import (
 )
 
 from app.chat import ui
-from app.chat.prompt import SYSTEM_PROMPT
+from app.chat.prompt import LANGUAGE_REMINDER, SYSTEM_PROMPT
 from app.chat.tools import (
     LOOKUPS,
     TOOL_DEFINITIONS,
@@ -304,7 +304,7 @@ class RouterAgent:
         elif request.message:
             messages += [
                 HumanMessage(content=request.message),
-                SystemMessage(content="Reply in the language they just used."),
+                SystemMessage(content=LANGUAGE_REMINDER),
             ]
         return messages
 
