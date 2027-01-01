@@ -108,6 +108,7 @@ def test_progress_percentage_calculation():
         "pages_read": 100,
         "last_read_date": datetime.now(UTC),
         "thumbnail_url": None,
+        "google_volume_id": "abc123",
     }
     progress = BookProgressMapper.from_db(row)
     assert progress.progress_percentage == 50.0
@@ -123,6 +124,7 @@ def test_progress_percentage_no_divide_by_zero():
         "pages_read": 50,
         "last_read_date": datetime.now(UTC),
         "thumbnail_url": None,
+        "google_volume_id": None,
     }
     # Should not raise — mapper defaults total_pages to 1 when None
     progress = BookProgressMapper.from_db(row)

@@ -418,6 +418,32 @@ async def _entries(service, user_id) -> list[tuple]:
     return sorted([(s.book_id, s.pages_read, s.session_date.date()) for s in owned], key=str)
 
 
+@pytest.mark.parametrize(
+    "sittings, usual",
+    [
+        ([20, 20], 20),
+        ([18, 22, 47], 20),
+        ([2], 5),
+        ([150, 30], 30),
+        ([90, 20, 20, 30, 30, 30], 30),
+    ],
+)
+async def test_usual_pages_are_what_they_read_in_one_go(library, sittings, usual):
+    service, user_id, dune, hobbit = library
+    for pages in sittings:
+        await service.add_reading_session(user_id, dune.id, pages)
+    await service.start_tracking(user_id, hobbit.id)
+    await service.add_reading_session(uuid.uuid4(), hobbit.id, 80)
+
+    assert await service.get_usual_pages(user_id) == {dune.id: usual}
+
+
+async def test_a_long_first_entry_is_not_a_usual_sitting(library):
+    service, user_id, dune, _ = library
+    await service.log_reading(user_id, dune.id, on_page=250)
+    assert await service.get_usual_pages(user_id) == {}
+
+
 async def test_pages_left_says_where_they_are(library):
     service, user_id, dune, _ = library
     await service.add_reading_session(user_id, dune.id, 100, _days_ago(1))

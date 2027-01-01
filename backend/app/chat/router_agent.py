@@ -1,5 +1,4 @@
 import asyncio
-import json
 import logging
 import re
 from collections.abc import Awaitable, Callable
@@ -16,7 +15,8 @@ from langchain_core.messages import (
 )
 
 from app.chat import ui
-from app.chat.prompt import LANGUAGE_REMINDER, SYSTEM_PROMPT
+from app.chat.prompt import LANGUAGE_REMINDER, SYSTEM_PROMPT, TAP_REMINDER
+from app.chat.suggestions import AFTER_ERROR, Chip
 from app.chat.tools import (
     LOOKUPS,
     TOOL_DEFINITIONS,
@@ -35,13 +35,20 @@ _MAX_LLM_CALLS = 3
 _MAX_LISTED_BOOKS = 20
 _TYPING_DELAY_S = 0.02
 
-_DEFAULT_SUGGESTIONS = ["Show my progress", "What should I read next?", "Help"]
-_ERROR_SUGGESTIONS = ["Try again", "Help"]
-
 _HELP_PHRASES = frozenset({"help", "help me", "what can you do", "commands", "options"})
 _SEARCH_PHRASES = frozenset(
-    {"search books", "search for a book", "search for another book"}
+    {
+        "search",
+        "search books",
+        "search for books",
+        "search for a book",
+        "search for another book",
+        "i want to search for a book",
+        "find books",
+        "find a book",
+    }
 )
+_LOG_PHRASES = frozenset({"log pages", "log more pages", "log another book"})
 
 _NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
 _QUOTE_OR_TITLE = re.compile(r'[“"][^”"]*(?:[”"]|$)|\*(?=\S)[^*]*(?:\*|$)')
@@ -89,7 +96,7 @@ def _cards(elements: list[dict]) -> list[dict]:
     return list(latest.values())
 
 
-def _result(elements: list[dict], suggestions: list[str]) -> dict:
+def _result(elements: list[dict], suggestions: list[Chip]) -> dict:
     return {"response": ui.composite(elements), "suggestions": suggestions}
 
 
@@ -106,9 +113,10 @@ class RouterAgent:
         self.calls: list[dict] = []
         self._known: set[str] = set()
         self._in_view: set[str] = set()
+        self._on_screen: list[str] = []
 
     async def run(self, request: ChatRequest, history: list[dict]) -> dict:
-        intercepted = self._intercept(request.message)
+        intercepted = None if request.action_data else self._intercept(request.message)
         if intercepted is not None:
             return intercepted
 
@@ -121,6 +129,7 @@ class RouterAgent:
         if history:
             last_reply = history[-1].get("ui_payload") or {}
             self._in_view = ui.books_on(last_reply.get("elements", []))
+            self._on_screen = ui.titles_on(last_reply.get("elements", []))
         results = []
         reply = ""
         llm_calls = _MAX_LLM_CALLS
@@ -159,7 +168,7 @@ class RouterAgent:
         if results:
             return self._answer(reply, results)
         if reply:
-            return _result([ui.text(reply)], _DEFAULT_SUGGESTIONS)
+            return _result([ui.text(reply)], self._after_talking(reply))
         return self._error_result(
             "I'm having trouble processing your request. Please try again."
         )
@@ -194,11 +203,16 @@ class RouterAgent:
     def _intercept(self, message: str) -> dict | None:
         """Answer requests whose reply is fixed without calling the LLM."""
         message = message.strip().lower().rstrip("?!.")
+        suggest = self.context["suggest"]
         if message in _HELP_PHRASES:
-            return _result([ui.help_card()], _DEFAULT_SUGGESTIONS)
+            return _result([ui.help_card()], suggest.anytime())
         if message in _SEARCH_PHRASES:
             question = "What are you looking for? A title, an author or a topic works."
-            return _result([ui.text(question)], ui.SEARCH_EXAMPLES)
+            return _result([ui.text(question)], suggest.search_ideas())
+        if message in _LOG_PHRASES:
+            question = "Which book? Tap one, or tell me the book and how many pages."
+            chips = suggest.books_to_log()
+            return _result([ui.text(question)], chips) if chips else None
         return None
 
     @staticmethod
@@ -280,7 +294,16 @@ class RouterAgent:
             fixed_text = [element for element in elements if element["type"] == "text"]
             answer = [*fixed_text, *_cards(elements)]
 
-        return _result(answer, results[-1]["suggestions"])
+        chips = results[-1]["suggestions"]
+        if callable(chips):
+            chips = chips(reply)
+        if results[-1]["in_words"] or not chips:
+            chips = self._after_talking(reply)
+        return _result(answer, chips)
+
+    def _after_talking(self, reply: str) -> list[Chip]:
+        found = self.context["metadata"].get("recent_search_results") or []
+        return self.context["suggest"].after_talking(reply, self._on_screen, found)
 
     def _build_messages(
         self, history: list[dict], request: ChatRequest
@@ -296,16 +319,13 @@ class RouterAgent:
                 messages += _replay(past.get("tool_calls") or [], turn)
                 messages.append(AIMessage(content=past["content"]))
 
-        if click := request.action_data:
-            said = f"[Action: {click.action}]"
-            if click.payload:
-                said += f" Payload: {json.dumps(click.payload)}"
-            messages.append(HumanMessage(content=said))
-        elif request.message:
+        if request.said:
             messages += [
-                HumanMessage(content=request.message),
+                HumanMessage(content=request.said),
                 SystemMessage(content=LANGUAGE_REMINDER),
             ]
+        if request.action_data:
+            messages.append(SystemMessage(content=TAP_REMINDER))
         return messages
 
     def _situation(self) -> str:
@@ -333,4 +353,4 @@ class RouterAgent:
 
     @staticmethod
     def _error_result(message: str) -> dict:
-        return _result([ui.text(message, style="error")], _ERROR_SUGGESTIONS)
+        return _result([ui.text(message, style="error")], AFTER_ERROR)

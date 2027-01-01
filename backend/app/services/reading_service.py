@@ -1,6 +1,7 @@
-from collections import Counter
+from collections import Counter, defaultdict
 from datetime import UTC, date, datetime, timedelta
 from math import ceil
+from statistics import median_low
 from typing import get_args
 from uuid import UUID
 
@@ -23,7 +24,10 @@ from app.schemas.models import (
 )
 
 _MAX_PAGES = 100_000
-_PACE_DAYS = 14
+_RECENT_SESSIONS = 100
+_LONGEST_SITTING = 100
+_USUAL_SITTINGS = 5
+PACE_DAYS = 14
 
 
 class ReadingService:
@@ -99,6 +103,17 @@ class ReadingService:
         if limit is not None and limit > 0:
             progress = progress[:limit]
         return progress
+
+    async def get_usual_pages(self, user_id: UUID) -> dict[UUID, int]:
+        recent = await self.reading_repo.get_recent_sessions(user_id, _RECENT_SESSIONS)
+        pages_by_book = defaultdict(list)
+        for session in recent:
+            if session.pages_read <= _LONGEST_SITTING:
+                pages_by_book[session.book_id].append(session.pages_read)
+        return {
+            book_id: max(5, 5 * round(median_low(pages[:_USUAL_SITTINGS]) / 5))
+            for book_id, pages in pages_by_book.items()
+        }
 
     async def set_reading_progress(
         self,
@@ -317,7 +332,7 @@ class ReadingService:
         }[period]
 
     async def _recent_pace(self, user_id: UUID, book_id: UUID, today: date) -> float:
-        since = today - timedelta(days=_PACE_DAYS - 1)
+        since = today - timedelta(days=PACE_DAYS - 1)
         recent = await self.reading_repo.get_daily_pages(user_id, since, today, book_id)
         if not recent:
             return 0

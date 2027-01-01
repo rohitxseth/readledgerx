@@ -1,6 +1,5 @@
 from app.schemas.models import BookProgress
 
-SEARCH_EXAMPLES = ["Sci-fi books", "Books by Ayn Rand", "Books about stoicism"]
 SIGN_UP = {"label": "Create account", "action": "sign_up"}
 
 
@@ -102,14 +101,22 @@ def on_screen(elements: list[dict]) -> str:
     return "\n".join(lines)
 
 
-def books_on(elements: list[dict]) -> set[str]:
+def _books(elements: list[dict]) -> list[dict]:
     books = []
     for element in elements:
         if element["type"] == "book_progress":
             books.append(element["data"])
         elif element["type"] == "book_list":
             books += element["books"]
-    return {describe_book(book) for book in books}
+    return books
+
+
+def books_on(elements: list[dict]) -> set[str]:
+    return {describe_book(book) for book in _books(elements)}
+
+
+def titles_on(elements: list[dict]) -> list[str]:
+    return [book["title"] for book in _books(elements)]
 
 
 def describe_library(reading: list[BookProgress]) -> str:

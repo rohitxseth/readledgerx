@@ -144,7 +144,7 @@ class FakeReadingRepository:
         total_pages = self._page_counts.get(book_id, 300)
         # Mirrors the real repository: MAX(read_on) is date-granular, while
         # MAX(created_at) keeps the sub-day ordering.
-        last_read = max(s.session_date for s in owned).date()
+        last_read = max(s.session_date.date() for s in owned)
         last_session_at = max(s.created_at for s in owned)
         return BookProgress(
             book_id=book_id,
@@ -165,6 +165,10 @@ class FakeReadingRepository:
             if p:
                 results.append(p)
         return results
+
+    async def get_recent_sessions(self, user_id, limit) -> list[ReadingSession]:
+        read = [s for s in self._sessions if s.user_id == user_id and s.pages_read > 0]
+        return sorted(read, key=lambda s: s.created_at, reverse=True)[:limit]
 
     async def get_daily_pages(self, user_id, start, end, book_id=None) -> list[DailyPages]:
         totals = {}

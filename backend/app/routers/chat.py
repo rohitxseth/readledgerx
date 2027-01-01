@@ -11,7 +11,14 @@ from pydantic import ValidationError
 
 from app.chat import ui
 from app.chat.chat_service import SendFn, process_message
-from app.core.dependencies import authenticate, get_user_repository, security
+from app.chat.suggestions import Chip, Suggestions
+from app.core.dependencies import (
+    authenticate,
+    get_current_user,
+    get_reading_service,
+    get_user_repository,
+    security,
+)
 from app.core.exceptions import (
     AuthenticationError,
     DemoLimitError,
@@ -22,10 +29,20 @@ from app.core.usage_limits import charge_request
 from app.database import async_engine
 from app.schemas.chat import ChatRequest
 from app.schemas.models import User
+from app.services.reading_service import ReadingService
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/chat")
+
+
+@router.get("/suggestions")
+async def opening_suggestions(
+    user: User = Depends(get_current_user),
+    reading_service: ReadingService = Depends(get_reading_service),
+) -> list[Chip]:
+    suggest = await Suggestions.for_reader(user.id, reading_service)
+    return suggest.opening()
 
 
 @router.websocket("/ws")

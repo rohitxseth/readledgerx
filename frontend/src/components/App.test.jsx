@@ -8,6 +8,7 @@ let socket;
 beforeEach(() => {
   sockets = 0;
   Element.prototype.scrollIntoView = () => {};
+  vi.stubGlobal("fetch", async () => Response.json(["Show my progress"]));
   vi.stubGlobal(
     "WebSocket",
     class {
@@ -58,11 +59,11 @@ test("leaving a running demo says nothing about it ending", () => {
   expect(screen.queryByRole("status")).toBeNull();
 });
 
-test("a guest who runs out of messages is taken to the login box", () => {
+test("a guest who runs out of messages is taken to the login box", async () => {
   const shown = vi.fn();
   refreshDemo(1);
   act(() => socket.onmessage({ data: JSON.stringify({ type: "auth_ok" }) }));
-  fireEvent.click(screen.getByText("Which book am I closest to finishing?"));
+  fireEvent.click(await screen.findByText("Show my progress"));
   act(() =>
     socket.onmessage({
       data: JSON.stringify({
