@@ -119,14 +119,16 @@ async def test_a_search_for_nothing_in_particular_asks_what_for(message):
     assert result["suggestions"] == agent.context["suggest"].search_ideas()
 
 
-@pytest.mark.parametrize("message", ["Log pages", "log another book"])
-async def test_log_pages_offers_the_books_they_are_reading(message):
-    book = BookProgress(**_progress(book_id=uuid.uuid4()))
-    agent = _agent(reading=[book])
+@pytest.mark.parametrize(
+    "message, titles", [("Log pages", ["Dune", "Emma"]), ("log another book", ["Emma"])]
+)
+async def test_log_pages_offers_the_books_they_are_reading(message, titles):
+    reading = [BookProgress(**_progress(title, book_id=uuid.uuid4())) for title in ("Dune", "Emma")]
+    agent = _agent(reading=reading)
     result = await agent.run(_text(message), history=[])
 
     assert agent.llm.used is False
-    assert [chip["label"] for chip in result["suggestions"]] == ["20 pages of Dune"]
+    assert [chip["label"] for chip in result["suggestions"]] == titles
 
 
 def test_log_pages_without_a_book_is_left_to_the_llm():
@@ -277,12 +279,15 @@ def _progress(title="Dune", pages_read=60, book_id="b1") -> dict:
     }
 
 
-def _tool_result(*elements: dict, suggests=False, in_words=False) -> dict:
+def _tool_result(*elements: dict, **more) -> dict:
     return {
         "elements": list(elements),
         "suggestions": ["Show my progress"],
-        "suggests": suggests,
-        "in_words": in_words,
+        "suggests": False,
+        "asks": False,
+        "in_words": False,
+        "next_messages": [],
+        **more,
     }
 
 
@@ -348,7 +353,7 @@ async def test_the_llm_is_told_when_a_result_is_not_on_screen(play):
     llm = _ScriptedLLM(_calls(("reading_stats", {})), _says("135 this week."))
     await _agent(llm=llm).run(_text("how much did I read this week?"), history=[])
 
-    assert llm.seen[1][-1].content == "**135 pages** this week.\nOn screen: nothing"
+    assert llm.seen[1][-1].content.startswith("**135 pages** this week.\nOn screen: nothing")
 
 
 def test_the_prompt_holds_no_number_a_reply_could_borrow():
@@ -501,9 +506,9 @@ async def test_text_before_a_tool_call_is_taken_back(tool_runs):
 SUGGEST = ("recommend_books", {"books": [{"title": "Hyperion", "author": "Dan Simmons"}]})
 
 
-def _suggested(pitch="Try *Hyperion*. It's as vast as *Dune*.") -> dict:
+def _suggested(pitch="Try *Hyperion*. It's as vast as *Dune*.", **more) -> dict:
     book = {"title": "Hyperion", "authors": ["Dan Simmons"], "page_count": 482, "google_books_id": "v1"}
-    return _tool_result(ui.text(pitch), ui.book_list([book]), suggests=True)
+    return _tool_result(ui.text(pitch), ui.book_list([book]), suggests=True, **more)
 
 
 @pytest.mark.parametrize("pitch", ["Try *Hyperion*. It's as vast as *Dune*.", "Just 482 pages."])
@@ -594,6 +599,12 @@ async def test_a_save_always_shows_its_card(tool_runs):
         _text("undo that and log 20 again"), history=_just_shown(ui.book_progress_card(_progress()))
     )
     assert _element_types(result) == ["book_progress", "text"]
+
+
+async def test_an_empty_answer_is_asked_for_again():
+    llm = _ScriptedLLM(_says(""), _says("Hi!"))
+    result = await _agent(llm=llm).run(_text("hi"), history=[])
+    assert ui.spoken(result["response"]["elements"]) == "Hi!"
 
 
 async def test_an_empty_answer_is_an_error_not_a_blank_bubble():
@@ -770,6 +781,64 @@ async def test_a_question_about_a_book_leads_to_that_book(play):
     llm = _ScriptedLLM(_calls(LOG), _says("No, *Emma* isn't one of them."))
     result = await _agent(llm=llm).run(_text("do I have Emma?"), history=[])
     assert result["suggestions"][0]["label"] == "Track Emma"
+
+
+async def test_what_they_may_say_next_is_written_below_the_reply(tool_runs):
+    parts = ["Nice.  ", "\n\n> Is *Dune* ", "long?\n>  Show my progress\n", "Bye!"]
+    events = []
+    llm = _ScriptedLLM(_calls(LOG), [AIMessageChunk(content=part) for part in parts])
+    agent = _streaming_agent(llm, events)
+    result = await agent.run(_text("I read 20 pages of Dune"), history=[])
+
+    assert _typed(events) == ui.spoken(result["response"]["elements"]) == "Nice."
+    assert result["suggestions"] == ["Is Dune long?", "Show my progress"]
+
+
+async def test_talk_leads_on_to_what_they_may_say_next():
+    llm = _ScriptedLLM(_says("It's a slow burn.\n\n> Is it worth it?"))
+    agent = _agent(llm=llm, reading=_reading())
+    result = await agent.run(_text("is Dune hard to read?"), history=[])
+    assert "Is it worth it?" in result["suggestions"]
+
+
+async def test_the_llm_can_reuse_a_ready_made_suggestion(tool_runs):
+    llm = _ScriptedLLM(_calls(LOG), _says("Nice."))
+    agent = _agent(llm=llm)
+    await agent.run(_text("I read 20 pages of Dune"), history=[])
+    assert llm.seen[1][-1].content.endswith("\nReady-made next messages: Show my progress")
+    assert "Ready-made" not in agent.calls[0]["outcome"]
+
+
+async def test_a_suggested_book_comes_with_questions_about_it(play):
+    play(_suggested(next_messages=["Is it part of a series?"]))
+    result = await _agent(llm=_ScriptedLLM(_calls(SUGGEST))).run(_text("what next?"), history=[])
+    assert result["suggestions"] == ["Is it part of a series?"]
+
+
+def _question() -> dict:
+    return _tool_result(ui.text("How many pages?"), asks=True, suggestions=["20 pages"])
+
+
+async def test_a_tap_that_needs_an_answer_asks_for_it_without_the_llm(play):
+    play(_question())
+    agent = _agent()
+    result = await agent.run(_click("log_reading", {"book_title": "Dune"}), history=[])
+
+    assert agent.llm.used is False
+    assert ui.spoken(result["response"]["elements"]) == "How many pages?"
+    assert result["suggestions"] == ["20 pages"]
+
+
+@pytest.mark.parametrize(
+    "reply, offered",
+    [("How many did you read?\n> Is it long?", True), ("Okay, never mind.\n> Is it long?", False)],
+)
+async def test_answers_are_offered_only_to_a_question(play, reply, offered):
+    play(_question())
+    llm = _ScriptedLLM(_calls(LOG), _says(reply))
+    result = await _agent(llm=llm).run(_text("I read some Dune"), history=[])
+    assert (result["suggestions"] == ["20 pages"]) is offered
+    assert ("Is it long?" in result["suggestions"]) is not offered
 
 
 async def test_suggestions_can_wait_for_the_reply(play):

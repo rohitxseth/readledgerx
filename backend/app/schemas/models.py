@@ -127,6 +127,7 @@ class BookPages(BaseModel):
 class Forecast(BaseModel):
     pages_left: int
     pages_per_day: int
+    days: int
     finish_on: date
 
 

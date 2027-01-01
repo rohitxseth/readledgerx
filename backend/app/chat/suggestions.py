@@ -15,11 +15,13 @@ from app.services.reading_service import PACE_DAYS, ReadingService
 Chip = str | dict
 Chips = list[Chip] | Callable[[str], list[Chip]]
 
+_SAVES = {"log_reading", "start_tracking", "undo_last_log"}
 _DEFAULT_PAGES = 20
-_STILL_READING_DAYS = 7
 _LONG_BOOK = 400
 _FASTEST_PACE = 100
 _MAX_NAME = 26
+_MAX_MESSAGE = 50
+_MAX_AFTER_REPLY = 5
 
 _NEXT = "What should I read next?"
 _ABOUT = "What's it about?"
@@ -29,6 +31,7 @@ _SEARCH = "Search books"
 _SEARCH_AGAIN = "Search for another book"
 _LOG = "Log pages"
 _LOG_ANOTHER = "Log another book"
+_YES = "Yes, please"
 
 _THIS_WEEK = ui.button(
     "How many pages this week?", "reading_stats", {"period": "this_week"}
@@ -38,10 +41,11 @@ _SHOW_ALL = {**_SHOW, "label": "Show all my books"}
 _UNDO = ui.button("Undo that", "undo_last_log", {})
 
 _OFFER = re.compile(
-    r"(^|[^\w\s]\s*)((do you )?want me to|would you like me to|should I|shall I)\b[^?]*\?$",
+    r"(^|[^\w\s]\s*)((do you )?want me to|would you like me to|should I|shall I)\b"
+    r"(?![^?]*\bor\b)[^?]*\?$",
     re.IGNORECASE,
 )
-_YES_OR_NO = ["Yes, please", "No, thanks"]
+_LEFT_OUT = re.compile(r"^(add|log|track|undo)\b|something different|\[", re.IGNORECASE)
 
 AFTER_ERROR = ["Try again", "Help"]
 AFTER_REMOVAL = [_UNDO, _SHOW, _NEXT]
@@ -148,22 +152,54 @@ def _another_by(book: Book | BookProgress) -> list[Chip]:
     ]
 
 
-def _when_finished(book: BookProgress, name: str = "it") -> list[Chip]:
+def _when_finished(book: BookProgress) -> list[Chip]:
     has_a_pace = book.pages_read > 0 and _days_since(book) < PACE_DAYS
     if not has_a_pace or not _pages_left(book):
         return []
-    return [ui.button(f"When will I finish {name}?", "reading_stats", _ref(book))]
+    label = f"When will I finish {_name(book.title)}?"
+    return [ui.button(label, "reading_stats", _ref(book))]
 
 
 def _faster(stats: ReadingStats) -> list[Chip]:
-    if not stats.forecast:
-        return []
     pace = 10 * ceil((stats.forecast.pages_per_day + 5) / 10)
     if pace >= min(stats.forecast.pages_left, _FASTEST_PACE + 1):
         return []
     label = f"What if I read {pace} pages a day?"
     payload = {**_ref(stats.progress), "pages_per_day": pace}
     return [ui.button(label, "reading_stats", payload)]
+
+
+def _label(chip: Chip) -> str:
+    return chip if isinstance(chip, str) else chip["label"]
+
+
+def is_fixed(chip: Chip) -> bool:
+    if isinstance(chip, str):
+        return chip in (_LOG, _LOG_ANOTHER, _DIFFERENT, _YES)
+    return chip["action"] in _SAVES
+
+
+def ready_made(chips: Chips) -> str:
+    questions = [] if callable(chips) else [c for c in chips if not is_fixed(c)]
+    if not questions:
+        return ""
+    return f"\nReady-made next messages: {' | '.join(map(_label, questions))}"
+
+
+def blend(chips: list[Chip], messages: list[str]) -> list[Chip]:
+    ready = {_label(chip).casefold(): chip for chip in chips}
+    written = [
+        ready.get(text.casefold(), text)
+        for text in dict.fromkeys(m.replace("*", "").strip(" .") for m in messages)
+        if 0 < len(text) <= _MAX_MESSAGE and not _LEFT_OUT.search(text)
+    ]
+    fixed = [chip for chip in chips if is_fixed(chip)]
+    questions = [chip for chip in written if chip not in fixed]
+    if not questions:
+        return chips
+    waiting = iter(questions)
+    blended = [chip if chip in fixed else next(waiting, None) for chip in chips]
+    return [chip for chip in (*blended, *waiting) if chip][:_MAX_AFTER_REPLY]
 
 
 class Suggestions:
@@ -184,50 +220,60 @@ class Suggestions:
             return _NEW_READER
         if not self._unfinished:
             return [_NEXT, _THIS_WEEK, _SHOW, _SEARCH]
-        book = self._unfinished[0]
-        finish = _when_finished(book, _name(book.title))
-        return [self._log(book), *finish, _THIS_WEEK, _NEXT, _SHOW]
+        book, *others = self._unfinished
+        pick = [_LOG] if others else []
+        finish = _when_finished(book)
+        return [self._log(book), *pick, *finish, _THIS_WEEK, _NEXT, _SHOW]
 
     def anytime(self) -> list[Chip]:
         logged = self._unfinished and _read_today(self._unfinished[0])
         return self.opening()[1:] if logged else self.opening()
 
     def search_ideas(self) -> list[Chip]:
-        topic = TOPICS[datetime.now(UTC).toordinal() % len(TOPICS)]
+        day = datetime.now(UTC).toordinal()
+        topics = [TOPICS[(day + n) % len(TOPICS)] for n in range(2)]
         if not self.reading:
-            return [*_NEW_SEARCH, topic]
+            return [*_NEW_SEARCH, *topics]
         latest, *others = self.reading
         favourite = max(others or [latest], key=lambda book: book.pages_read)
-        return [*_another_by(latest), _something_like(favourite.title), topic]
+        return [*_another_by(latest), _something_like(favourite.title), *topics]
 
-    def books_to_log(self) -> list[Chip]:
-        not_today = [book for book in self._unfinished if not _read_today(book)]
-        return [self._log(book, "") for book in not_today or self._unfinished]
+    def books_to_log(self, another: bool = False) -> list[Chip]:
+        books = self._unfinished[1:] if another else self._unfinished
+        return [_read(_name(book.title), book) for book in books]
 
     def pages_to_log(self, book: Book, date: str | None) -> list[Chip]:
         progress = self._tracked(book)
         if progress and not _pages_left(progress):
             return self.about(progress)
         left = _pages_left(progress) if progress else book.page_count
-        usual = max(10, self._usual(book.id))
-        amounts = [
-            _read(f"{pages} pages", book, pages=pages, date=date or "today")
-            for pages in (max(5, usual - 10), usual, usual + 10)
-            if pages < left
+        most = min(left, 2 * max(10, self._usual(book.id)))
+        quarters = {5 * round(most * part / 20) for part in (1, 2, 3, 4)}
+        day = {"date": date or "today"}
+        return [
+            *(
+                _read(f"{pages} pages", book, pages=pages, **day)
+                for pages in sorted(quarters)
+                if 0 < pages < left
+            ),
+            _read("I finished it", book, action="set", percentage=100, **day),
         ]
-        return [*amounts, _finished(progress)] if progress else amounts
 
-    def about(self, book: BookProgress, name: str = "it") -> list[Chip]:
+    def about(self, book: BookProgress) -> list[Chip]:
         if not _pages_left(book):
             return [_NEXT, *_another_by(book), _SHOW_ALL]
-        return [*self._log_today(book), *_when_finished(book, name), _SHOW_ALL, _NEXT]
+        return [*_when_finished(book), _SHOW_ALL, _NEXT, _THIS_WEEK]
+
+    def after_progress(self, book: BookProgress) -> list[Chip]:
+        log = [self._log(book)] if _pages_left(book) and not _read_today(book) else []
+        return [*log, *self.about(book)]
 
     def after_log(self, book: BookProgress) -> list[Chip]:
         if not _pages_left(book):
             return [_NEXT, _UNDO, *_another_by(book)]
-        others = [b for b in self._unfinished if b.book_id != book.book_id]
-        due = any(0 < _days_since(b) <= _STILL_READING_DAYS for b in others)
-        return [*_when_finished(book), _UNDO, _LOG_ANOTHER if due else _THIS_WEEK]
+        others = any(other.book_id != book.book_id for other in self._unfinished)
+        another = [_LOG_ANOTHER] if others else []
+        return [*_when_finished(book), _UNDO, *another, _THIS_WEEK]
 
     def after_failed_log(self, book: Book) -> list[Chip]:
         progress = self._tracked(book)
@@ -239,11 +285,7 @@ class Suggestions:
         return self.about(book) if book else [_NEXT, _SEARCH, _SHOW]
 
     def after_tracking(self, book: BookProgress) -> list[Chip]:
-        pages = self._usual(book.book_id)
-        label = f"How long at {pages} pages a day?"
-        at_this_pace = {**_ref(book), "pages_per_day": pages}
-        how_long = ui.button(label, "reading_stats", at_this_pace)
-        return [self._log(book), how_long, _UNDO]
+        return [self._log(book), *self._how_long(book), _UNDO, _NEXT]
 
     def after_books(self, books: list[BookProgress]) -> list[Chip]:
         unfinished = [book for book in books if _pages_left(book)]
@@ -256,13 +298,15 @@ class Suggestions:
         if book := stats.progress:
             if not _pages_left(book):
                 return self.about(book)
-            return [*_faster(stats), *self._log_today(book), _SHOW, _NEXT]
+            unread = [self._log(book), *self._how_long(book)]
+            pace = _faster(stats) if stats.forecast else unread
+            return [*pace, _THIS_WEEK, _SHOW, _NEXT]
         period = _NEXT_PERIOD[stats.period]
         name = period.replace("_", " ")
         label = "And in total?" if period == "all_time" else f"How about {name}?"
         chips = [ui.button(label, "reading_stats", {"period": period})]
         for book in self._unfinished[:1]:
-            chips += _when_finished(book, _name(book.title))
+            chips += _when_finished(book)
         return [*chips, _NEXT, _SHOW]
 
     def after_search(self, books: list[Book], reply: str) -> list[Chip]:
@@ -279,14 +323,14 @@ class Suggestions:
         return [_add(book), _WHICH if others else _ABOUT, _DIFFERENT]
 
     def after_recommending(self, book: Book) -> list[Chip]:
-        detail = "Something shorter" if book.page_count > _LONG_BOOK else _ABOUT
-        return [_track("Add to my books", _ref(book)), detail, _DIFFERENT]
+        shorter = ["Something shorter"] if book.page_count > _LONG_BOOK else []
+        return [_track("Add to my books", _ref(book)), _ABOUT, *shorter, _DIFFERENT]
 
     def after_talking(
         self, reply: str, on_screen: list[str], found: list[dict]
     ) -> list[Chip]:
         if _OFFER.search(reply):
-            return _YES_OR_NO
+            return [_YES, "No, thanks"]
         titles = _titles_in(reply)
         if len(on_screen) == 1 or not titles:
             titles += on_screen[:1]
@@ -298,9 +342,9 @@ class Suggestions:
                 track = _track(f"Track {_name(title)}", ref)
                 return [track, _something_like(title), _NEXT]
         if not titles:
-            return self.anytime() if self.reading else _NEW_TASTE
-        book = self._find(titles[0], shortened=True)
-        return self.about(book, "it" if len(set(titles)) == 1 else _name(book.title))
+            chips = self.anytime() if self.reading else _NEW_TASTE
+            return [chip for chip in chips if not is_fixed(chip)]
+        return self.about(self._find(titles[0], shortened=True))
 
     def untracked(self, book: Book) -> list[Chip]:
         return [_track("Start tracking it", _ref(book)), _ABOUT, _SHOW]
@@ -327,15 +371,20 @@ class Suggestions:
     def _usual(self, book_id: UUID) -> int:
         return self._usual_pages.get(book_id, self._typical)
 
-    def _log(self, book: BookProgress, opening: str = "I read ") -> dict:
+    def _log(self, book: BookProgress) -> dict:
         pages = self._usual(book.book_id)
         if pages >= _pages_left(book):
             return _finished(book)
-        label = f"{opening}{pages} pages of {_name(book.title)}"
-        return _read(label, book, pages=pages)
+        return _read(f"I read {pages} pages of {_name(book.title)}", book, pages=pages)
 
-    def _log_today(self, book: BookProgress) -> list[Chip]:
-        return [] if _read_today(book) else [self._log(book)]
+    def _how_long(self, book: BookProgress) -> list[Chip]:
+        pages = self._usual(book.book_id)
+        if pages >= _pages_left(book):
+            return []
+        payload = {**_ref(book), "pages_per_day": pages}
+        return [
+            ui.button(f"How long at {pages} pages a day?", "reading_stats", payload)
+        ]
 
     def _tracked(self, book: Book) -> BookProgress | None:
         return next((b for b in self.reading if b.book_id == book.id), None)

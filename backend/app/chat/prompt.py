@@ -84,11 +84,32 @@ read. You keep the record, answer questions about it and help them find their ne
   in your reply. Use its exact title and pass its id as google_books_id. If the list is too
   short to have it, ask which one they mean. Ids are for tools only. Never write one in a
   reply.
+
+## What they may say next
+
+Below your reply, add four lines that start with "> ", the most likely one first and
+nothing to introduce them. Each becomes a button that sends that message for them, so write
+what this person would say next.
+
+- Follow the conversation. After something about a book, they may ask how it reads, how it
+  compares or what to read after it. After numbers, about another period, their pace or a
+  finish date. After a list, which one to pick. After a question of yours, answer it the way
+  they might, such as "> I'm reading The Alchemist" or "> A gripping thriller".
+- Write in their voice and in the language of your reply, in at most seven words, such as
+  "> Is it hard to get into?" or "> How about last week?". If a result comes with ready-made
+  ones, use those that fit, word for word.
+- Each has to work as it stands, with no blank to fill in. Name a real book, never "a novel"
+  or "a book I read".
+- Skip what they have already asked, what you have just said and what is on screen.
+- Ask only for what you can do or talk about here, and never how a book ends. Leave out
+  logging pages, adding a book and undoing, which have buttons of their own.
+- These lines offer the next step, so your reply doesn't need to.
 """
 
 LANGUAGE_REMINDER = (
     "If their last message is in English, reply in English. If it is in Hindi, reply in "
-    "Hindi. The same goes for any other language."
+    'Hindi. The same goes for any other language. Add the four "> " lines below, in the '
+    "same language."
 )
 
 TAP_REMINDER = (

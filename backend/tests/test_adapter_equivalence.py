@@ -352,7 +352,7 @@ async def test_a_question_about_their_books_needs_no_cards(monkeypatch, basis, i
 
 @pytest.mark.parametrize("body, status, message", [
     ({"pages": 500}, 400, "'Dune' only has 412 pages left (0/412 read). Try logging 412 pages instead."),
-    ({}, 400, "How many pages? Give a page count or a percentage."),
+    ({}, 400, "How many pages of 'Dune'? A number or a percentage works."),
     ({"percentage": 150}, 400, "A percentage must be between 0 and 100."),
     ({"pages": -5}, 400, "The number of pages can't be negative."),
     ({"action": "reduce", "pages": 5}, 400, "No pages have been logged for 'Dune' yet."),

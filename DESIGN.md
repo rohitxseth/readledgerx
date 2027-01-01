@@ -169,7 +169,8 @@ says onto backend operations, then replies in its own words. Per message:
    the current message and a reminder to answer in its language
 2. Stream from the LLM with seven tool schemas bound
 3. If it calls tools → run them, show their cards, hand the results back and ask again
-4. If it writes text → check it as it streams, and that is the reply
+4. If it writes text → check it as it streams. The first line is the reply, and the rest is
+   what the reader may want to say next
 
 ```mermaid
 sequenceDiagram
@@ -319,7 +320,8 @@ because the conversation so far outweighed the rule. A short reminder right afte
 message fixed that in the evals, and then failed on the live site in 7 tries out of 18. The
 evals that switched to English had all begun in Hindi, and those chats in English. The
 reminder now spells it out, *"If their last message is in English, reply in English…"*,
-which was right 130 times out of 132, and the evals have mixed chats too.
+which was right 130 times out of 132, and the evals have mixed chats too. Straight after a
+reply in Hindi, where it is hardest, about one in forty still goes wrong.
 
 Detecting the script in code did as well, but it would take a Hindi sentence about *Atomic
 Habits* for English.
@@ -346,46 +348,59 @@ suggestion takes 1.6 seconds instead of 2.6.
 
 ### What to tap next
 
-Every reply comes with up to three buttons above the message box, and readers turned out to
-use them more than the keyboard. They used to be fixed for each tool. *"How about last
-week?"* offered the same question again, and *Log pages* asked how many, which had to be
-typed.
+Every reply comes with a few buttons above the message box, and readers turned out to use
+them more than the keyboard. They started out fixed for each tool, and *"How about last
+week?"* offered the same question again. Then code picked them from the reader's own books.
+That got the buttons that save something right, and did little for the others: *"What's Dune
+about?"* was followed by *Show all my books*. So each side now does what it is good at:
 
-`app/chat/suggestions.py` now picks them from the reader's own books: *I read 20 pages of
-Dune*, *When will I finish it?*, *Undo that*. Code does this rather than the model, for three
-reasons:
+- **Code offers what saves**: *I read 20 pages of Dune*, *Undo that*, *Add to my books*.
+  These are built from a book the reader has, was just shown or just talked about, and carry
+  a tool with its arguments. The tool runs at once and the model only writes the reply. That
+  takes one call instead of two, about half the time, and it can't be misread. When the
+  model still passed taps on, *Start Tracking* once marked the book finished as well. A test
+  presses every one of them, five taps deep, and checks that it works and leads somewhere
+  new.
+- **The model writes the questions.** *"Is it hard to get into?"* follows *"What's Dune
+  about?"* only for someone who has read the conversation. It adds four lines below its
+  reply, in the same call, so they cost about 30 tokens and arrive 0.2 seconds after the
+  text.
 
-- **It can only offer what works.** A button is built from a book the reader has, was just
-  shown or just talked about. A test presses every one, five taps deep, and checks that it
-  works and leads somewhere new.
-- **It costs no call and no wait.**
-- **A tap is a decision already made.** Most buttons carry a tool and its arguments, so the
-  tool runs at once and the model only writes the reply. That takes one call instead of two,
-  0.8 seconds instead of 1.5, and half the tokens. It can't be misread either. When the model
-  still passed taps on, *Start Tracking* once marked the book finished as well.
+`blend` in `app/chat/suggestions.py` puts them together. The buttons that save keep their
+place, the questions fill the rest, and a line that repeats one of the buttons is dropped.
+Code still picks questions of its own. The model is told what they are, because one that it
+repeats word for word keeps its faster button, and they stand in when it writes none.
 
-Four of the rules needed more than one try:
+Some of this needed more than one try:
 
+- **The model copies what it sees.** Replies are stored without the four lines, and in long
+  chats it soon left them out as well, in 7 replies of 13. Telling it that they had been cut
+  drew its eye to those replies: the lines came back, and a third of the English questions
+  after a Hindi message were answered in Hindi. Now the reminder about the language, which
+  follows every message, ends by asking for them.
+- **Logging takes three taps, and no model until the last.** *Log pages* asks for the book,
+  then the amount. It used to skip the books read that day, so the one being read was the
+  one it didn't offer.
 - **The number of pages is what they usually read in one go**: the median of the last five
   entries for that book. Totals per day would feed on themselves. Tap 20 twice and tomorrow
   it would say 40.
-- **After a search, the reply decides.** If it points to one of the books found, the buttons
-  are about that book. If it names several, the first is *Which one should I start with?* The
+- **After a search, the reply decides.** The book to track is the one it points to. The
   model's own label for the search was no guide. It sometimes called *stoicism* a title,
   because there is a book with that name. There are in fact several, so the author named in
   the reply settles which one a tap adds.
 - **Search ideas ask for one book.** *Another book by Frank Herbert* always brought a list of
   everything he wrote, including the one being read. *Another good book by Frank Herbert* is
   taken as a request for a pick, and a pick is looked up before it is shown.
-- **An offer gets an answer.** When a reply ends in *"Want me to take it off your list?"*, the
-  buttons are *Yes, please* and *No, thanks*.
+- **A question gets its answers.** After *"Want me to take it off your list?"* the first
+  button is *Yes, please*.
 
 The ones on the opening screen come from `GET /chat/suggestions`. If that fails, the page
 shows three general ones.
 
-The buttons are in English, so a tap counts as a message in English and the reply follows,
-even in a chat that was in Hindi. Asking the model to keep to the language they type in
-worked most of the time, and now and then produced Hungarian.
+The buttons from code are in English, so a tap counts as a message in English and the reply
+follows, even in a chat that was in Hindi. Asking the model to keep to the language they type
+in worked most of the time, and now and then produced Hungarian. The questions it writes are
+in the language of the reply.
 
 ### Determinism where determinism is cheap
 
@@ -395,7 +410,7 @@ round-trip or risk a rephrasing. The intercept runs before the check for LLM cre
 so help keeps working even when no model is configured.
 
 *Search books* and *Log pages* are answered the same way, because all they need is a
-question back.
+question back, with a few answers to pick from.
 
 The same instinct shapes the retry policy: two attempts with a short backoff, then the
 fixed text if a tool has already run, or a plain error element if not. An LLM call is

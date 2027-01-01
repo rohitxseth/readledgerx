@@ -18,7 +18,7 @@ from app.schemas.models import User
 
 SendFn = Callable[[dict], Awaitable[None]]
 
-_MAX_SUGGESTIONS = 3
+_MAX_SUGGESTIONS = 8
 
 
 async def process_message(

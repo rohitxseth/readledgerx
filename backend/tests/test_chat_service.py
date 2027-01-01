@@ -217,12 +217,12 @@ async def test_a_tapped_button_is_kept_by_its_name(stored_turn):
     assert said == ["Show my progress", "[Action: show_progress]"]
 
 
-async def test_a_reply_comes_with_at_most_three_suggestions(stored_turn, monkeypatch):
+async def test_a_reply_comes_with_a_handful_of_suggestions(stored_turn, monkeypatch):
     async def run(self, request, history):
-        return {"response": ui.composite([]), "suggestions": list("abcd")}
+        return {"response": ui.composite([]), "suggestions": list("abcdefghij")}
 
     monkeypatch.setattr(chat_service.RouterAgent, "run", run)
-    assert (await _say("hi"))["suggestions"] == ["a", "b", "c"]
+    assert (await _say("hi"))["suggestions"] == list("abcdefgh")
 
 
 async def test_what_a_tool_remembers_reaches_the_next_turn(stored_turn, monkeypatch):
