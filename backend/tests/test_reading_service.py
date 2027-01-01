@@ -708,8 +708,22 @@ async def test_a_forecast_can_use_a_pace_they_suggest(library):
 
     forecast = (await service.get_stats(user_id, book_id=dune.id, pages_per_day=30)).forecast
 
-    assert (forecast.pages_left, forecast.pages_per_day) == (300, 30)
-    assert forecast.finish_on == datetime.now(UTC).date() + timedelta(days=10)
+    assert (forecast.pages_left, forecast.pages_per_day, forecast.days) == (300, 30, 10)
+    assert forecast.finish_on == datetime.now(UTC).date() + timedelta(days=9)
+
+
+@pytest.mark.parametrize("pages, days_ago, days_until_done", [(0, 0, 0), (40, 1, 0), (40, 0, 1)])
+async def test_today_counts_unless_they_have_read_already(library, pages, days_ago, days_until_done):
+    service, user_id, dune, _ = library
+    if pages:
+        await service.add_reading_session(user_id, dune.id, pages, _days_ago(days_ago))
+    else:
+        await service.start_tracking(user_id, dune.id)
+
+    forecast = (await service.get_stats(user_id, book_id=dune.id, pages_per_day=400)).forecast
+
+    assert forecast.days == 1
+    assert forecast.finish_on == datetime.now(UTC).date() + timedelta(days=days_until_done)
 
 
 @pytest.mark.parametrize("days, pages_per_day", [(7, 43), (1, 300), (0, 300)])

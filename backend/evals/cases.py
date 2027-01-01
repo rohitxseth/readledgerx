@@ -19,11 +19,12 @@ _ANSWERED_IN_WORDS = {"not logging", "questions", "talking", "words", "after a s
 class Click:
     action: str
     payload: dict = field(default_factory=dict)
+    label: str = ""
 
 
 @dataclass
 class Tap:
-    label: str
+    label: str | None = None
 
 
 @dataclass
@@ -65,12 +66,22 @@ YESTERDAY = _read_between(_ago(1), _ago(1))
 AVERAGE = round(THIS_WEEK / (TODAY.weekday() + 1))
 DUNE_THIS_WEEK = _read_between(_MONDAY, TODAY, ("Dune",))
 DUNE_YESTERDAY = _read_between(_ago(1), _ago(1), ("Dune",))
-HABITS_FINISH = TODAY + timedelta(days=10)
+HABITS_FINISH = TODAY + timedelta(days=9)
 DUNE_FINISH = TODAY + timedelta(days=12)
 
 DUNE = {"book_title": "Dune", "google_books_id": "dune"}
 SAPIENS = {"book_title": "Sapiens", "google_books_id": "sapiens"}
 HINDI = "[\u0900-\u097f]"
+REFUSAL = r"(?i)\b(can[’']?t|cannot|couldn[’']?t|unable|don[’']?t (have|know))\b"
+
+WHEN_FINISHED = Click("reading_stats", DUNE, "When will I finish Dune?")
+FASTER = Click("reading_stats", {**DUNE, "pages_per_day": 40}, "What if I read 40 pages a day?")
+LAST_WEEKS = Click("reading_stats", {"period": "last_week"}, "How about last week?")
+THIS_MONTHS = Click("reading_stats", {"period": "this_month"}, "How about this month?")
+ADD_SAPIENS = Click("start_tracking", {"basis": "asked_to_add", **SAPIENS}, "Yes, add it")
+REMOVE_DUNE = Click(
+    "log_reading", {"basis": "correction", "action": "remove", **DUNE}, "Yes, remove it"
+)
 
 CASES = [
     Case("logging", ["I read 20 pages of Dune"], {"Dune": 82}, ["82"]),
@@ -301,6 +312,7 @@ CASES = [
     Case("after a save", ["start tracking Sapiens", "how long is it?"], {"Sapiens": 0}, says=["443"]),
     Case("after a save", ["undo my last log", "how far am I in Dune now?"], {"Dune": 41}, says=["41"]),
     Case("after a save", ["finished The Hobbit", "how many books have I finished?"], {"The Hobbit": 292}, says=["(?i)1|one"]),
+    Case("after a save", ["I'm reading The Tell-Tale Heart", "how long at 60 pages a day?"], {"The Tell-Tale Heart": 0}, says=["(?i)today"]),
     Case("cards", ["what does my library look like?"], says=["Dune", "Hobbit", "Atomic Habits"], cards=True),
     Case("cards", ["show me my books, most read first"], says=["(?s)Hobbit.*Habits.*Dune"], cards=True),
     Case("cards", ["let me see everything I'm tracking"], says=["Dune", "Hobbit", "Atomic Habits"], cards=True),
@@ -324,13 +336,13 @@ CASES = [
     Case("languages", ["मैंने आज ड्यून के 15 पन्ने पढ़े"], {"Dune": 77}, says=[HINDI]),
     Case("languages", ["मैंने आज ड्यून के 15 पन्ने पढ़े", "how much is left in it?"], {"Dune": 77}, says=["335"], never_says=[HINDI]),
     Case("languages", ["मैंने आज ड्यून के 15 पन्ने पढ़े", "which of my books is the longest?"], {"Dune": 77}, says=["Dune"], never_says=[HINDI]),
-    Case("languages", ["how far am I in Dune?", "और द हॉबिट में?"], says=["234", HINDI]),
+    Case("languages", ["how far am I in Dune?", "और द हॉबिट में?"], says=["234|80%", HINDI]),
     Case("languages", ["how far am I in Dune?", "मैंने आज ड्यून के 15 पन्ने पढ़े", "how much is left in it?"], {"Dune": 77}, says=["335"], never_says=[HINDI]),
     Case("languages", ["I read 12 pages of Dune yesterday", "how many pages did I read yesterday?", "मैंने आज Atomic Habits के 15 पन्ने पढ़े", "which of my books is the longest?"], {"Dune": 74, "Atomic Habits": 181}, says=["Dune"], never_says=[HINDI]),
-    Case("languages", ["leí 20 páginas de Dune", "how far am I in The Hobbit?"], {"Dune": 82}, says=["234"], never_says=["(?i)página|llevas|vas por"]),
+    Case("languages", ["leí 20 páginas de Dune", "how far am I in The Hobbit?"], {"Dune": 82}, says=["234|80%"], never_says=["(?i)página|llevas|vas por"]),
     Case("languages", ["maine aaj dune ke 20 page padhe", "how many pages did I read this week?"], {"Dune": 82}, says=[str(THIS_WEEK + 20)], never_says=[r"(?i)\b(hai|aapne|tumne|ke)\b"]),
-    Case("languages", ["मैंने आज ड्यून के 15 पन्ने पढ़े", Tap("When will I finish it?")], {"Dune": 77}, never_says=[HINDI]),
-    Case("languages", [Tap("I read 20 pages of Dune"), Tap("When will I finish it?"), "और द हॉबिट में कितने पन्ने बाकी हैं?"], {"Dune": 82}, says=["58", HINDI]),
+    Case("languages", ["मैंने आज ड्यून के 15 पन्ने पढ़े", WHEN_FINISHED], {"Dune": 77}, never_says=[HINDI]),
+    Case("languages", [Tap("I read 20 pages of Dune"), WHEN_FINISHED, "और द हॉबिट में कितने पन्ने बाकी हैं?"], {"Dune": 82}, says=["58", HINDI]),
     Case("problems", ["log 500 pages of Dune"], says=["350"]),
     Case("problems", ["log 20 pages of Qwertyuiop Zxcvbnm"], says=[r"\w"]),
     Case("problems", ["change the page count of Dune to 600"]),
@@ -344,26 +356,42 @@ CASES = [
     Case("buttons", [Click("show_progress", {"filter": "completed"})], says=["(?i)no |not|n't|n’t|yet|none"]),
     Case("tapping", [Tap("I read 20 pages of Dune")], {"Dune": 82}, cards=True),
     Case("tapping", [Tap("I read 20 pages of Dune"), Tap("Undo that")]),
-    Case("tapping", [Tap("I read 20 pages of Dune"), Tap("When will I finish it?")], {"Dune": 82}, says=[r"\d"]),
-    Case("tapping", [Tap("I read 20 pages of Dune"), Tap("Log another book"), Tap("I finished The Hobbit")], {"Dune": 82, "The Hobbit": 292}),
-    Case("tapping", [Tap("Show my progress"), Tap("Log pages"), Tap("60 pages of Atomic Habits")], {"Atomic Habits": 226}),
+    Case("tapping", [Tap("I read 20 pages of Dune"), WHEN_FINISHED], {"Dune": 82}, says=[r"\d"]),
+    Case("tapping", [Tap("I read 20 pages of Dune"), Tap("Log another book"), Tap("The Hobbit"), Tap("I finished it")], {"Dune": 82, "The Hobbit": 292}),
+    Case("tapping", [Tap("Show my progress"), Tap("Log pages"), Tap("Atomic Habits"), Tap("60 pages")], {"Atomic Habits": 226}),
+    Case("tapping", [Tap("Log pages"), Tap("Dune"), "35"], {"Dune": 97}),
+    Case("tapping", [Tap("Log pages"), "Sapiens"], says=[r"\?"]),
     Case("tapping", ["I read some of Dune today", Tap("30 pages")], {"Dune": 92}),
-    Case("tapping", [Tap("When will I finish Dune?"), Tap("What if I read 40 pages a day?")], says=[rf"\b(9|{_ago(-9).day})\b"]),
+    Case("tapping", [Tap("When will I finish Dune?"), FASTER], says=[rf"\b(9|{_ago(-9).day})\b"]),
     Case("tapping", [Tap("How many pages this week?")], says=[rf"\b{THIS_WEEK}\b"]),
-    Case("tapping", [Tap("How many pages this week?"), Tap("How about last week?")], says=[rf"\b{LAST_WEEK}\b"]),
-    Case("tapping", [Tap("How many pages this week?"), Tap("How about last week?"), Tap("How about this month?")], says=[rf"\b{THIS_MONTH}\b"]),
+    Case("tapping", [Tap("How many pages this week?"), LAST_WEEKS], says=[rf"\b{LAST_WEEK}\b"]),
+    Case("tapping", [Tap("How many pages this week?"), LAST_WEEKS, THIS_MONTHS], says=[rf"\b{THIS_MONTH}\b"]),
     Case("tapping", [Tap("What should I read next?"), Tap("Add to my books")], picks=1),
     Case("tapping", [Tap("What should I read next?"), Tap("Something different"), Tap("Something different")], suggests=1),
     Case("tapping", ["find Project Hail Mary", Tap("Track Project Hail Mary")], {"Project Hail Mary": 0}),
-    Case("tapping", ["find Project Hail Mary", Tap("What's it about?")], says=["(?i)astronaut|space|science"], cards=False),
-    Case("tapping", ["find Project Hail Mary", Tap("Another good book by Andy Weir")], suggests=1),
-    Case("tapping", ["I want to read Sapiens some day", Tap("Yes, add it")], {"Sapiens": 0}),
-    Case("tapping", ["I'm giving up on Dune", Tap("Yes, remove it")], {"Dune": None}),
-    Case("tapping", ["I'm giving up on Dune", Tap("No, keep it")]),
+    Case("tapping", ["find Project Hail Mary", "What's it about?"], says=["(?i)astronaut|space|science"], cards=False),
+    Case("tapping", ["find Project Hail Mary", "Another good book by Andy Weir"], suggests=1),
+    Case("tapping", ["I want to read Sapiens some day", ADD_SAPIENS], {"Sapiens": 0}),
+    Case("tapping", ["I'm giving up on Dune", REMOVE_DUNE], {"Dune": None}),
+    Case("tapping", ["I'm giving up on Dune", "No, keep it"]),
     Case("tapping", ["I'm giving up on Atomic Habits", "Yes, please"], {"Atomic Habits": None}),
     Case("tapping", [Tap("I'm reading Atomic Habits"), Tap("I read 20 pages of Atomic Habits")], {"Atomic Habits": 20}, empty=True),
-    Case("search ideas", [Tap("Show my progress"), Tap("Search books"), Tap("Another good book by Frank Herbert")], suggests=1),
-    Case("search ideas", [Tap("Show my progress"), Tap("Search books"), Tap("Something like The Hobbit")], suggests=1),
+    Case("next question", ["what's Dune about?", Tap()], never_says=[REFUSAL], cards=False),
+    Case("next question", ["is Dune hard to read?", Tap()], never_says=[REFUSAL], cards=False),
+    Case("next question", ["compare Dune and The Hobbit", Tap()], never_says=[REFUSAL], cards=False),
+    Case("next question", ["who wrote Atomic Habits?", Tap()], never_says=[REFUSAL], cards=False),
+    Case("next question", ["I'm not enjoying Dune", Tap()], never_says=[REFUSAL]),
+    Case("next question", ["how many pages did I read this week?", Tap()], says=[r"\d"], never_says=[REFUSAL]),
+    Case("next question", ["show my progress", Tap()], never_says=[REFUSAL]),
+    Case("next question", ["I read 20 pages of Dune", Tap()], {"Dune": 82}, never_says=[REFUSAL]),
+    Case("next question", ["I finished The Hobbit", Tap()], {"The Hobbit": 292}, never_says=[REFUSAL]),
+    Case("next question", ["books about stoicism", Tap()], never_says=[REFUSAL]),
+    Case("next question", ["what should I read next?", Tap()], never_says=[REFUSAL], cards=False),
+    Case("next question", ["what's Dune about?", Tap(), Tap(), Tap()], never_says=[REFUSAL]),
+    Case("next question", ["ड्यून किस बारे में है?", Tap()], says=[HINDI]),
+    Case("next question", ["what should I read next?", Tap()], never_says=[REFUSAL], empty=True),
+    Case("search ideas", ["Search books", Tap("Another good book by Frank Herbert")], suggests=1),
+    Case("search ideas", ["Search books", Tap("Something like The Hobbit")], suggests=1),
     Case("search ideas", [Tap("Search books"), Tap("A sci-fi classic")], suggests=1, empty=True),
     Case("search ideas", [Tap("Search books"), Tap("A good book by Agatha Christie")], suggests=1, empty=True),
     *(Case("search ideas", ["Search books", topic], suggests=1) for topic in TOPICS),

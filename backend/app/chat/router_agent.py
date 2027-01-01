@@ -16,7 +16,7 @@ from langchain_core.messages import (
 
 from app.chat import ui
 from app.chat.prompt import LANGUAGE_REMINDER, SYSTEM_PROMPT, TAP_REMINDER
-from app.chat.suggestions import AFTER_ERROR, Chip
+from app.chat.suggestions import AFTER_ERROR, Chip, blend, ready_made
 from app.chat.tools import (
     LOOKUPS,
     TOOL_DEFINITIONS,
@@ -63,7 +63,12 @@ def _claims(text: str) -> str:
 
 
 def _first_line(text: str) -> str:
-    return text.strip().partition("\n")[0]
+    return text.strip().partition("\n")[0].rstrip()
+
+
+def _next_messages(text: str) -> list[str]:
+    lines = [line.strip() for line in text.strip().splitlines()[1:]]
+    return [line.lstrip("> ") for line in lines if line.startswith(">")]
 
 
 def _last_week() -> str:
@@ -114,6 +119,7 @@ class RouterAgent:
         self._known: set[str] = set()
         self._in_view: set[str] = set()
         self._on_screen: list[str] = []
+        self._next_messages: list[str] = []
 
     async def run(self, request: ChatRequest, history: list[dict]) -> dict:
         intercepted = None if request.action_data else self._intercept(request.message)
@@ -137,6 +143,8 @@ class RouterAgent:
             self.context["clicked"] = True
             click = self._as_tool_call(request.action_data)
             results = await self._run_tools(click, messages, alone=False)
+            if results and results[0]["asks"]:
+                return self._answer("", results)
             llm_calls = 1
         for calls_left in reversed(range(llm_calls)):
             response = await self._call_llm(messages, may_use_tools=calls_left > 0)
@@ -149,10 +157,15 @@ class RouterAgent:
                 results += await self._run_tools(response, messages, alone)
                 if results and results[0]["complete"]:
                     reply = ui.spoken(results[0]["elements"])
+                    self._next_messages = results[0]["next_messages"]
                     break
                 continue
 
             reply = _first_line(response.content)
+            self._next_messages = _next_messages(response.content)
+            if not reply:
+                logger.warning("The LLM replied with nothing")
+                continue
             unknown = self._unknown(reply)
             if not unknown:
                 break
@@ -168,7 +181,8 @@ class RouterAgent:
         if results:
             return self._answer(reply, results)
         if reply:
-            return _result([ui.text(reply)], self._after_talking(reply))
+            chips = blend(self._after_talking(reply), self._next_messages)
+            return _result([ui.text(reply)], chips)
         return self._error_result(
             "I'm having trouble processing your request. Please try again."
         )
@@ -210,8 +224,8 @@ class RouterAgent:
             question = "What are you looking for? A title, an author or a topic works."
             return _result([ui.text(question)], suggest.search_ideas())
         if message in _LOG_PHRASES:
-            question = "Which book? Tap one, or tell me the book and how many pages."
-            chips = suggest.books_to_log()
+            question = "Which book did you read? Pick one, or type another."
+            chips = suggest.books_to_log(another=message == "log another book")
             return _result([ui.text(question)], chips) if chips else None
         return None
 
@@ -229,6 +243,7 @@ class RouterAgent:
         results = []
         for call in response.tool_calls:
             name, args = call["name"], with_exact_date(call["args"])
+            ready = ""
             if (name, args) in already_run:
                 outcome = "Already done."
             else:
@@ -243,8 +258,11 @@ class RouterAgent:
                     shown = ui.on_screen(result["elements"]) or "nothing"
                     where = result["hidden"] or "On screen"
                     outcome = f"{ui.spoken(result['elements'])}\n{where}: {shown}"
+                    ready = ready_made(result["suggestions"])
                 self.calls.append({"name": name, "args": args, "outcome": outcome})
-            messages.append(ToolMessage(content=outcome, tool_call_id=call["id"]))
+            messages.append(
+                ToolMessage(content=outcome + ready, tool_call_id=call["id"])
+            )
         return results
 
     async def _show(self, name: str, result: dict, alone: bool) -> None:
@@ -294,12 +312,15 @@ class RouterAgent:
             fixed_text = [element for element in elements if element["type"] == "text"]
             answer = [*fixed_text, *_cards(elements)]
 
-        chips = results[-1]["suggestions"]
+        last = results[-1]
+        chips = last["suggestions"]
+        if last["asks"] and (not reply or "?" in reply):
+            return _result(answer, chips)
         if callable(chips):
             chips = chips(reply)
-        if results[-1]["in_words"] or not chips:
+        if last["asks"] or last["in_words"] or not chips:
             chips = self._after_talking(reply)
-        return _result(answer, chips)
+        return _result(answer, blend(chips, self._next_messages))
 
     def _after_talking(self, reply: str) -> list[Chip]:
         found = self.context["metadata"].get("recent_search_results") or []

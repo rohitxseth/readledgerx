@@ -78,6 +78,7 @@ The Lion, the Witch and the Wardrobe | C.S. Lewis | 206 | fantasy short
 The Once and Future King | T.H. White | 677 | fantasy classics
 Watership Down | Richard Adams | 478 | adventure classics
 Treasure Island | Robert Louis Stevenson | 240 | adventure classics
+The Tell-Tale Heart | Edgar Allan Poe | 18 | horror short classics
 Eragon | Christopher Paolini | 509 | fantasy adventure
 Redwall | Brian Jacques | 333 | fantasy adventure
 The Golden Compass | Philip Pullman | 399 | fantasy adventure
