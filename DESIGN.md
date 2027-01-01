@@ -315,10 +315,16 @@ seven days. That list is left out of the number check, or every *27* would count
 
 A reply follows the language of the latest message. As a rule in the prompt this didn't
 hold: after one message in Hindi, questions in English were mostly answered in Hindi,
-because the conversation so far outweighed the rule. With one more line right after the
-message, it went wrong once in 22 tries.
+because the conversation so far outweighed the rule. A short reminder right after the
+message fixed that in the evals, and then failed on the live site in 7 tries out of 18. The
+evals that switched to English had all begun in Hindi, and those chats in English. The
+reminder now spells it out, *"If their last message is in English, reply in English…"*,
+which was right 130 times out of 132, and the evals have mixed chats too.
 
-That line changed something else. After removing a book, the model said it had failed in 6
+Detecting the script in code did as well, but it would take a Hindi sentence about *Atomic
+Habits* for English.
+
+The reminder changed something else. After removing a book, the model said it had failed in 6
 tries out of 24. The tool answered *"I've removed…"*, where every other one says *"Logged…"*
 or *"Changed…"*. With *"Removed…"* it was right 20 times out of 20.
 
