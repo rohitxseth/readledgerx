@@ -13,7 +13,7 @@ import pytest
 from langchain_core.messages import AIMessageChunk, ToolMessage
 
 from app.chat import router_agent, ui
-from app.chat.prompt import SYSTEM_PROMPT
+from app.chat.prompt import LANGUAGE_REMINDER, SYSTEM_PROMPT
 from app.chat.router_agent import RouterAgent
 from app.chat.tools import TryAgain
 from app.schemas.chat import ChatRequest
@@ -706,5 +706,5 @@ def test_an_earlier_reply_that_used_no_tool_adds_nothing_else():
 def test_only_a_typed_message_sets_the_language_of_the_reply():
     typed = _agent()._build_messages([], _text("मैंने ड्यून के 15 पन्ने पढ़े"))
     clicked = _agent()._build_messages([], _click("show_progress", {}))
-    assert typed[-1].content == "Reply in the language they just used."
+    assert typed[-1].content == LANGUAGE_REMINDER
     assert clicked[-1].content == "[Action: show_progress]"

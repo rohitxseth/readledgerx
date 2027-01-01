@@ -318,6 +318,8 @@ CASES = [
     Case("languages", ["मैंने आज ड्यून के 15 पन्ने पढ़े", "how much is left in it?"], {"Dune": 77}, says=["335"], never_says=[HINDI]),
     Case("languages", ["मैंने आज ड्यून के 15 पन्ने पढ़े", "which of my books is the longest?"], {"Dune": 77}, says=["Dune"], never_says=[HINDI]),
     Case("languages", ["how far am I in Dune?", "और द हॉबिट में?"], says=["234", HINDI]),
+    Case("languages", ["how far am I in Dune?", "मैंने आज ड्यून के 15 पन्ने पढ़े", "how much is left in it?"], {"Dune": 77}, says=["335"], never_says=[HINDI]),
+    Case("languages", ["I read 12 pages of Dune yesterday", "how many pages did I read yesterday?", "मैंने आज Atomic Habits के 15 पन्ने पढ़े", "which of my books is the longest?"], {"Dune": 74, "Atomic Habits": 181}, says=["Dune"], never_says=[HINDI]),
     Case("languages", ["leí 20 páginas de Dune", "how far am I in The Hobbit?"], {"Dune": 82}, says=["234"], never_says=["(?i)página|llevas|vas por"]),
     Case("languages", ["maine aaj dune ke 20 page padhe", "how many pages did I read this week?"], {"Dune": 82}, says=[str(THIS_WEEK + 20)], never_says=[r"(?i)\b(hai|aapne|tumne|ke)\b"]),
     Case("problems", ["log 500 pages of Dune"], says=["350"]),
