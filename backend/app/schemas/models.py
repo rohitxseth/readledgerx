@@ -66,10 +66,13 @@ class BookProgress(BaseModel):
 
 
 class NormalizedQuery(BaseModel):
-    normalized_query: str = Field(
-        description="The formal, normalized book title and author extracted from the query. "
+    title: str = Field(
+        description="The formal title of the book. "
         "E.g., 'harry potter 1' -> 'Harry Potter and the Sorcerer\\'s Stone'. "
-        "If the query is already formal, leave it as is."
+        "If it is already formal, leave it as is."
+    )
+    author: str | None = Field(
+        description="Who wrote it, if the query says so or you know."
     )
     is_valid_book_query: bool = Field(
         description="True if the user's query seems to be requesting a book, False if it's completely unrelated."

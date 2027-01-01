@@ -140,7 +140,8 @@ def describe_library(reading: list[BookProgress]) -> str:
 def describe_book(book: dict) -> str:
     byline = f"{book['title']} by {', '.join(book.get('authors') or ['unknown'])}"
     if "pages_read" not in book:
-        return f"{byline}, {book['page_count']} pages [id {book['google_books_id']}]"
+        length = f", {book['page_count']} pages" if book["page_count"] else ""
+        return f"{byline}{length} [id {book['google_books_id']}]"
     if not book["pages_read"]:
         return f"{byline}: not started, {book['total_pages']} pages"
     return (

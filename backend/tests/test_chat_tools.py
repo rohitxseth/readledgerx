@@ -11,7 +11,7 @@ from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
-from app.chat import tools
+from app.chat import tools, ui
 from app.chat.suggestions import Suggestions
 from app.chat.tools import (
     TryAgain,
@@ -220,6 +220,13 @@ async def test_a_question_about_a_book_is_not_a_search(monkeypatch):
             {"basis": "asked_about_a_book", "query": "Dune"}, _context()
         )
     assert client.last_query is None
+
+
+async def test_a_length_nobody_knows_is_left_out(monkeypatch):
+    _patch_search(monkeypatch, results=[make_book(title="Dune", page_count=0)])
+    result = await tools.execute_tool("search_books", {"query": "Dune"}, _context())
+
+    assert "pages" not in ui.on_screen(result["elements"])
 
 
 def _pick(title, author, pitch="It fits.") -> dict:

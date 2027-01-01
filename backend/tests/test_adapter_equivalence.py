@@ -210,6 +210,20 @@ async def test_track_by_volume_id(monkeypatch):
     assert r.json()["progress"] == card(a)
 
 
+async def test_the_author_reaches_the_lookup_from_both(monkeypatch):
+    rest_world, agent_world = World(), World()
+    book = {"title": "Dune", "author": "Frank Herbert"}
+
+    await via_rest(rest_world, "POST", "/books/track", json=book)
+    await via_rest(rest_world, "POST", "/reading/log", json={**book, "pages": 5})
+    args = {"book_title": "Dune", "author": "Frank Herbert"}
+    await via_agent(agent_world, monkeypatch, "start_tracking", args)
+    await via_agent(agent_world, monkeypatch, "log_reading", {**args, "pages": 5})
+
+    for world in (rest_world, agent_world):
+        assert [kwargs["author"] for _, _, kwargs in world.books.calls] == ["Frank Herbert"] * 2
+
+
 async def test_tracking_twice_is_idempotent_in_both(monkeypatch):
     rest_world, agent_world = World(), World()
     await rest_world.seed(DUNE, 0)

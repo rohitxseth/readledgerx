@@ -444,6 +444,11 @@ SHELF = [
 PICKERS = ("Log pages", "Log another book")
 
 
+class _NoNames:
+    async def normalize_query(self, raw_query):
+        return None
+
+
 async def _tap_through(taps, monkeypatch):
     books = FakeBookRepository(books=SHELF)
     readings = FakeReadingRepository(
@@ -451,7 +456,7 @@ async def _tap_through(taps, monkeypatch):
         titles={book.id: book.title for book in SHELF},
     )
     reading_service = ReadingService(readings, books)
-    book_service = BookService(books, FakeSearchClient(SHELF), None)
+    book_service = BookService(books, FakeSearchClient(SHELF), _NoNames())
     monkeypatch.setattr(tools, "get_reading_service", lambda conn: reading_service)
     monkeypatch.setattr(tools, "get_book_service", lambda conn: book_service)
 

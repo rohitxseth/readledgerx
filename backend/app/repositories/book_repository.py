@@ -1,11 +1,16 @@
+import re
 from uuid import UUID
 
-from sqlalchemy import case, func, insert, select
+from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.domain.mappers import BookMapper
 from app.models import books, reading_sessions
 from app.schemas.models import Book
+
+_MAX_EDITIONS = 20
+_YEAR = re.compile(r"1\d{3}|20\d{2}")
 
 
 class BookRepository:
@@ -17,27 +22,18 @@ class BookRepository:
         row = (await self.conn.execute(stmt)).first()
         return BookMapper.from_db(dict(row._mapping)) if row else None
 
-    async def get_by_title(self, title: str) -> Book | None:
-        needle = title.lower().strip()
-        safe = needle.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-        lowered = func.lower(books.c.title)
-
+    async def get_by_title(self, title: str) -> list[Book]:
+        starts_with = func.lower(books.c.title).startswith(
+            title.lower().strip(), autoescape=True
+        )
         stmt = (
             select(books)
-            .where(lowered.like(f"%{safe}%", escape="\\"))
-            .order_by(
-                case(
-                    (lowered == needle, 0),
-                    (lowered.like(f"{safe}%", escape="\\"), 1),
-                    else_=2,
-                ),
-                func.length(books.c.title),
-                books.c.created_at,
-            )
-            .limit(1)
+            .where(starts_with)
+            .order_by(func.length(books.c.title), books.c.created_at)
+            .limit(_MAX_EDITIONS)
         )
-        row = (await self.conn.execute(stmt)).first()
-        return BookMapper.from_db(dict(row._mapping)) if row else None
+        rows = await self.conn.execute(stmt)
+        return [BookMapper.from_db(dict(row._mapping)) for row in rows]
 
     async def get_tracked(self, user_id: UUID) -> list[Book]:
         stmt = (
@@ -55,31 +51,25 @@ class BookRepository:
         row = (await self.conn.execute(stmt)).first()
         return BookMapper.from_db(dict(row._mapping)) if row else None
 
-    async def create(self, book: Book) -> Book:
+    async def save(self, book: Book) -> Book:
         # Google Books dates are "YYYY", "YYYY-MM" or "YYYY-MM-DD"; the table
         # stores only the year.
-        published_year = None
-        if book.published_date:
-            try:
-                published_year = int(book.published_date.split("-")[0])
-            except ValueError:
-                pass
-
-        stmt = (
-            insert(books)
-            .values(
-                id=book.id,
-                google_volume_id=book.google_books_id,
-                title=book.title,
-                subtitle=book.subtitle,
-                authors=book.authors,
-                published_year=published_year,
-                description=book.description,
-                page_count=book.page_count,
-                categories=book.categories,
-                thumbnail_url=book.thumbnail_url,
-            )
-            .returning(books)
+        year = (book.published_date or "").partition("-")[0]
+        new = insert(books).values(
+            id=book.id,
+            google_volume_id=book.google_books_id,
+            title=book.title,
+            subtitle=book.subtitle,
+            authors=book.authors,
+            published_year=int(year) if _YEAR.fullmatch(year) else None,
+            description=book.description,
+            page_count=book.page_count,
+            categories=book.categories,
+            thumbnail_url=book.thumbnail_url,
         )
-        row = (await self.conn.execute(stmt)).first()
+        cover = func.coalesce(books.c.thumbnail_url, new.excluded.thumbnail_url)
+        stmt = new.on_conflict_do_update(
+            index_elements=[books.c.google_volume_id], set_={"thumbnail_url": cover}
+        ).returning(books)
+        row = (await self.conn.execute(stmt)).one()
         return BookMapper.from_db(dict(row._mapping))

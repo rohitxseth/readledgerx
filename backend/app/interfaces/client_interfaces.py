@@ -9,6 +9,7 @@ class IBookSearchClient(Protocol):
         self,
         query: str,
         search_by: str | None = None,
+        author: str | None = None,
         max_results: int = 10,
     ) -> list[Book]: ...
 

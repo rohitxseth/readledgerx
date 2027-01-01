@@ -8,7 +8,7 @@ from typing import Self
 from uuid import UUID
 
 from app.chat import ui
-from app.domain.matching import is_same_title, shared_words
+from app.domain.matching import is_same_title, main_part, shared_names
 from app.schemas.models import Book, BookProgress, ReadingStats
 from app.services.reading_service import PACE_DAYS, ReadingService
 
@@ -76,12 +76,8 @@ _NEXT_PERIOD = {
 }
 
 
-def _main_part(title: str) -> str:
-    return re.split(r"[:(]|[,;] or\b", title, flags=re.IGNORECASE)[0].strip() or title
-
-
 def _name(title: str) -> str:
-    for name in (title, _main_part(title)):
+    for name in (title, main_part(title)):
         if len(name) <= _MAX_NAME:
             return name
     return name[:_MAX_NAME].rsplit(" ", 1)[0].rstrip(" ,;-") + "…"
@@ -95,7 +91,7 @@ def _titles_in(reply: str) -> list[str]:
 def _meant(title: str, reply: str, books: list[Book]) -> Book | None:
     return max(
         (book for book in books if is_same_title(book.title, title)),
-        key=lambda book: shared_words(" ".join(book.authors), reply),
+        key=lambda book: shared_names(" ".join(book.authors), reply),
         default=None,
     )
 
@@ -104,7 +100,7 @@ def _named_in(reply: str, books: list[Book]) -> list[Book]:
     named = {}
     for title, _ in Counter(_titles_in(reply)).most_common():
         if book := _meant(title, reply, books):
-            named.setdefault(_main_part(book.title).casefold(), book)
+            named.setdefault(main_part(book.title).casefold(), book)
     return list(named.values())
 
 
@@ -391,7 +387,7 @@ class Suggestions:
 
     def _find(self, title: str, shortened: bool = False) -> BookProgress | None:
         for book in self.reading:
-            names = (book.title, _main_part(book.title))
+            names = (book.title, main_part(book.title))
             if any(is_same_title(name, title) for name in names) or (
                 shortened and book.title.casefold().startswith(f"{title.casefold()} ")
             ):

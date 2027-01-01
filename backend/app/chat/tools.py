@@ -36,6 +36,11 @@ _LISTED_ID = {
     "description": "The id beside the book, when they pick one from a list on screen.",
 }
 
+_AUTHOR = {
+    "type": "string",
+    "description": "Who wrote it. Leave it empty only if you don't know.",
+}
+
 _NOT_SAVED = {
     "plan_or_opinion": "Nothing was saved, because you haven't said how far you read.",
     "someone_else": "Nothing was saved, because only your own reading is tracked.",
@@ -81,6 +86,7 @@ LOG_READING_DEF = {
                         "Title of the book. If they logged the wrong book, the right one."
                     ),
                 },
+                "author": _AUTHOR,
                 "google_books_id": _LISTED_ID,
                 "action": {
                     "type": "string",
@@ -123,7 +129,7 @@ LOG_READING_DEF = {
                     ),
                 },
             },
-            "required": ["basis", "book_title", "date"],
+            "required": ["basis", "book_title", "author", "date"],
         },
     },
 }
@@ -232,13 +238,14 @@ START_TRACKING_DEF = {
                     ),
                 },
                 "book_title": {"type": "string"},
+                "author": _AUTHOR,
                 "google_books_id": _LISTED_ID,
                 "pages": {
                     "type": "integer",
                     "description": "Pages already read, if the user mentioned a number.",
                 },
             },
-            "required": ["basis", "book_title"],
+            "required": ["basis", "book_title", "author"],
         },
     },
 }
@@ -430,6 +437,7 @@ def _parse_date(date_str: str | None) -> datetime | None:
 async def _resolve_book(args: dict, context: dict) -> Book:
     return await get_book_service(context["conn"]).resolve(
         args.get("book_title"),
+        author=args.get("author"),
         volume_id=_volume_id(args, context),
         recent_results=_recent_results(context),
         reader_id=context["user"].id,
@@ -761,6 +769,7 @@ async def execute_tool(tool_name: str, args: dict, context: dict) -> dict:
     if basis in _NOT_SAVED:
         ref = {
             "book_title": args.get("book_title"),
+            "author": args.get("author"),
             "google_books_id": _volume_id(args, context),
         }
         chips = suggest.not_saved(basis, ref, _recent_results(context))
