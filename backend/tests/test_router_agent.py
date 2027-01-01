@@ -38,7 +38,7 @@ async def _ignore(element):
 
 
 def _agent(llm="recording", stream=_ignore, **context):
-    context = {"metadata": {}, "reading": [], **context}
+    context = {"metadata": {}, "reading": [], "said": "", "last_log": {}, **context}
     return RouterAgent(
         _RecordingLLM() if llm == "recording" else llm,
         {"suggest": Suggestions(context["reading"], {}), **context},
@@ -283,6 +283,7 @@ def _tool_result(*elements: dict, **more) -> dict:
     return {
         "elements": list(elements),
         "suggestions": ["Show my progress"],
+        "failed": False,
         "suggests": False,
         "asks": False,
         "in_words": False,
@@ -471,6 +472,46 @@ async def test_the_same_write_twice_in_one_step_runs_twice(tool_runs):
     await _agent(llm=llm).run(_text("20 pages of Dune, twice"), history=[])
 
     assert tool_runs == [LOG, LOG]
+
+
+def _replace(title, **more) -> tuple[str, dict]:
+    args = {"basis": "correction", "action": "replace", "book_title": title, "pages": 20}
+    return "log_reading", {**args, **more}
+
+
+@pytest.mark.parametrize("calls, actions", [
+    ([("undo_last_log", {}), _replace("Emma")], [None, "add"]),
+    ([_replace("Emma"), ("undo_last_log", {})], ["replace"]),
+    ([LOG, ("undo_last_log", {})], [None, None]),
+    ([_replace("Emma"), _replace("Persuasion")], ["replace", "add"]),
+    ([_replace("Emma"), _replace("Emma", pages=30)], ["replace", "replace"]),
+])
+async def test_one_message_takes_back_one_entry(tool_runs, calls, actions):
+    last_log = {"name": "log_reading", "args": {"book_title": "Dune", "pages": 20}}
+    llm = _ScriptedLLM(_calls(*calls), _says("Fixed."))
+    await _agent(llm=llm, last_log=last_log).run(_text("sorry, wrong book"), history=[])
+
+    assert [args.get("action") for _, args in tool_runs] == actions
+
+
+async def test_a_correction_that_failed_is_still_one_when_it_is_tried_again(play):
+    failed = {**_tool_result(ui.text("Couldn't find it.")), "failed": True}
+    play(failed, _logged())
+    llm = _ScriptedLLM(_calls(_replace("Emmma")), _calls(_replace("Emma")), _says("Fixed."))
+    agent = _agent(llm=llm)
+    await agent.run(_text("sorry, I meant Emmma"), history=[])
+
+    assert [call["args"]["action"] for call in agent.calls] == ["replace", "replace"]
+
+
+async def test_a_wrong_entry_can_still_be_undone_after_its_correction_failed(play):
+    failed = {**_tool_result(ui.text("Couldn't find it.")), "failed": True}
+    play(failed, _tool_result(ui.text("Undid 20 pages of Dune.")))
+    llm = _ScriptedLLM(_calls(_replace("Emmma")), _calls(("undo_last_log", {})), _says("Undone."))
+    agent = _agent(llm=llm)
+    await agent.run(_text("sorry, I meant Emmma"), history=[])
+
+    assert [call["name"] for call in agent.calls] == ["log_reading", "undo_last_log"]
 
 
 async def test_two_updates_to_one_book_show_its_latest_card(play):

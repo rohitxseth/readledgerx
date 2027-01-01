@@ -211,6 +211,12 @@ class ReadingService:
     ) -> ReadingLogResult:
         async with self.reading_repo.atomic():
             undone = await self.undo_last_log(user_id)
+            only_added = undone.session and not undone.session.pages_read
+            if only_added and not (pages or percentage or pages_left or on_page):
+                added = await self.start_tracking(user_id, book_id)
+                return ReadingLogResult(
+                    action="replace", book=added.book, pages=0, progress=added.progress
+                )
             wrong_book = undone.book.id != book_id
             action = "add" if percentage is None else "set"
             if undone.action == "reduce" and pages:

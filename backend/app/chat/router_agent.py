@@ -22,8 +22,9 @@ from app.chat.tools import (
     TOOL_DEFINITIONS,
     TOOL_STATUS,
     TryAgain,
+    as_meant,
     execute_tool,
-    with_exact_date,
+    last_log_after,
 )
 from app.schemas.chat import ChatActionData, ChatRequest
 
@@ -242,9 +243,15 @@ class RouterAgent:
 
         results = []
         for call in response.tool_calls:
-            name, args = call["name"], with_exact_date(call["args"])
-            ready = ""
-            if (name, args) in already_run:
+            name, args = call["name"], as_meant(call["args"], self.context)
+            ready, failed = "", False
+            last_log = self.context["last_log"]
+            already_undone = (
+                name == "undo_last_log"
+                and last_log.get("just_now")
+                and last_log["args"].get("action") == "replace"
+            )
+            if already_undone or (name, args) in already_run:
                 outcome = "Already done."
             else:
                 await self._stream(ui.progress(TOOL_STATUS.get(name, "One moment…")))
@@ -259,7 +266,17 @@ class RouterAgent:
                     where = result["hidden"] or "On screen"
                     outcome = f"{ui.spoken(result['elements'])}\n{where}: {shown}"
                     ready = ready_made(result["suggestions"])
-                self.calls.append({"name": name, "args": args, "outcome": outcome})
+                    failed = result["failed"] or result["asks"]
+                made = {
+                    "name": name,
+                    "args": args,
+                    "outcome": outcome,
+                    "failed": failed,
+                }
+                self.calls.append(made)
+                self.context["last_log"] = last_log_after(
+                    {**made, "just_now": not failed}, last_log
+                )
             messages.append(
                 ToolMessage(content=outcome + ready, tool_call_id=call["id"])
             )

@@ -12,6 +12,7 @@ from app.chat.session_manager import (
     save_metadata,
 )
 from app.chat.suggestions import Suggestions
+from app.chat.tools import last_log_after
 from app.core.dependencies import get_llm, get_reading_service
 from app.schemas.chat import ChatRequest
 from app.schemas.models import User
@@ -46,6 +47,7 @@ async def process_message(
         "metadata": dict(metadata),
         "reading": suggest.reading,
         "suggest": suggest,
+        "said": request.said,
         "last_log": _last_log(history),
     }
     agent = RouterAgent(get_llm(), context, stream_callback)
@@ -78,6 +80,8 @@ async def _resolve_session(
 
 
 def _last_log(history: list[dict]) -> dict:
-    calls = [call for message in history for call in message.get("tool_calls") or []]
-    logs = [call["args"] for call in calls if call["name"] == "log_reading"]
-    return logs[-1] if logs else {}
+    last_log = {}
+    for message in history:
+        for call in message.get("tool_calls") or []:
+            last_log = last_log_after(call, last_log)
+    return last_log

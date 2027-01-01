@@ -332,6 +332,26 @@ async def test_a_correction_says_what_it_changed_to(monkeypatch, right, named):
     assert text(a) == f"Changed your last entry to **{named}** of **'The Hobbit'**."
 
 
+@pytest.mark.parametrize("already_read", [0, 25])
+async def test_a_book_added_by_mistake_is_swapped_for_the_right_one(monkeypatch, already_read):
+    rest_world, agent_world = World(), World()
+    for world in (rest_world, agent_world):
+        if already_read:
+            await world.seed(HOBBIT, already_read)
+        await world.seed(DUNE, 0)
+    entry = {"action": "replace"}
+
+    r = await via_rest(rest_world, "POST", "/reading/log", json={"title": "The Hobbit", **entry})
+    a = await via_agent(agent_world, monkeypatch, "log_reading", {"book_title": "The Hobbit", **entry})
+
+    assert rest_world.state() == agent_world.state()
+    assert rest_world.state()[0] == [(str(HOBBIT.id), already_read)]
+    assert r.json()["progress"] == card(a)
+    assert text(a) == "Changed your last entry: **'The Hobbit'** is on your list."
+    offered = [chip["label"] for chip in a["suggestions"] if isinstance(chip, dict)]
+    assert ("Undo that" in offered) == (not already_read)
+
+
 async def test_a_dated_log_names_the_day(monkeypatch):
     a = await via_agent(
         World(), monkeypatch, "log_reading", {"book_title": "Dune", "pages": 12, "date": "2026-12-20"}

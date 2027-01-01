@@ -487,6 +487,25 @@ async def test_a_day_still_to_come_has_no_reading(library, action):
     assert (await service.get_book_progress(user_id, dune.id)).pages_read == 20
 
 
+async def test_a_book_added_by_mistake_makes_way_for_the_right_one(library):
+    service, user_id, dune, hobbit = library
+    await service.start_tracking(user_id, dune.id)
+
+    result = await service.log_reading(user_id, hobbit.id, action="replace")
+
+    assert (result.action, result.pages, result.progress.pages_read) == ("replace", 0, 0)
+    assert await service.get_book_progress(user_id, dune.id) is None
+
+
+async def test_pages_read_are_never_replaced_by_a_book_that_was_only_added(library):
+    service, user_id, dune, hobbit = library
+    await service.log_reading(user_id, dune.id, pages=20)
+
+    with pytest.raises(BusinessLogicError, match="How many pages"):
+        await service.log_reading(user_id, hobbit.id, action="replace")
+    assert (await service.get_book_progress(user_id, dune.id)).pages_read == 20
+
+
 async def test_it_may_already_be_tomorrow_where_they_are(library):
     service, user_id, dune, _ = library
     tomorrow = datetime.now(UTC).date() + timedelta(days=1)

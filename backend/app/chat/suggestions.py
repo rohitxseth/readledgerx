@@ -274,7 +274,8 @@ class Suggestions:
     def after_failed_log(self, book: Book) -> list[Chip]:
         progress = self._tracked(book)
         if progress and _pages_left(progress):
-            return [_finished(progress), _SHOW]
+            log, finished = self._log(progress), _finished(progress)
+            return [log, finished, _SHOW] if log != finished else [log, _SHOW]
         return self.about(progress) if progress else self.anytime()
 
     def after_undo(self, book: BookProgress | None) -> list[Chip]:

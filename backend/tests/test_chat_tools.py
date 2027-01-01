@@ -17,11 +17,10 @@ from app.chat.tools import (
     TryAgain,
     _compact_search_results,
     _describe_stats,
-    _log_action,
     _parse_date,
     _recent_results,
     _volume_id,
-    with_exact_date,
+    as_meant,
 )
 from app.core.exceptions import BusinessLogicError, ExternalServiceError
 from app.schemas.models import BookPages, BookProgress, Forecast, ReadingStats
@@ -30,7 +29,7 @@ from tests.conftest import FakeBookRepository, FakeSearchClient, make_book
 
 
 def _context(**more) -> dict:
-    context = {"conn": None, "metadata": {}, "reading": [], **more}
+    context = {"conn": None, "metadata": {}, "reading": [], "said": "", "last_log": {}, **more}
     return {"suggest": Suggestions(context["reading"], {}), **context}
 
 
@@ -135,6 +134,16 @@ def test_an_id_that_was_never_shown_is_ignored(args):
     assert _volume_id(args, SHOWN) is None
 
 
+def _meant(said="", last_log=None, **changes) -> str:
+    args = {"basis": "read_it", "action": "replace", "book_title": "Dune", "pages": 20, "date": "2026-12-31"}
+    context = {"said": said, "last_log": last_log or {}}
+    return as_meant({**args, **changes}, context)["action"]
+
+
+def _logged(title="Dune", action="add", failed=False) -> dict:
+    return {"args": {"book_title": title, "action": action, "date": "2026-12-31"}, "failed": failed}
+
+
 @pytest.mark.parametrize("changes, action", [
     ({}, "replace"),
     ({"date": "2026-12-26"}, "add"),
@@ -143,13 +152,40 @@ def test_an_id_that_was_never_shown_is_ignored(args):
     ({"date": "2026-12-26", "action": "set"}, "set"),
 ])
 def test_reading_on_another_day_never_replaces_the_last_entry(changes, action):
-    args = {"basis": "read_it", "action": "replace", "pages": 17, "date": "2026-12-31", **changes}
-    assert _log_action(args, {"last_log": {"date": "2026-12-31"}}) == action
+    assert _meant(last_log=_logged(), **changes) == action
+
+
+@pytest.mark.parametrize("said, changes, action", [
+    ("I read 20 pages of Emma", {"book_title": "Emma"}, "add"),
+    ("Emma के २० पन्ने पढ़े", {"book_title": "Emma"}, "add"),
+    ("oops, I meant Emma", {"book_title": "Emma"}, "replace"),
+    ("no, 20 pages of Emma", {"book_title": "Emma", "basis": "correction"}, "replace"),
+    ("make that 20", {}, "replace"),
+])
+def test_pages_of_another_book_never_replace_the_last_entry(said, changes, action):
+    assert _meant(said, _logged(), **changes) == action
+
+
+@pytest.mark.parametrize("attempt", ["add", "set", "reduce", "remove", "replace"])
+def test_correcting_something_that_was_not_saved_tries_it_again(attempt):
+    last_log = _logged(action=attempt, failed=True)
+    assert _meant("sorry, 20", last_log, basis="correction") == attempt
+
+
+def test_correcting_something_that_was_undone_is_a_new_entry():
+    assert _meant("I meant 20", {"failed": True}, basis="correction") == "add"
+
+
+def test_only_the_book_was_wrong_so_the_amount_stays():
+    logged = {"args": {"book_title": "Dune", "pages": 20, "date": "2026-12-31"}}
+    args = {"basis": "correction", "action": "replace", "book_title": "Emma", "date": "2026-12-31"}
+
+    assert as_meant(args, {"said": "I meant Emma", "last_log": logged})["pages"] == 20
+    assert "pages" not in as_meant({**args, "book_title": "Dune"}, {"said": "less", "last_log": logged})
 
 
 def test_a_first_entry_has_nothing_to_replace():
-    args = {"basis": "read_it", "action": "replace", "pages": 17, "date": "2026-12-31"}
-    assert _log_action(args, {"last_log": {}}) == "add"
+    assert _meant() == "add"
 
 
 @pytest.mark.parametrize("said, saved", [
@@ -164,11 +200,11 @@ def test_today_and_yesterday_become_dates_before_they_are_used(monkeypatch, said
             return cls(2027, 1, 1, tzinfo=tz)
 
     monkeypatch.setattr(tools, "datetime", NewYear)
-    assert with_exact_date({"pages": 20, "date": said}) == {"pages": 20, "date": saved}
+    assert as_meant({"pages": 20, "date": said}, {}) == {"pages": 20, "date": saved}
 
 
 def test_a_call_without_a_date_is_left_alone():
-    assert with_exact_date({"pages": 20}) == {"pages": 20}
+    assert as_meant({"pages": 20}, {}) == {"pages": 20}
 
 
 def test_dates_the_llm_works_out_are_kept():

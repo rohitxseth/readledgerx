@@ -479,7 +479,7 @@ async def _tap_through(taps, monkeypatch):
             "reading": suggest.reading,
             "suggest": suggest,
         }
-        args = tools.with_exact_date(chip["payload"])
+        args = tools.as_meant(chip["payload"], {})
         result = await tools.execute_tool(chip["action"], args, context)
         assert result["elements"][0]["style"] in ("default", "success"), (taps, result)
         chips = result["suggestions"]
