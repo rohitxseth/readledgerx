@@ -1,6 +1,6 @@
 import logging
 from datetime import UTC, datetime, timedelta
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from app.core.exceptions import ExternalServiceError
 from app.interfaces.repository_interfaces import IReadingRepository, IUserRepository
@@ -32,10 +32,11 @@ class DemoService:
         self._reading = reading_repo
         self._books = books
 
-    async def create_guest(self) -> User:
+    async def create_guest(self, browser_id: UUID) -> User:
         now = datetime.now(UTC)
         await self._users.delete_created_before(now - GUEST_LIFETIME, GUEST_DOMAIN)
-        guest = await self._users.create(f"guest-{uuid4().hex}{GUEST_DOMAIN}", None)
+        email = f"{browser_id.hex}+{uuid4().hex}{GUEST_DOMAIN}"
+        guest = await self._users.create(email, None)
 
         for title, volume_id, fraction_by_days_ago in SAMPLE_READING:
             book = await self._find(title, volume_id)
