@@ -162,10 +162,22 @@ SEARCH_BOOKS_DEF = {
                         "good."
                     ),
                 },
-                "query": {"type": "string"},
+                "query": {
+                    "type": "string",
+                    "description": "An author, a genre, a topic or one book's title.",
+                },
                 "search_by": {"type": "string", "enum": ["title", "author"]},
+                "author": {
+                    "type": "string",
+                    "description": (
+                        "When the query is one book's title, who wrote the "
+                        "best-known book with that title, even if they didn't say. "
+                        "Leave it empty for anything else, such as a series or a "
+                        "title that several well-known books share."
+                    ),
+                },
             },
-            "required": ["basis", "query"],
+            "required": ["basis", "query", "author"],
         },
     },
 }
@@ -554,7 +566,7 @@ async def execute_search_books(args: dict, context: dict) -> dict:
 
     query = args.get("query", "")
     books = await get_book_service(context["conn"]).search(
-        query, search_by=args.get("search_by")
+        query, search_by=args.get("search_by"), author=args.get("author")
     )
     if not books:
         return _reply(

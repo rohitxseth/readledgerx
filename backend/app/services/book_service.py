@@ -27,12 +27,18 @@ class BookService:
         self.search_client = search_client
         self.intelligence = intelligence
 
-    async def search(self, query: str, search_by: str | None = None) -> list[Book]:
-        if not query.strip():
+    async def search(
+        self, query: str, search_by: str | None = None, author: str | None = None
+    ) -> list[Book]:
+        query = query.strip()
+        if not query:
             raise BusinessLogicError("Give something to search for.")
-        books = await self.search_client.search_books(
-            query.strip(), search_by=search_by
-        )
+        if author and search_by != "author":
+            books = await self._search_for(query, author)
+            if book := self._best_match(books, query, author):
+                return [book]
+        else:
+            books = await self.search_client.search_books(query, search_by=search_by)
         return best_first(books, query)
 
     async def find(self, title: str, author: str | None) -> Book | None:
@@ -123,9 +129,11 @@ class BookService:
         results = await self.search_client.search_books(query)
         if not author or self._best_match(results, title, author):
             return results
-        return results + await self.search_client.search_books(
+        narrower = await self.search_client.search_books(
             title, search_by="title", author=author
         )
+        found = {book.google_books_id: book for book in [*results, *narrower]}
+        return list(found.values())
 
     @staticmethod
     def _best_match(books: list[Book], title: str, author: str | None) -> Book | None:
