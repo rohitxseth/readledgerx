@@ -95,6 +95,37 @@ async def test_a_book_the_first_search_misses_gets_a_narrower_one():
     assert not librarian.asked
 
 
+def _found(name, title, pages, author="Leo Tolstoy"):
+    return make_book(title=title, authors=[author], google_books_id=name, page_count=pages)
+
+
+WAR_AND_PEACE = [
+    _found("spam", "War and Peace By Leo Tolstoy", 2407),
+    _found("booklet", "War and Peace", 44),
+    _found("novel", "War and Peace", 1526, author="graf Leo Tolstoy"),
+    _found("about", "Tolstoy's War and Peace", 200, author="R. F. Christian"),
+]
+
+
+@pytest.mark.parametrize("search_by", [None, "title"])
+async def test_searching_for_one_book_finds_its_best_edition(search_by):
+    service = _make_service(search=FakeSearchClient(WAR_AND_PEACE))
+
+    found = await service.search("War and Peace", search_by, author="Leo Tolstoy")
+
+    assert [book.google_books_id for book in found] == ["novel"]
+
+
+@pytest.mark.parametrize("search", [
+    {"query": "War and Peace"},
+    {"query": "Leo Tolstoy", "search_by": "author", "author": "Leo Tolstoy"},
+    {"query": "Resurrection", "author": "Leo Tolstoy"},
+])
+async def test_any_other_search_lists_what_it_finds(search):
+    service = _make_service(search=FakeSearchClient(WAR_AND_PEACE))
+    assert len(await service.search(**search)) == len(WAR_AND_PEACE)
+
+
 async def test_the_llm_chooses_when_no_result_has_the_title():
     godaan = make_book(title="Munshi Premchand's Godaan", authors=["Premacanda"], google_books_id="godaan")
     librarian = _Librarian(picks=1)

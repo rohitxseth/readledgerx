@@ -147,15 +147,16 @@ def text(result: dict) -> str:
 # GET /books/search  ==  search_books
 # ---------------------------------------------------------------------------
 
-async def test_search(monkeypatch):
+@pytest.mark.parametrize("author", [{}, {"author": "Frank Herbert"}])
+async def test_search(monkeypatch, author):
     rest_world, agent_world = World(), World()
 
-    r = await via_rest(rest_world, "GET", "/books/search", params={"q": "Dune"})
-    a = await via_agent(agent_world, monkeypatch, "search_books", {"query": "Dune"})
+    r = await via_rest(rest_world, "GET", "/books/search", params={"q": "Dune", **author})
+    a = await via_agent(agent_world, monkeypatch, "search_books", {"query": "Dune", **author})
 
     assert r.status_code == 200
     assert rest_world.books.calls == agent_world.books.calls == [
-        ("search", ("Dune",), {"search_by": None})
+        ("search", ("Dune",), {"search_by": None, "author": author.get("author")})
     ]
     assert [b["title"] for b in r.json()] == [b["title"] for b in _of_type(a, "book_list")[0]["books"]]
 

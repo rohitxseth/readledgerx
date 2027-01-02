@@ -50,9 +50,12 @@ async def search_books(
     search_by: str | None = Query(
         None, description="'title' or 'author' to narrow the search."
     ),
+    author: str | None = Query(
+        None, max_length=300, description="With a title in q, finds that one book."
+    ),
     book_service: BookService = Depends(get_book_service),
 ):
-    return await book_service.search(q, search_by=search_by)
+    return await book_service.search(q, search_by=search_by, author=author)
 
 
 @router.post(

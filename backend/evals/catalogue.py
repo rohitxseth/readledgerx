@@ -167,6 +167,10 @@ It | Stephen King | 1488 | horror
 Emma | Jane Austen | 474 | classics romance
 Wings of Fire | Tui T. Sutherland | 304 | fantasy dragons
 Wings of Fire | A. P. J. Abdul Kalam | 180 | memoir india
+War and Peace By Leo Tolstoy | Leo Tolstoy | 2407 | classics
+War and Peace | graf Leo Tolstoy | 1526 | classics
+Becoming Indian | Pavan K. Varma | 282 | culture india
+Becoming | Michelle Obama | 448 | memoir
 """.strip()
 
 _IGNORED = {"a", "an", "about", "and", "book", "books", "by", "in", "of", "on", "the"}

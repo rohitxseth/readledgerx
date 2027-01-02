@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import re
+import unicodedata
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 
@@ -15,7 +16,12 @@ from langchain_core.messages import (
 )
 
 from app.chat import ui
-from app.chat.prompt import LANGUAGE_REMINDER, SYSTEM_PROMPT, TAP_REMINDER
+from app.chat.prompt import (
+    LANGUAGE_REMINDER,
+    LATIN_LETTERS,
+    SYSTEM_PROMPT,
+    TAP_REMINDER,
+)
 from app.chat.suggestions import AFTER_ERROR, Chip, blend, ready_made
 from app.chat.tools import (
     LOOKUPS,
@@ -65,6 +71,11 @@ def _numbers(text: str) -> set[str]:
 
 def _claims(text: str) -> str:
     return _QUOTE_OR_TITLE.sub(lambda name: " " * len(name[0]), text)
+
+
+def _in_latin_letters(text: str) -> bool:
+    letters = [unicodedata.name(char, "") for char in text if char.isalpha()]
+    return bool(letters) and all("LATIN" in name for name in letters)
 
 
 def _reply_in(text: str) -> str:
@@ -368,9 +379,10 @@ class RouterAgent:
                 messages.append(AIMessage(content=past["content"]))
 
         if request.said:
+            letters = LATIN_LETTERS if _in_latin_letters(request.said) else ""
             messages += [
                 HumanMessage(content=request.said),
-                SystemMessage(content=LANGUAGE_REMINDER),
+                SystemMessage(content=LANGUAGE_REMINDER + letters),
             ]
         if request.action_data:
             messages.append(SystemMessage(content=TAP_REMINDER))
