@@ -260,7 +260,8 @@ class RouterAgent:
 
         results = []
         for call in response.tool_calls:
-            name, args = call["name"], as_meant(call["args"], self.context)
+            name = call["name"]
+            args = as_meant(name, call["args"], self.context)
             ready, failed = "", False
             last_log = self.context["last_log"]
             already_undone = (

@@ -3,7 +3,19 @@ from datetime import UTC, date, datetime
 from operator import attrgetter
 from uuid import UUID
 
-from sqlalchemy import Row, Select, Table, delete, desc, func, insert, select, update
+from sqlalchemy import (
+    Delete,
+    Row,
+    Select,
+    Table,
+    Update,
+    delete,
+    desc,
+    func,
+    insert,
+    select,
+    update,
+)
 from sqlalchemy.dialects.postgresql import insert as upsert
 from sqlalchemy.ext.asyncio import AsyncConnection
 
@@ -232,9 +244,34 @@ class ReadingRepository:
             return None
         if last is removal:
             await self._put_back(removal)
-            return UndoneChange(action=removal.action, book_id=removal.book_id)
+            session = None
+            if removal.action == "replace":
+                session = ReadingSessionMapper.from_db(
+                    {**removal._mapping, **removal.sessions[0]}
+                )
+            return UndoneChange(
+                action=removal.action, book_id=removal.book_id, session=session
+            )
         session = ReadingSessionMapper.from_db(dict(entry._mapping))
         return UndoneChange(action="add", book_id=entry.book_id, session=session)
+
+    async def correct_session(
+        self, session_id: UUID, book_id: UUID, pages: int, read_on: date
+    ) -> None:
+        correction = update(reading_sessions).values(
+            book_id=book_id, pages=pages, read_on=read_on
+        )
+        await self._replace_session(session_id, correction)
+
+    async def delete_session(self, session_id: UUID) -> None:
+        await self._replace_session(session_id, delete(reading_sessions))
+
+    async def _replace_session(self, session_id: UUID, change: Update | Delete) -> None:
+        this_one = reading_sessions.c.id == session_id
+        stmt = select(reading_sessions).where(this_one).with_for_update()
+        session = (await self.conn.execute(stmt)).one()
+        await self.conn.execute(change.where(this_one))
+        await self._keep(session.user_id, session.book_id, "replace", [session])
 
     def atomic(self) -> AbstractAsyncContextManager:
         return self.conn.begin_nested()
@@ -278,6 +315,11 @@ class ReadingRepository:
         )
         await self.conn.execute(
             stmt.on_conflict_do_update(
-                index_elements=["id"], set_={"pages": stmt.excluded.pages}
+                index_elements=["id"],
+                set_={
+                    "book_id": stmt.excluded.book_id,
+                    "pages": stmt.excluded.pages,
+                    "read_on": stmt.excluded.read_on,
+                },
             )
         )

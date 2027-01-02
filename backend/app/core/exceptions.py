@@ -16,6 +16,12 @@ class BusinessLogicError(DomainException):
     pass
 
 
+class UnclearEntryError(BusinessLogicError):
+    def __init__(self, message: str, entries: list):
+        super().__init__(message)
+        self.entries = entries
+
+
 class BookResolutionError(EntityNotFoundError):
     pass
 

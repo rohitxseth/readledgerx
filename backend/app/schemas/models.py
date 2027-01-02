@@ -100,6 +100,22 @@ class DailyPages(BaseModel):
     pages: int
 
 
+class EntryRef(BaseModel):
+    book_id: UUID | None = None
+    pages: int | None = None
+    read_on: date | None = None
+
+
+class LoggedEntry(BaseModel):
+    book: Book
+    pages: int
+    read_on: date
+
+    def __str__(self) -> str:
+        day = f"{self.read_on.day} {self.read_on:%B}"
+        return f"{self.pages} pages of '{self.book.title}' for {day}"
+
+
 # The outcomes below are returned by ReadingService and serialised as-is by the
 # REST API, so the chat agent and REST clients get the same result for the
 # same operation.
@@ -120,6 +136,7 @@ class ReadingLogResult(BaseModel):
     sessions_removed: int | None = None
     progress: BookProgress | None = None  # None once the book is untracked
     restored: BookProgress | None = None
+    corrected: LoggedEntry | None = None  # as it was, if it wasn't the last one
 
 
 class BookPages(BaseModel):

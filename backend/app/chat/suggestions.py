@@ -1,7 +1,7 @@
 import re
 from collections import Counter
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from math import ceil
 from statistics import median_low
 from typing import Self
@@ -9,7 +9,7 @@ from uuid import UUID
 
 from app.chat import ui
 from app.domain.matching import is_same_title, main_part, shared_names
-from app.schemas.models import Book, BookProgress, ReadingStats
+from app.schemas.models import Book, BookProgress, LoggedEntry, ReadingStats
 from app.services.reading_service import PACE_DAYS, ReadingService
 
 Chip = str | dict
@@ -146,6 +146,24 @@ def _another_by(book: Book | BookProgress) -> list[Chip]:
         f"Another good book by {_name(name.title() if name.isupper() else name)}"
         for name in book.authors[:1]
     ]
+
+
+def _when(day: date) -> str:
+    ago = (datetime.now(UTC).date() - day).days
+    return {0: "today", 1: "yesterday"}.get(ago, f"on {day.day} {day:%B}")
+
+
+def which_entry(entries: list[LoggedEntry], tool: str, args: dict) -> list[Chip]:
+    chips = []
+    for entry in entries:
+        title, day = _name(entry.book.title), entry.read_on
+        found = {**_ref(entry.book), "pages": entry.pages, "date": str(day)}
+        if tool == "log_reading":
+            was = (str(entry.book.id), entry.pages, str(day))
+            found = dict(zip(("was_book_id", "was_pages", "was_date"), was, strict=True))
+        label = f"The {entry.pages} pages of {title} {_when(day)}"
+        chips.append(ui.button(label, tool, {**args, **found}))
+    return chips
 
 
 def _when_finished(book: BookProgress) -> list[Chip]:

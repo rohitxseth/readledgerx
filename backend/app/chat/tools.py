@@ -4,21 +4,31 @@ import re
 from datetime import UTC, date, datetime, timedelta
 from functools import partial
 from typing import get_args
+from uuid import UUID
 
 from app.chat import ui
-from app.chat.suggestions import AFTER_EMPTY_SEARCH, AFTER_ERROR, AFTER_REMOVAL, Chips
+from app.chat.suggestions import (
+    AFTER_EMPTY_SEARCH,
+    AFTER_ERROR,
+    AFTER_REMOVAL,
+    Chips,
+    which_entry,
+)
 from app.core.dependencies import get_book_service, get_reading_service
 from app.core.exceptions import (
     BookResolutionError,
     BusinessLogicError,
     DomainException,
     ExternalServiceError,
+    UnclearEntryError,
 )
 from app.domain.matching import is_same_title
 from app.schemas.models import (
     Book,
+    EntryRef,
     Forecast,
     LogAction,
+    LoggedEntry,
     ProgressFilter,
     ProgressSort,
     ReadingStats,
@@ -100,8 +110,10 @@ LOG_READING_DEF = {
                         "100 percent when they finished it. 'replace' when what they "
                         "just logged, added or removed had the wrong number of pages or "
                         "book, even a finished one: repeat that entry with the right "
-                        "ones, and the same number if only the book was wrong. Pages of "
-                        "another book are a new entry, so 'add'. "
+                        "ones, and the same number if only the book was wrong. Also "
+                        "'replace' when an earlier entry was wrong, with was_pages and "
+                        "was_date to say which. Pages of another book are a new entry, "
+                        "so 'add'. "
                         "'reduce' to take pages off, but 'replace' if they change how "
                         "many you just took off. 'remove' to stop tracking the book and "
                         "drop everything logged for it, never just one entry."
@@ -129,7 +141,22 @@ LOG_READING_DEF = {
                     "type": "string",
                     "description": (
                         "The day they read it: 'today', 'yesterday', which is also "
-                        "last night, or any other day as YYYY-MM-DD."
+                        "last night, '2 days ago' and so on, or any other day as "
+                        "YYYY-MM-DD."
+                    ),
+                },
+                "was_pages": {
+                    "type": "integer",
+                    "description": (
+                        "Only for a correction: how many pages the wrong entry has now, "
+                        "from what they say or logged before."
+                    ),
+                },
+                "was_date": {
+                    "type": "string",
+                    "description": (
+                        "Only for a correction: the day the wrong entry has now, "
+                        "written like date. Leave it out if they never said."
                     ),
                 },
             },
@@ -278,13 +305,34 @@ UNDO_LAST_LOG_DEF = {
             "Undo the last change to the user's reading, whichever book it was for: a "
             "new entry, pages taken off or a book removed. "
             "Use for 'undo that', 'undo my last log', 'I logged that by mistake'. "
-            "Takes no arguments — the backend knows which entry was last, so do "
-            "not work out an amount and call log_reading with reduce instead. "
+            "Needs no arguments for that — the backend knows which entry was last, so "
+            "do not work out an amount and call log_reading with reduce instead. "
             "Always call it for an undo request, even if the conversation suggests "
             "nothing is left: entries can be logged in other chats or through the "
-            "API, and only the backend knows."
+            "API, and only the backend knows. "
+            "To delete an entry before the last one, such as yesterday's, say which "
+            "with the arguments."
         ),
-        "parameters": {"type": "object", "properties": {}},
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "book_title": {
+                    "type": "string",
+                    "description": "Only for an earlier entry: its book.",
+                },
+                "pages": {
+                    "type": "integer",
+                    "description": "Only for an earlier entry: its number of pages.",
+                },
+                "date": {
+                    "type": "string",
+                    "description": (
+                        "Only for an earlier entry: its day, as 'today', 'yesterday', "
+                        "'2 days ago' or YYYY-MM-DD."
+                    ),
+                },
+            },
+        },
     },
 }
 
@@ -397,6 +445,8 @@ LOOKUPS = {"search_books", "show_progress", "recommend_books"}
 _IN_WORDS = {"asked_a_question", "asked_how_long"}
 
 _AMOUNTS = ("pages", "percentage", "pages_left", "on_page")
+_WAS = ("was_book_id", "was_pages", "was_date")
+_DAYS_AGO = re.compile(r"(\d{1,3}) days? ago")
 _MAX_STORED_DESCRIPTION = 1000
 _MAX_RECOMMENDATIONS = 5
 
@@ -440,8 +490,10 @@ def _volume_id(args: dict, context: dict) -> str | None:
 
 
 def last_log_after(call: dict, last_log: dict) -> dict:
-    if call["name"] == "undo_last_log":
-        return {"failed": True}
+    if call["name"] == "undo_last_log" and not call.get("failed"):
+        undone = {**last_log.get("args", {}), **call["args"]}
+        undone.pop("action", None)
+        return {"args": undone, "failed": True}
     return call if call["name"] in ("log_reading", "start_tracking") else last_log
 
 
@@ -457,9 +509,36 @@ def _same_book(args: dict, logged: dict) -> bool:
     return is_same_title(args.get("book_title") or "", logged.get("book_title") or "")
 
 
+def _is_last(pages: int | None, day: str | None, context: dict) -> bool:
+    logged = context["last_log"].get("args", {})
+    amounts = {logged.get(key) for key in (*_AMOUNTS, "was_pages")}
+    days = {logged.get("date"), logged.get("was_date")}
+    return (
+        bool(logged)
+        and not context.get("clicked")
+        and (not pages or pages in amounts)
+        and (not day or day in days)
+    )
+
+
+def _undone(args: dict, context: dict) -> dict:
+    logged = context["last_log"].get("args", {})
+    same_book = not args.get("book_title") or _same_book(args, logged)
+    is_last = _is_last(args.get("pages"), args.get("date"), context)
+    return {} if is_last and same_book else args
+
+
 def _corrected(args: dict, context: dict) -> dict:
     last_log = context["last_log"]
     logged = last_log.get("args", {})
+    if _is_last(args.get("was_pages"), args.get("was_date"), context):
+        args = {key: value for key, value in args.items() if key not in _WAS}
+        if last_log.get("failed"):
+            args |= {key: logged[key] for key in _WAS if logged.get(key)}
+    if any(args.get(key) for key in _WAS):
+        if not args.get("was_date") and args.get("date") == _day("today"):
+            args = {key: value for key, value in args.items() if key != "date"}
+        return args
     action = "replace"
     if last_log.get("failed"):
         action = logged.get("action") or "add"
@@ -476,11 +555,19 @@ def _corrected(args: dict, context: dict) -> dict:
     return {**args, "action": action}
 
 
-def as_meant(args: dict, context: dict) -> dict:
-    days_ago = {"today": 0, "yesterday": 1}.get(args.get("date"))
-    if days_ago is not None:
-        day = datetime.now(UTC) - timedelta(days=days_ago)
-        args = {**args, "date": f"{day:%Y-%m-%d}"}
+def _day(said: str) -> str:
+    counted = _DAYS_AGO.fullmatch(said)
+    ago = int(counted[1]) if counted else {"today": 0, "yesterday": 1}.get(said)
+    if ago is None:
+        return said
+    return f"{datetime.now(UTC) - timedelta(days=ago):%Y-%m-%d}"
+
+
+def as_meant(name: str, args: dict, context: dict) -> dict:
+    days = {key: _day(args[key]) for key in ("date", "was_date") if args.get(key)}
+    args = {**args, **days}
+    if name == "undo_last_log":
+        return _undone(args, context)
     return _corrected(args, context) if args.get("action") == "replace" else args
 
 
@@ -505,16 +592,39 @@ async def _resolve_book(args: dict, context: dict) -> Book:
     )
 
 
+def _entry_ref(
+    book_id: UUID | str | None, pages: int | None, day: str | None
+) -> EntryRef | None:
+    if not isinstance(pages, int | None):
+        raise BusinessLogicError("The number of pages must be a whole number.")
+    entry = EntryRef(book_id=book_id, pages=pages or None, read_on=_parse_date(day))
+    return entry if entry != EntryRef() else None
+
+
+def _ask_which(error: UnclearEntryError, tool: str, args: dict) -> dict:
+    chips = which_entry(error.entries, tool, args)
+    return _reply([ui.text(error.message, style="info")], chips, failed=True, asks=True)
+
+
 async def execute_log_reading(args: dict, context: dict) -> dict:
     suggest = context["suggest"]
     book = await _resolve_book(args, context)
     read_on = _parse_date(args.get("date"))
     action = args.get("action") or "add"
     given = {key: args.get(key) for key in _AMOUNTS}
+    was = [args.get(key) for key in _WAS] if action == "replace" else [None] * 3
     try:
         result = await get_reading_service(context["conn"]).log_reading(
-            context["user"].id, book.id, action=action, session_date=read_on, **given
+            context["user"].id,
+            book.id,
+            action=action,
+            session_date=read_on,
+            entry=_entry_ref(*was),
+            **given,
         )
+    except UnclearEntryError as e:
+        found = {"book_title": book.title, "google_books_id": book.google_books_id}
+        return _ask_which(e, "log_reading", {**args, **found})
     except BusinessLogicError as e:
         if action == "add" and not any(given.values()):
             chips = suggest.pages_to_log(book, args.get("date"))
@@ -546,6 +656,10 @@ async def execute_log_reading(args: dict, context: dict) -> dict:
     swapped = result.action == "replace" and not result.pages
     if swapped:
         message = f"Changed your last entry: **'{book.title}'** is on your list."
+    if before := result.corrected:
+        day = read_on or before.read_on
+        after = LoggedEntry(book=book, pages=result.pages, read_on=day)
+        message = f"Changed {before} to **{after}**."
 
     elements = [ui.text(message + aside, style="success")]
     chips = AFTER_REMOVAL
@@ -677,14 +791,31 @@ async def execute_start_tracking(args: dict, context: dict) -> dict:
 
 
 async def execute_undo_last_log(args: dict, context: dict) -> dict:
-    result = await get_reading_service(context["conn"]).undo_last_log(
-        context["user"].id
+    service, user = get_reading_service(context["conn"]), context["user"]
+    book = await _resolve_book(args, context) if args.get("book_title") else None
+    earlier = _entry_ref(book and book.id, args.get("pages"), args.get("date"))
+    try:
+        if earlier:
+            result = await service.delete_entry(user.id, earlier)
+        else:
+            result = await service.undo_last_log(user.id)
+    except UnclearEntryError as e:
+        return _ask_which(e, "undo_last_log", {})
+
+    title, session = result.book.title, result.session
+    entry = session and LoggedEntry(
+        book=result.book,
+        pages=session.pages_read,
+        read_on=session.session_date.date(),
     )
-    title = result.book.title
-    if result.session is None:
+    if entry is None:
         message = f"Undone: **'{title}'** is back to where it was."
-    elif pages := result.session.pages_read:
-        message = f"Undid your last entry: **{pages} pages** of **'{title}'**."
+    elif result.action == "replace":
+        message = f"Undone: it's **{entry}** again."
+    elif entry.pages:
+        message = f"Undid your last entry: **{entry.pages} pages** of **'{title}'**."
+        if earlier:
+            message = f"Deleted **{entry}**."
         if result.progress is None:
             message += (
                 f" That was its only entry, so **'{title}'** is no longer tracked."
@@ -695,7 +826,8 @@ async def execute_undo_last_log(args: dict, context: dict) -> dict:
     elements = [ui.text(message, style="success")]
     if result.progress:
         elements.append(ui.book_progress_card(result.progress.model_dump(mode="json")))
-    return _reply(elements, context["suggest"].after_undo(result.progress))
+    chips = context["suggest"].after_undo(result.progress)
+    return _reply(elements, AFTER_REMOVAL if earlier else chips)
 
 
 def _describe_forecast(forecast: Forecast, args: dict) -> str:

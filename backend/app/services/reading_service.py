@@ -5,14 +5,20 @@ from statistics import median_low
 from typing import get_args
 from uuid import UUID
 
-from app.core.exceptions import BusinessLogicError, EntityNotFoundError
+from app.core.exceptions import (
+    BusinessLogicError,
+    EntityNotFoundError,
+    UnclearEntryError,
+)
 from app.interfaces.repository_interfaces import IBookRepository, IReadingRepository
 from app.schemas.models import (
     Book,
     BookPages,
     BookProgress,
+    EntryRef,
     Forecast,
     LogAction,
+    LoggedEntry,
     ProgressFilter,
     ProgressSort,
     ReadingLogResult,
@@ -25,9 +31,27 @@ from app.schemas.models import (
 
 _MAX_PAGES = 100_000
 _RECENT_SESSIONS = 100
+_SEARCHED_SESSIONS = 1000
 _LONGEST_SITTING = 100
 _USUAL_SITTINGS = 5
+_MAX_CHOICES = 3
 PACE_DAYS = 14
+
+
+def _parts(entry: EntryRef | ReadingSession) -> set[tuple]:
+    if isinstance(entry, ReadingSession):
+        entry = EntryRef(
+            book_id=entry.book_id,
+            pages=entry.pages_read,
+            read_on=entry.session_date.date(),
+        )
+    return set(entry.model_dump(exclude_none=True).items())
+
+
+def _closest(sessions: list[ReadingSession], entry: EntryRef) -> list[ReadingSession]:
+    differences = [len(_parts(entry) - _parts(session)) for session in sessions]
+    fewest = min(differences, default=0)
+    return [s for s, n in zip(sessions, differences, strict=True) if n == fewest]
 
 
 class ReadingService:
@@ -53,24 +77,7 @@ class ReadingService:
     ) -> ReadingSession:
         self._validate_pages(pages_read)
         if pages_read > 0:
-            book = await self.book_repo.get_by_id(book_id)
-            if book and book.page_count > 0:
-                progress = await self.reading_repo.get_book_progress(user_id, book_id)
-                already_read = progress.pages_read if progress else 0
-                remaining = book.page_count - already_read
-
-                if remaining <= 0:
-                    raise BusinessLogicError(
-                        f"You've already finished '{book.title}' ({book.page_count} pages). "
-                        f"Use 'set' to adjust your progress."
-                    )
-                if pages_read > remaining:
-                    raise BusinessLogicError(
-                        f"'{book.title}' only has {remaining} pages left "
-                        f"({already_read}/{book.page_count} read). "
-                        f"Try logging {remaining} pages instead."
-                    )
-
+            await self._require_room(user_id, book_id, pages_read)
         return await self.reading_repo.create_session(
             user_id, book_id, pages_read, session_date
         )
@@ -158,11 +165,19 @@ class ReadingService:
         pages_left: int | None = None,
         on_page: int | None = None,
         session_date: date | None = None,
+        entry: EntryRef | None = None,
     ) -> ReadingLogResult:
         if action not in get_args(LogAction):
             raise BusinessLogicError(f"Unknown action '{action}'.")
         self._validate_day(session_date)
-        if action == "replace":
+        says_where = not (percentage is pages_left is on_page is None)
+        if action == "replace" and entry and pages is None and says_where:
+            action = "set"
+        elif action == "replace" and entry:
+            right = EntryRef(book_id=book_id, pages=pages, read_on=session_date)
+            session = await self._find_entry(user_id, entry, right)
+            return await self._correct(session, right)
+        elif action == "replace":
             return await self._replace_last_log(
                 user_id, book_id, pages, percentage, pages_left, on_page, session_date
             )
@@ -211,6 +226,9 @@ class ReadingService:
     ) -> ReadingLogResult:
         async with self.reading_repo.atomic():
             undone = await self.undo_last_log(user_id)
+            if undone.action == "replace" and not (percentage or pages_left or on_page):
+                right = EntryRef(book_id=book_id, pages=pages, read_on=session_date)
+                return await self._correct(undone.session, right)
             only_added = undone.session and not undone.session.pages_read
             if only_added and not (pages or percentage or pages_left or on_page):
                 added = await self.start_tracking(user_id, book_id)
@@ -247,17 +265,93 @@ class ReadingService:
             }
         )
 
+    async def _correct(
+        self, session: ReadingSession, right: EntryRef
+    ) -> ReadingLogResult:
+        was = await self._logged(session)
+        book = await self._require_book(right.book_id)
+        pages = session.pages_read if right.pages is None else right.pages
+        self._amount(book, "add", pages, None)
+        freed = session.pages_read if session.book_id == book.id else 0
+        await self._require_room(session.user_id, book.id, pages, freed)
+        await self.reading_repo.correct_session(
+            session.id, book.id, pages, right.read_on or was.read_on
+        )
+        return ReadingLogResult(
+            action="replace",
+            book=book,
+            pages=pages,
+            progress=await self.reading_repo.get_book_progress(
+                session.user_id, book.id
+            ),
+            corrected=was,
+        )
+
+    async def delete_entry(self, user_id: UUID, entry: EntryRef) -> UndoResult:
+        session = await self._find_entry(user_id, entry)
+        await self.reading_repo.delete_session(session.id)
+        return await self._undone(user_id, "add", session.book_id, session)
+
     async def undo_last_log(self, user_id: UUID) -> UndoResult:
         change = await self.reading_repo.undo_last_change(user_id)
         if change is None:
             raise EntityNotFoundError(
                 "There's nothing to undo — no reading has been logged yet."
             )
+        return await self._undone(
+            user_id, change.action, change.book_id, change.session
+        )
+
+    async def _undone(
+        self,
+        user_id: UUID,
+        action: LogAction,
+        book_id: UUID,
+        session: ReadingSession | None,
+    ) -> UndoResult:
         return UndoResult(
-            action=change.action,
-            session=change.session,
-            book=await self.book_repo.get_by_id(change.book_id),
-            progress=await self.reading_repo.get_book_progress(user_id, change.book_id),
+            action=action,
+            session=session,
+            book=await self.book_repo.get_by_id(book_id),
+            progress=await self.reading_repo.get_book_progress(user_id, book_id),
+        )
+
+    async def _find_entry(
+        self, user_id: UUID, entry: EntryRef, right: EntryRef | None = None
+    ) -> ReadingSession:
+        sessions = await self.reading_repo.get_recent_sessions(
+            user_id, _SEARCHED_SESSIONS
+        )
+        if not sessions:
+            raise EntityNotFoundError("No pages have been logged yet.")
+
+        fitting = [s for s in sessions if _parts(entry) <= _parts(s)]
+        if right:
+            wrong = [s for s in fitting if not _parts(right) <= _parts(s)]
+            fitting = _closest(wrong, right)
+        elif fitting[:1] == sessions[:1] and entry.pages is entry.read_on is None:
+            return fitting[0]
+        if len({frozenset(_parts(s)) for s in fitting}) == 1:
+            return fitting[0]
+
+        book_id = entry.book_id or (right and right.book_id)
+        close = fitting or _closest(
+            sessions, entry.model_copy(update={"book_id": book_id})
+        )
+        choices = [await self._logged(session) for session in close[:_MAX_CHOICES]]
+        raise UnclearEntryError(
+            f"{'More than one entry fits' if fitting else 'No entry fits that'}. "
+            f"{'These are the latest' if fitting else 'The closest'}: "
+            f"{'; '.join(map(str, choices))}. "
+            f"{'Which one do you mean?' if choices[1:] else 'Is that the one?'}",
+            choices,
+        )
+
+    async def _logged(self, session: ReadingSession) -> LoggedEntry:
+        return LoggedEntry(
+            book=await self._require_book(session.book_id),
+            pages=session.pages_read,
+            read_on=session.session_date.date(),
         )
 
     async def get_stats(
@@ -313,6 +407,28 @@ class ReadingService:
         if book is None:
             raise EntityNotFoundError("Book not found.")
         return book
+
+    async def _require_room(
+        self, user_id: UUID, book_id: UUID, pages: int, freed: int = 0
+    ) -> None:
+        book = await self.book_repo.get_by_id(book_id)
+        if not book or book.page_count <= 0:
+            return
+        progress = await self.reading_repo.get_book_progress(user_id, book_id)
+        already_read = (progress.pages_read if progress else 0) - freed
+        remaining = book.page_count - already_read
+
+        if remaining <= 0:
+            raise BusinessLogicError(
+                f"You've already finished '{book.title}' ({book.page_count} pages). "
+                f"Use 'set' to adjust your progress."
+            )
+        if pages > remaining:
+            raise BusinessLogicError(
+                f"'{book.title}' only has {remaining} pages left "
+                f"({already_read}/{book.page_count} read). "
+                f"Try logging {remaining} pages instead."
+            )
 
     async def _require_progress(self, user_id: UUID, book: Book) -> BookProgress:
         progress = await self.reading_repo.get_book_progress(user_id, book.id)

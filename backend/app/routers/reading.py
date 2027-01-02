@@ -1,7 +1,9 @@
 import datetime as dt
+from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
+from pydantic import Field
 
 from app.core.dependencies import (
     get_book_service,
@@ -12,6 +14,7 @@ from app.core.usage_limits import charge_current_user
 from app.routers.books import BookReference
 from app.schemas.models import (
     BookProgress,
+    EntryRef,
     LogAction,
     ProgressFilter,
     ProgressSort,
@@ -34,6 +37,9 @@ class LogReadingRequest(BookReference):
     pages_left: int | None = None
     on_page: int | None = None
     date: dt.date | None = None
+    entry: EntryRef | None = Field(
+        None, description="With replace, the entry to correct if it isn't the last one."
+    )
 
 
 @router.post(
@@ -62,6 +68,7 @@ async def log_reading(
         pages_left=body.pages_left,
         on_page=body.on_page,
         session_date=body.date,
+        entry=body.entry,
     )
 
 
@@ -71,6 +78,15 @@ async def undo_last_log(
     reading_service: ReadingService = Depends(get_reading_service),
 ):
     return await reading_service.undo_last_log(current_user.id)
+
+
+@router.delete("/reading/entry", response_model=UndoResult)
+async def delete_entry(
+    entry: Annotated[EntryRef, Query()],
+    current_user: User = Depends(get_current_user),
+    reading_service: ReadingService = Depends(get_reading_service),
+):
+    return await reading_service.delete_entry(current_user.id, entry)
 
 
 @router.get("/reading/stats", response_model=ReadingStats)

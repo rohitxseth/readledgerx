@@ -46,10 +46,14 @@ CREATE TABLE IF NOT EXISTS reading_removals (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     book_id UUID NOT NULL REFERENCES books(id) ON DELETE CASCADE,
-    action TEXT NOT NULL CHECK (action IN ('set', 'reduce', 'remove')),
+    action TEXT NOT NULL,
     sessions JSONB NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE reading_removals DROP CONSTRAINT IF EXISTS reading_removals_action_check;
+ALTER TABLE reading_removals ADD CONSTRAINT reading_removals_action_check
+    CHECK (action IN ('set', 'reduce', 'remove', 'replace'));
 
 CREATE INDEX IF NOT EXISTS idx_reading_removals_user_id ON reading_removals(user_id);
 
