@@ -31,6 +31,7 @@ from app.chat.tools import (
     as_meant,
     execute_tool,
     last_log_after,
+    with_days_ago,
 )
 from app.schemas.chat import ChatActionData, ChatRequest
 
@@ -94,13 +95,17 @@ def _last_week() -> str:
     yesterday, *earlier = (
         f"{today - timedelta(days=ago):%A %Y-%m-%d}" for ago in range(1, 8)
     )
-    return f"Yesterday was {yesterday}. The days before it: {', '.join(earlier)}."
+    counted = (f"{ago} days ago {day}" for ago, day in enumerate(earlier, start=2))
+    return f"Yesterday was {yesterday}, {', '.join(counted)}."
 
 
 def _replay(calls: list[dict], turn: int) -> list[BaseMessage]:
     if not calls:
         return []
-    calls = [{**call, "id": f"{turn}.{i}"} for i, call in enumerate(calls)]
+    calls = [
+        {**call, "args": with_days_ago(call["args"]), "id": f"{turn}.{i}"}
+        for i, call in enumerate(calls)
+    ]
     made = [{key: call[key] for key in ("name", "args", "id")} for call in calls]
     return [
         AIMessage(content="", tool_calls=made),
@@ -255,13 +260,15 @@ class RouterAgent:
     async def _run_tools(
         self, response: AIMessage, messages: list[BaseMessage], alone: bool
     ) -> list[dict]:
-        already_run = [(call["name"], call["args"]) for call in self.calls]
+        already_run = [
+            (call["name"], call["args"]) for call in self.calls if not call["failed"]
+        ]
         messages.append(response)
 
         results = []
         for call in response.tool_calls:
             name, args = call["name"], as_meant(call["args"], self.context)
-            ready, failed = "", False
+            ready, failed, again = "", False, False
             last_log = self.context["last_log"]
             already_undone = (
                 name == "undo_last_log"
@@ -275,7 +282,7 @@ class RouterAgent:
                 try:
                     result = await execute_tool(name, args, self.context)
                 except TryAgain as advice:
-                    outcome = str(advice)
+                    outcome, failed, again = str(advice), True, True
                 else:
                     await self._show(name, result, alone)
                     results.append(result)
@@ -289,6 +296,7 @@ class RouterAgent:
                     "args": args,
                     "outcome": outcome,
                     "failed": failed,
+                    "again": again,
                 }
                 self.calls.append(made)
                 self.context["last_log"] = last_log_after(

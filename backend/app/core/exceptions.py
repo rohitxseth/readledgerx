@@ -23,6 +23,7 @@ class UnclearEntryError(BusinessLogicError):
         listed = "; ".join(map(str, entries))
         super().__init__(f"{found}. The closest: {listed}. {ask}")
         self.entries = entries
+        self.all_fit = all_fit
 
 
 class BookResolutionError(EntityNotFoundError):
