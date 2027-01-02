@@ -6,6 +6,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
+from starlette.datastructures import Headers
+from starlette.exceptions import HTTPException
+from starlette.types import Scope
 
 from app.core.exceptions import (
     AuthenticationError,
@@ -24,7 +27,14 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-app = FastAPI(title="ReadLedger API")
+app = FastAPI(
+    title="ReadLedger API",
+    version="1.0.0",
+    description=(
+        "The same operations as the chat, through the same services. To try them here, "
+        "run `POST /auth/demo`, copy the `token` and paste it under **Authorize**."
+    ),
+)
 
 app.add_middleware(
     CORSMiddleware,
@@ -59,13 +69,13 @@ app.include_router(books.router)
 app.include_router(reading.router)
 
 
-@app.get("/livez")
+@app.get("/livez", tags=["health"])
 async def livez():
     """Is the process up? Leaves the database alone so it can scale to zero."""
     return {"status": "ok"}
 
 
-@app.get("/health")
+@app.get("/health", tags=["health"])
 async def health():
     try:
         async with async_engine.connect() as conn:
@@ -76,10 +86,35 @@ async def health():
     return {"status": "healthy", "database": "connected"}
 
 
+_PAGE_HEADERS = {
+    "Content-Security-Policy": (
+        "default-src 'self'; img-src 'self' https: data:; connect-src 'self' ws: wss:; "
+        "object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+    ),
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+    "Strict-Transport-Security": "max-age=31536000",
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+}
+
+
 class Frontend(StaticFiles):
+    async def get_response(self, path: str, scope: Scope) -> Response:
+        try:
+            return await super().get_response(path, scope)
+        except HTTPException as error:
+            accepts = Headers(scope=scope).get("accept", "")
+            if error.status_code != 404 or "text/html" not in accepts:
+                raise
+            page = await super().get_response("index.html", scope)
+            if page.status_code == 200:
+                page.status_code = 404
+            return page
+
     def file_response(self, full_path, *args, **kwargs) -> Response:
         response = super().file_response(full_path, *args, **kwargs)
         has_hashed_name = Path(full_path).parent.name == "assets"
+        response.headers.update(_PAGE_HEADERS)
         response.headers["Cache-Control"] = (
             "public, max-age=31536000, immutable" if has_hashed_name else "no-cache"
         )

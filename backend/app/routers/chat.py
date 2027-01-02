@@ -33,7 +33,7 @@ from app.services.reading_service import ReadingService
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/chat")
+router = APIRouter(prefix="/chat", tags=["chat"])
 
 
 @router.get("/suggestions")

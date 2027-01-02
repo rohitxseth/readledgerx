@@ -3,108 +3,150 @@ import uuid
 
 import pytest
 
-from app.services.book_service import BookService
+from app.core.exceptions import (
+    BookResolutionError,
+    EntityNotFoundError,
+    ExternalServiceError,
+)
+from app.schemas.models import NormalizedQuery
+from app.services.book_service import DEFAULT_PAGE_COUNT, BookService
 from tests.conftest import FakeBookRepository, FakeSearchClient, make_book
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
 
-def _make_service(repo=None, search=None):
-    """Wire a BookService with fake deps. No DB, no HTTP."""
+class _Librarian:
+    def __init__(self, title=None, author=None, is_book=True, picks=0):
+        self.named = title and NormalizedQuery(title=title, author=author, is_valid_book_query=is_book)
+        self.picks = picks
+        self.asked = []
+
+    async def normalize_query(self, raw_query):
+        self.asked.append(f"name {raw_query}")
+        return self.named
+
+    async def select_best_match(self, raw_query, results):
+        self.asked.append(f"select {raw_query}")
+        return results[self.picks] if 0 <= self.picks < len(results) else None
+
+
+def _make_service(repo=None, search=None, librarian=None):
     return BookService(
         repo=repo or FakeBookRepository(),
         search_client=search or FakeSearchClient(),
-        intelligence=_NoOpIntelligence(),
+        intelligence=librarian or _Librarian(),
     )
 
 
-class _NoOpIntelligence:
-    """Intelligence that does nothing — skips LLM calls in unit tests."""
-
-    async def normalize_query(self, raw_query: str):
-        return None  # tells BookService to use the raw query as-is
-
-    async def select_best_match(self, raw_query, results):
-        return results[0] if results else None
+KALAM = make_book(title="Wings of Fire", authors=["A. P. J. Abdul Kalam"], google_books_id="kalam")
+DRAGONS = make_book(title="Wings of Fire", authors=["Tui T. Sutherland"], google_books_id="dragons")
+HOBBIT = make_book(title="The Hobbit", authors=["J. R. R. Tolkien"], google_books_id="hobbit")
+IT = make_book(title="It", authors=["Stephen King"], google_books_id="it")
 
 
 # ---------------------------------------------------------------------------
-# Tests
+# resolve_book() — from a title to one exact book
 # ---------------------------------------------------------------------------
 
-async def test_returns_cached_book_without_hitting_search():
-    """If the book is already in the DB, the search client is never called."""
-    existing = make_book(title="Dune")
-    repo = FakeBookRepository(books=[existing])
-    search = FakeSearchClient(results=[])  # would return nothing if called
+async def test_a_known_author_needs_one_search_and_no_llm():
+    librarian, search = _Librarian(), FakeSearchClient([DRAGONS, KALAM])
+    service = _make_service(search=search, librarian=librarian)
 
-    service = _make_service(repo=repo, search=search)
-    result = await service.resolve_book("Dune")
+    result = await service.resolve_book("Wings of Fire", "A.P.J. Abdul Kalam")
 
-    assert result is not None
+    assert result.google_books_id == "kalam"
+    assert search.queries == ["Wings of Fire A.P.J. Abdul Kalam"] and not librarian.asked
+
+
+async def test_a_title_inside_another_title_is_not_that_book():
+    service = _make_service(search=FakeSearchClient([HOBBIT, IT]))
+
+    assert (await service.resolve_book("It", "Stephen King")).google_books_id == "it"
+
+
+async def test_without_an_author_the_llm_says_who_wrote_it():
+    librarian, search = _Librarian("Dune", "Frank Herbert"), FakeSearchClient([make_book(title="Dune")])
+    result = await _make_service(search=search, librarian=librarian).resolve_book("doon")
+
     assert result.title == "Dune"
-    assert search.last_query is None  # search was never called
+    assert (librarian.asked, search.queries) == (["name doon"], ["Dune Frank Herbert"])
 
 
-async def test_falls_back_to_search_when_not_in_db():
-    """Cache miss → search client is called with the query."""
-    remote_book = make_book(title="The Hobbit", google_books_id="abc123")
-    search = FakeSearchClient(results=[remote_book])
+async def test_something_that_is_not_a_book_is_never_searched_for():
+    search = FakeSearchClient([HOBBIT])
+    service = _make_service(search=search, librarian=_Librarian("hello", is_book=False))
 
-    service = _make_service(search=search)
-    result = await service.resolve_book("The Hobbit")
-
-    assert result is not None
-    assert result.title == "The Hobbit"
-    assert search.last_query == "The Hobbit"
+    assert await service.resolve_book("hello") is None
+    assert not search.queries
 
 
-async def test_saves_book_to_db_after_search():
-    """After finding a book via search, it gets persisted so the next lookup hits cache."""
-    remote_book = make_book(title="Atomic Habits")
+async def test_a_book_the_first_search_misses_gets_a_narrower_one():
+    becoming = make_book(title="Becoming", authors=["Michelle Obama"], google_books_id="becoming")
+    summary = make_book(title="Summary of Becoming", authors=["Read"], google_books_id="summary")
+
+    class Search(FakeSearchClient):
+        async def search_books(self, query, search_by=None, author=None, max_results=10):
+            await super().search_books(query, search_by, author)
+            return [becoming] if author else [summary]
+
+    librarian, search = _Librarian(), Search()
+    result = await _make_service(search=search, librarian=librarian).resolve_book("Becoming", "Michelle Obama")
+
+    assert result.google_books_id == "becoming"
+    assert search.queries == ["Becoming Michelle Obama", "Becoming by Michelle Obama"]
+    assert not librarian.asked
+
+
+async def test_the_llm_chooses_when_no_result_has_the_title():
+    godaan = make_book(title="Munshi Premchand's Godaan", authors=["Premacanda"], google_books_id="godaan")
+    librarian = _Librarian(picks=1)
+    service = _make_service(search=FakeSearchClient([HOBBIT, godaan]), librarian=librarian)
+
+    result = await service.resolve_book("Godaan", "Munshi Premchand")
+
+    assert result.google_books_id == "godaan"
+    assert librarian.asked == ["select Godaan by Munshi Premchand"]
+
+
+@pytest.mark.parametrize("results", [[], [HOBBIT]])
+async def test_nothing_that_fits_means_no_book(results):
+    service = _make_service(search=FakeSearchClient(results), librarian=_Librarian(picks=-1))
+    assert await service.resolve_book("xyzzy", "Nobody") is None
+
+
+async def test_a_book_is_stored_once():
     repo = FakeBookRepository()
-    search = FakeSearchClient(results=[remote_book])
+    service = _make_service(repo=repo, search=FakeSearchClient([HOBBIT]))
 
-    service = _make_service(repo=repo, search=search)
-    await service.resolve_book("Atomic Habits")
+    first, again = [await service.resolve_book("The Hobbit", "Tolkien") for _ in range(2)]
 
-    # should now be in the repo
-    cached = await repo.get_by_title("Atomic Habits")
-    assert cached is not None
+    assert first.id == again.id and len(repo._books) == 1
 
 
-async def test_returns_none_when_search_finds_nothing():
-    """No DB hit + empty search results → None, not an exception."""
-    service = _make_service(search=FakeSearchClient(results=[]))
-    result = await service.resolve_book("xyzzy nonsense query 12345")
-    assert result is None
+async def test_a_book_without_a_length_is_stored_with_a_likely_one():
+    search = FakeSearchClient([make_book(title="Dune", page_count=0)])
+    result = await _make_service(search=search).resolve_book("Dune", "Frank Herbert")
+
+    assert result.page_count == DEFAULT_PAGE_COUNT
 
 
-async def test_deduplication_by_volume_id():
-    """If search returns a book that's already in DB by volume_id, don't create a duplicate."""
-    volume_id = "gbooks_vol_999"
-    existing = make_book(title="Sapiens", google_books_id=volume_id)
-    repo = FakeBookRepository(books=[existing])
+class _NoGoogle(FakeSearchClient):
+    async def search_books(self, *args, **kwargs):
+        raise ExternalServiceError("Google Books", "Request timed out")
 
-    # search returns the same book (by volume_id), but with a slightly different title
-    remote = make_book(title="Sapiens: A Brief History", google_books_id=volume_id)
-    search = FakeSearchClient(results=[remote])
 
-    service = _make_service(repo=repo, search=search)
-    result = await service.resolve_book("Sapiens")
+async def test_stored_books_still_work_while_google_does_not():
+    service = _make_service(repo=FakeBookRepository([DRAGONS, KALAM]), search=_NoGoogle())
 
-    # should return the already-stored version, not create a new row
-    assert result.title == "Sapiens"
-    assert len(repo._books) == 1
+    assert (await service.resolve_book("Wings of Fire", "Abdul Kalam")).google_books_id == "kalam"
+    with pytest.raises(ExternalServiceError):
+        await service.resolve_book("The Hobbit", "J. R. R. Tolkien")
 
 
 # ---------------------------------------------------------------------------
 # Resolving against results the user was just shown
 #
 # Regression cover for the edition-mismatch bug: searching "ayn rand" showed
-# The Fountainhead at 740 pages, but then typing "The Fountainhead" re-ran the
-# whole pipeline against a normalized query and tracked a 754-page volume.
+# The Fountainhead at 740 pages, but then typing "The Fountainhead" looked it up
+# again and tracked a 754-page volume.
 # ---------------------------------------------------------------------------
 
 def _as_shown(book):
@@ -114,175 +156,49 @@ def _as_shown(book):
     return data
 
 
-async def test_recent_result_wins_over_pipeline():
-    """A title naming a shown result resolves to that volume, not a fresh search."""
-    shown = make_book(title="The Fountainhead", google_books_id="vol_740", page_count=740)
-    different_edition = make_book(
-        title="The Fountainhead", google_books_id="vol_754", page_count=754
-    )
-    search = FakeSearchClient(results=[different_edition])
-
-    service = _make_service(search=search)
-    result = await service.resolve_book(
-        "The Fountainhead", recent_results=[_as_shown(shown)]
-    )
-
-    assert result.google_books_id == "vol_740"
-    assert result.page_count == 740
-    assert search.last_query is None  # the pipeline never ran
+FOUNTAINHEAD = make_book(
+    title="The Fountainhead", authors=["Ayn Rand"], google_books_id="vol_740", page_count=740
+)
 
 
-async def test_recent_result_matches_case_insensitive_partial_title():
-    """Users retype titles loosely; "fountainhead" should still match."""
-    shown = make_book(title="The Fountainhead", google_books_id="vol_740", page_count=740)
-    service = _make_service(search=FakeSearchClient(results=[]))
-
-    result = await service.resolve_book("fountainhead", recent_results=[_as_shown(shown)])
-
-    assert result is not None
-    assert result.google_books_id == "vol_740"
-
-
-async def test_recent_result_matches_when_query_is_longer_than_title():
-    """"The Fountainhead by Ayn Rand" should match the shown "The Fountainhead"."""
-    shown = make_book(title="The Fountainhead", google_books_id="vol_740")
-    service = _make_service(search=FakeSearchClient(results=[]))
-
-    result = await service.resolve_book(
-        "The Fountainhead by Ayn Rand", recent_results=[_as_shown(shown)]
-    )
-
-    assert result is not None
-    assert result.google_books_id == "vol_740"
-
-
-async def test_recent_result_persists_new_volume():
-    """A shown book that isn't stored yet gets created, once."""
-    shown = make_book(title="The Fountainhead", google_books_id="vol_740", page_count=740)
-    repo = FakeBookRepository()
-
-    service = _make_service(repo=repo)
-    result = await service.resolve_book(
-        "The Fountainhead", recent_results=[_as_shown(shown)]
-    )
-
-    assert result.google_books_id == "vol_740"
-    assert len(repo._books) == 1
-
-
-async def test_recent_result_reuses_stored_volume_without_duplicating():
-    """If that volume is already stored, return the stored row."""
-    stored = make_book(title="The Fountainhead", google_books_id="vol_740", page_count=740)
-    repo = FakeBookRepository(books=[stored])
-    shown = make_book(title="The Fountainhead", google_books_id="vol_740", page_count=740)
-
-    service = _make_service(repo=repo)
-    result = await service.resolve_book(
-        "The Fountainhead", recent_results=[_as_shown(shown)]
-    )
-
-    assert result.id == stored.id
-    assert len(repo._books) == 1
-
-
-async def test_unrelated_recent_results_fall_back_to_pipeline():
-    """Recent results for other books must not hijack an unrelated title."""
-    shown = make_book(title="Letters of Ayn Rand", google_books_id="vol_letters")
-    found = make_book(title="Dune", google_books_id="vol_dune")
-    search = FakeSearchClient(results=[found])
-
-    service = _make_service(search=search)
-    result = await service.resolve_book("Dune", recent_results=[_as_shown(shown)])
-
-    assert result.google_books_id == "vol_dune"
-    assert search.last_query == "Dune"  # pipeline did run
-
-
-async def test_id_only_recent_entry_falls_back_when_volume_unknown():
-    """A button payload carrying only an unknown id must not crash or win.
-
-    _resolve_book prepends {"google_books_id": ..., "title": ...} for a clicked
-    button. If that volume isn't stored, there isn't enough data to rebuild a
-    Book, so resolution must fall through to the pipeline.
-    """
-    found = make_book(title="Dune", google_books_id="vol_dune")
-    search = FakeSearchClient(results=[found])
-
-    service = _make_service(search=search)
-    result = await service.resolve_book(
-        "Dune", recent_results=[{"google_books_id": "vol_never_seen", "title": "Dune"}]
-    )
-
-    assert result.google_books_id == "vol_dune"
-    assert search.last_query == "Dune"
-
-
-async def test_empty_recent_results_behave_like_before():
-    """No recent results → unchanged behaviour."""
-    found = make_book(title="Dune", google_books_id="vol_dune")
-    search = FakeSearchClient(results=[found])
-
-    service = _make_service(search=search)
-    assert (await service.resolve_book("Dune", recent_results=[])).title == "Dune"
-    assert (await service.resolve_book("Dune", recent_results=None)).title == "Dune"
-
-
-async def test_recent_result_does_not_hijack_a_shorter_distinct_title():
-    """Searching "Dune Messiah" must not capture a later question about "Dune".
-
-    "Dune" is a substring of "Dune Messiah", but it names a different book.
-    Stage 0 should decline and let the DB lookup answer.
-    """
-    real_dune = make_book(title="Dune", google_books_id="vol_dune")
-    repo = FakeBookRepository(books=[real_dune])
-    shown = make_book(title="Dune Messiah", google_books_id="vol_messiah")
-    search = FakeSearchClient(results=[])
-
+@pytest.mark.parametrize("title", ["The Fountainhead", "fountainhead"])
+async def test_a_book_they_were_just_shown_is_that_edition(title):
+    other = make_book(title="The Fountainhead", google_books_id="vol_754", page_count=754)
+    search, repo = FakeSearchClient([other]), FakeBookRepository()
     service = _make_service(repo=repo, search=search)
-    result = await service.resolve_book("Dune", recent_results=[_as_shown(shown)])
+
+    result = await service.resolve_book(title, "Ayn Rand", [_as_shown(FOUNTAINHEAD)])
+    again = await service.resolve_book(title, "Ayn Rand", [_as_shown(FOUNTAINHEAD)])
+
+    assert (result.google_books_id, result.page_count) == ("vol_740", 740)
+    assert again.id == result.id and len(repo._books) == 1
+    assert not search.queries
+
+
+@pytest.mark.parametrize("shown", [
+    make_book(title="Letters of Ayn Rand", google_books_id="letters"),
+    make_book(title="Dune Messiah", google_books_id="messiah"),
+    make_book(title="Dune", authors=["Kevin J. Anderson"], google_books_id="comic"),
+])
+async def test_another_book_on_screen_is_not_the_one_they_named(shown):
+    search = FakeSearchClient([make_book(title="Dune", google_books_id="vol_dune")])
+    result = await _make_service(search=search).resolve_book("Dune", "Frank Herbert", [_as_shown(shown)])
 
     assert result.google_books_id == "vol_dune"
 
 
-async def test_recent_result_still_matches_a_substantial_partial_title():
-    """The guard must not break "fountainhead" -> "The Fountainhead"."""
-    shown = make_book(title="The Fountainhead", google_books_id="vol_740")
-    service = _make_service(search=FakeSearchClient(results=[]))
+async def test_a_shown_book_with_too_little_data_is_looked_up():
+    search = FakeSearchClient([make_book(title="Dune", google_books_id="vol_dune")])
+    shown = [{"google_books_id": "vol_never_seen", "title": "Dune"}]
 
-    result = await service.resolve_book("fountainhead", recent_results=[_as_shown(shown)])
-    assert result.google_books_id == "vol_740"
+    result = await _make_service(search=search).resolve_book("Dune", "Frank Herbert", shown)
 
-
-async def test_recent_result_prefers_the_most_specific_contained_title():
-    """With both remembered, "Dune Messiah ..." should pick Dune Messiah."""
-    dune = make_book(title="Dune", google_books_id="vol_dune")
-    messiah = make_book(title="Dune Messiah", google_books_id="vol_messiah")
-    service = _make_service(search=FakeSearchClient(results=[]))
-
-    result = await service.resolve_book(
-        "Dune Messiah by Frank Herbert",
-        recent_results=[_as_shown(dune), _as_shown(messiah)],
-    )
-    assert result.google_books_id == "vol_messiah"
-
-
-async def test_exact_match_beats_a_longer_remembered_title():
-    dune = make_book(title="Dune", google_books_id="vol_dune")
-    messiah = make_book(title="Dune Messiah", google_books_id="vol_messiah")
-    service = _make_service(search=FakeSearchClient(results=[]))
-
-    result = await service.resolve_book(
-        "Dune", recent_results=[_as_shown(messiah), _as_shown(dune)]
-    )
     assert result.google_books_id == "vol_dune"
 
 
 # ---------------------------------------------------------------------------
 # resolve() — the single entry point both adapters use
 # ---------------------------------------------------------------------------
-
-from app.core.exceptions import BookResolutionError, EntityNotFoundError  # noqa: E402
-
 
 async def test_resolve_prefers_an_explicit_volume_id_over_the_title():
     """The id is the stronger reference: it names one edition exactly."""
@@ -302,23 +218,35 @@ READER = uuid.uuid4()
 
 @pytest.mark.parametrize("title", ["The Hobbit", "the hobbit"])
 async def test_a_title_the_reader_tracks_means_their_edition(title):
-    stored = make_book(title="The Hobbit", google_books_id="vol_292", page_count=292)
+    found = make_book(title="The Hobbit", google_books_id="vol_292", page_count=292)
     tracked = make_book(title="The Hobbit", google_books_id="vol_329", page_count=329)
-    repo = FakeBookRepository([tracked, stored])
+    repo = FakeBookRepository([tracked])
     repo.tracked = {READER: [tracked]}
-    service = _make_service(repo=repo)
+    service = _make_service(repo=repo, search=FakeSearchClient([found]))
 
     assert await service.resolve(title, reader_id=READER) is tracked
-    assert await service.resolve(title, reader_id=uuid.uuid4()) is stored
-    assert await service.resolve(title, volume_id="vol_292", reader_id=READER) is stored
+    assert (await service.resolve(title, reader_id=uuid.uuid4())).id == found.id
+    assert (await service.resolve(title, volume_id="vol_292", reader_id=READER)).id == found.id
 
 
 async def test_tracking_a_sequel_does_not_capture_the_first_book():
-    first, sequel = make_book(title="Dune"), make_book(title="Dune Messiah")
-    repo = FakeBookRepository([first, sequel])
+    first, sequel = make_book(title="Dune"), make_book(title="Dune Messiah", google_books_id="vol_2")
+    repo = FakeBookRepository([sequel])
     repo.tracked = {READER: [sequel]}
+    service = _make_service(repo=repo, search=FakeSearchClient([first]))
 
-    assert await _make_service(repo=repo).resolve("Dune", reader_id=READER) is first
+    assert (await service.resolve("Dune", reader_id=READER)).id == first.id
+
+
+async def test_a_book_they_track_is_not_its_namesake():
+    repo = FakeBookRepository([DRAGONS])
+    repo.tracked = {READER: [DRAGONS]}
+    service = _make_service(repo=repo, search=FakeSearchClient([DRAGONS, KALAM]))
+
+    theirs = await service.resolve("Wings of Fire", reader_id=READER)
+    other = await service.resolve("Wings of Fire", author="Abdul Kalam", reader_id=READER)
+
+    assert (theirs.google_books_id, other.google_books_id) == ("dragons", "kalam")
 
 
 async def test_a_book_picked_from_a_list_keeps_the_page_count_it_was_shown_with():

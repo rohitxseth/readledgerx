@@ -32,14 +32,17 @@ def _as_external_service_error() -> Iterator[None]:
 
 class GoogleBooksClient:
     BASE_URL = "https://www.googleapis.com/books/v1/volumes"
-    # Some volumes have no pageCount, and progress needs a nonzero total.
-    DEFAULT_PAGE_COUNT = 500
 
     async def search_books(
-        self, query: str, search_by: str | None = None, max_results: int = 10
+        self,
+        query: str,
+        search_by: str | None = None,
+        author: str | None = None,
+        max_results: int = 10,
     ) -> list[Book]:
+        by = f" {_SEARCH_PREFIXES['author']}{author}" if author else ""
         params = {
-            "q": _SEARCH_PREFIXES.get(search_by, "") + query,
+            "q": _SEARCH_PREFIXES.get(search_by, "") + query + by,
             "maxResults": max_results,
         }
         with _as_external_service_error():
@@ -50,7 +53,7 @@ class GoogleBooksClient:
                 response.raise_for_status()
                 items = response.json().get("items", [])
                 return [
-                    self._to_book(item)
+                    BookMapper.from_google_books(item, uuid4())
                     for item in items
                     if item.get("volumeInfo", {}).get("language") == "en"
                 ]
@@ -65,7 +68,7 @@ class GoogleBooksClient:
                 if response.status_code == 404:
                     return None
                 response.raise_for_status()
-                return self._to_book(response.json())
+                return BookMapper.from_google_books(response.json(), uuid4())
 
     @staticmethod
     def _auth_headers() -> dict[str, str]:
@@ -73,11 +76,3 @@ class GoogleBooksClient:
         if settings.google_books_api_key:
             return {"X-Goog-Api-Key": settings.google_books_api_key}
         return {}
-
-    def _to_book(self, item: dict) -> Book:
-        # One normalisation for both paths, so a volume gets the same page count
-        # whether it arrived via search or via a direct lookup.
-        book = BookMapper.from_google_books(item, uuid4())
-        if book.page_count <= 0:
-            book.page_count = self.DEFAULT_PAGE_COUNT
-        return book

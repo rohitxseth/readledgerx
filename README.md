@@ -17,6 +17,7 @@ FastAPI · LangChain · OpenAI · PostgreSQL · React · WebSockets · Docker
 - Suggests what to read next: *"something like Dune, but shorter"*.
 - Talks about books and searches for them: *"is Dune worth sticking with?"*, *"books by Ayn Rand"*.
 - Types its replies live, and shows cards only when there is something to look at or choose from.
+- Replies in the language you write in: *"maine aaj Dune ke 15 pages padhe"*, *"leí 20 páginas de Dune"*.
 - Suggests what you may want to say next, from the conversation and your own reading: *"Is it hard to get into?"*, *"I read 20 pages of Dune"*, *"Undo that"*.
 - Offers the same operations as a REST API, documented at `/docs`.
 
@@ -37,27 +38,27 @@ The chat agent and the REST API are two adapters over the same services. The ser
 The model decides what you mean. Python decides what is true:
 
 - **Only your own reading is saved.** Before saving, the model has to state what the message was. Python refuses plans, opinions and other people's reading, so *"my friend read 100 pages of Dune"* changes nothing.
-- **Numbers are checked as they are typed.** A number that isn't in the conversation or the data never reaches the screen.
+- **Numbers are checked as they are typed.** A number that isn't in the conversation or the data never reaches the screen, unless it's a year, such as when a book came out.
 - **Nothing is saved twice.** Each reply is stored with the tool calls behind it, so the model knows what is already done.
 - **Corrections are exact.** *"Oops, I meant Atomic Habits"* moves the entry and puts the wrong book back as it was. If the new entry doesn't fit, nothing changes.
 - **Suggestions have to exist.** A suggested book is looked up first, and shown only if the title and author match.
-- **Loose titles become one exact book.** *"harry potter 1"* is matched in six stages, cheapest first. The LLM is asked only after the database has failed, and it can only pick from real search results.
+- **Loose titles become one exact book.** *"harry potter 1"* becomes a title and an author, and a search result has to match both. Booklets and odd editions with the same title are skipped. The LLM can say which book is meant, but never make one up.
 - **Every turn ends.** A message gets at most three LLM calls, and the last one can't use tools.
 
 [DESIGN.md](./DESIGN.md) explains each decision, what it costs and when I would change it.
 
 ## Tests and evals
 
-517 backend tests and 55 frontend tests run in CI, with no database, network or LLM. One suite runs every shared operation through both the chat agent and the REST API and checks that the results match.
+581 backend tests and 56 frontend tests run in CI, with no database, network or LLM. One suite runs every shared operation through both the chat agent and the REST API and checks that the results match.
 
-Those tests use a scripted model, so they can't say whether the agent understands people. The evals can. They run 327 conversations through the real model, against a real database, and compare what was saved, said and shown with the right answer.
+Those tests use a scripted model, so they can't say whether the agent understands people. The evals can. They run 356 conversations through the real model, against a real database, and compare what was saved, said and shown with the right answer.
 
 | Last run, `gpt-6-luna` | |
 |---|---:|
-| Conversations handled correctly | 325 of 327 |
-| Median time to the first words or card | 0.7 s |
-| Median time to a full reply with its suggestions | 1.5 s |
-| Replies that type out live | 96% |
+| Conversations handled correctly | 353 of 356 |
+| Median time to the first words or card | 0.8 s |
+| Median time to a full reply with its suggestions | 1.6 s |
+| Replies that type out live | 95% |
 
 That flatters it, because the prompt and the checks were tuned on most of these conversations. On 44 that neither version had seen, the first version of the agent got 60% right and the redesigned one 95%.
 
@@ -66,7 +67,7 @@ cd backend && uv run pytest
 cd frontend && npm install && npm test
 ```
 
-The evals need an API key and an empty database of their own. A full run takes about two minutes and costs about five US cents.
+The evals need an API key and an empty database of their own. A full run takes about three minutes and costs about seven US cents.
 
 ```bash
 docker compose exec postgres-db createdb -U user evals
@@ -96,7 +97,7 @@ This is the container that runs in production. FastAPI serves the API, the WebSo
 <details>
 <summary>Live reload while coding</summary>
 
-You need Python 3.12+, [uv](https://docs.astral.sh/uv/) and Node 20+.
+You need Python 3.12+, [uv](https://docs.astral.sh/uv/) and Node 24.
 
 ```bash
 docker compose up -d postgres-db

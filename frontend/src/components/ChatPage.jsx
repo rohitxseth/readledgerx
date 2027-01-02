@@ -35,13 +35,11 @@ function ChatPage({ onLogout, onSignUp }) {
     if (!isLoading && !touchScreen()) inputRef.current?.focus();
   }, [messages, isLoading]);
 
-  function handleSend(text) {
-    if (sendMessage(text)) setInput("");
-  }
-
   const onSubmit = (e) => {
     e.preventDefault();
-    handleSend(input);
+    if (!sendMessage(input)) return;
+    setInput("");
+    if (touchScreen()) inputRef.current?.blur();
   };
 
   const chips = suggestions.map((suggestion, index) => {
@@ -53,7 +51,7 @@ function ChatPage({ onLogout, onSignUp }) {
         onClick={() => {
           if (action === "sign_up") onSignUp();
           else if (action) sendAction(action, payload, label);
-          else handleSend(suggestion);
+          else sendMessage(suggestion);
         }}
         disabled={!connected}
       >
@@ -63,7 +61,7 @@ function ChatPage({ onLogout, onSignUp }) {
   });
 
   return (
-    <div className="chat-container">
+    <main className="chat-container">
       <div className="logo-header">
         <Icon name="book-open" className="book-icon" />
         <h1 className="logo-text">ReadLedger</h1>
@@ -83,7 +81,7 @@ function ChatPage({ onLogout, onSignUp }) {
         </p>
       )}
 
-      <div className="messages">
+      <div className="messages" role="log" aria-busy={isLoading} tabIndex={0}>
         {messages.length === 0 && suggestions.length > 0 && (
           <div className="empty-state">
             <p className="empty-state__title">
@@ -106,7 +104,7 @@ function ChatPage({ onLogout, onSignUp }) {
                 {msg.elements.length > 0 && (
                   <BduiRenderer
                     element={{ type: "composite", elements: msg.elements }}
-                    onSend={handleSend}
+                    onSend={sendMessage}
                     typing={msg._streaming}
                   />
                 )}
@@ -145,7 +143,8 @@ function ChatPage({ onLogout, onSignUp }) {
           maxLength={MAX_MESSAGE_CHARS}
           onChange={(e) => setInput(e.target.value)}
           placeholder={connected ? "Message ReadLedger..." : "Connecting..."}
-          disabled={isLoading || !connected}
+          aria-label="Message"
+          disabled={!connected}
         />
         <button
           type="submit"
@@ -154,7 +153,7 @@ function ChatPage({ onLogout, onSignUp }) {
           Send
         </button>
       </form>
-    </div>
+    </main>
   );
 }
 

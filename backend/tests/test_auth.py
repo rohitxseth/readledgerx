@@ -26,7 +26,7 @@ USER_ID = uuid4()
 # ---------------------------------------------------------------------------
 
 def test_token_round_trip():
-    svc = TokenService("test-secret")
+    svc = TokenService("test-secret" * 3)
     token = svc.create_token(USER_ID)
     payload = svc.decode_token(token)
     assert payload is not None
@@ -34,28 +34,28 @@ def test_token_round_trip():
 
 
 def test_expired_token_returns_none():
-    svc = TokenService("test-secret")
+    svc = TokenService("test-secret" * 3)
     token = svc.create_token(USER_ID, timedelta(seconds=-1))
     assert svc.decode_token(token) is None
 
 
 def test_tampered_token_returns_none():
-    svc = TokenService("test-secret")
+    svc = TokenService("test-secret" * 3)
     token = svc.create_token(USER_ID)
     tampered = token[:-4] + "XXXX"
     assert svc.decode_token(tampered) is None
 
 
 def test_wrong_secret_returns_none():
-    svc_a = TokenService("secret-a")
-    svc_b = TokenService("secret-b")
+    svc_a = TokenService("secret-a" * 4)
+    svc_b = TokenService("secret-b" * 4)
     token = svc_a.create_token(USER_ID)
     assert svc_b.decode_token(token) is None
 
 
 def test_a_digest_depends_on_the_value_and_the_secret():
-    svc_a = TokenService("secret-a")
-    svc_b = TokenService("secret-b")
+    svc_a = TokenService("secret-a" * 4)
+    svc_b = TokenService("secret-b" * 4)
     digests = {svc_a.digest("1"), svc_a.digest("2"), svc_b.digest("1")}
     assert len(digests) == 3
     assert svc_a.digest("1") == svc_a.digest("1")
@@ -97,7 +97,7 @@ async def test_a_code_only_works_for_the_email_it_was_sent_to(auth):
 async def test_only_a_keyed_hash_of_the_code_is_stored(auth):
     service, codes, inbox = auth
     await service.send_code(EMAIL)
-    other_key = AuthService(codes, FakeEmailClient(), TokenService(secret_key="other"))
+    other_key = AuthService(codes, FakeEmailClient(), TokenService("another-one" * 3))
 
     assert inbox[EMAIL] not in codes.codes[EMAIL].model_dump_json()
     assert await other_key.check_code(EMAIL, inbox[EMAIL]) is False

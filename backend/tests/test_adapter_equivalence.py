@@ -210,6 +210,20 @@ async def test_track_by_volume_id(monkeypatch):
     assert r.json()["progress"] == card(a)
 
 
+async def test_the_author_reaches_the_lookup_from_both(monkeypatch):
+    rest_world, agent_world = World(), World()
+    book = {"title": "Dune", "author": "Frank Herbert"}
+
+    await via_rest(rest_world, "POST", "/books/track", json=book)
+    await via_rest(rest_world, "POST", "/reading/log", json={**book, "pages": 5})
+    args = {"book_title": "Dune", "author": "Frank Herbert"}
+    await via_agent(agent_world, monkeypatch, "start_tracking", args)
+    await via_agent(agent_world, monkeypatch, "log_reading", {**args, "pages": 5})
+
+    for world in (rest_world, agent_world):
+        assert [kwargs["author"] for _, _, kwargs in world.books.calls] == ["Frank Herbert"] * 2
+
+
 async def test_tracking_twice_is_idempotent_in_both(monkeypatch):
     rest_world, agent_world = World(), World()
     await rest_world.seed(DUNE, 0)
@@ -316,6 +330,26 @@ async def test_a_correction_says_what_it_changed_to(monkeypatch, right, named):
         world, monkeypatch, "log_reading", {"book_title": "The Hobbit", "action": "replace", **right}
     )
     assert text(a) == f"Changed your last entry to **{named}** of **'The Hobbit'**."
+
+
+@pytest.mark.parametrize("already_read", [0, 25])
+async def test_a_book_added_by_mistake_is_swapped_for_the_right_one(monkeypatch, already_read):
+    rest_world, agent_world = World(), World()
+    for world in (rest_world, agent_world):
+        if already_read:
+            await world.seed(HOBBIT, already_read)
+        await world.seed(DUNE, 0)
+    entry = {"action": "replace"}
+
+    r = await via_rest(rest_world, "POST", "/reading/log", json={"title": "The Hobbit", **entry})
+    a = await via_agent(agent_world, monkeypatch, "log_reading", {"book_title": "The Hobbit", **entry})
+
+    assert rest_world.state() == agent_world.state()
+    assert rest_world.state()[0] == [(str(HOBBIT.id), already_read)]
+    assert r.json()["progress"] == card(a)
+    assert text(a) == "Changed your last entry: **'The Hobbit'** is on your list."
+    offered = [chip["label"] for chip in a["suggestions"] if isinstance(chip, dict)]
+    assert ("Undo that" in offered) == (not already_read)
 
 
 async def test_a_dated_log_names_the_day(monkeypatch):

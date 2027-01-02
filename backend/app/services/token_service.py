@@ -3,7 +3,7 @@ import hmac
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from jose import JWTError, jwt
+import jwt
 
 from app.config.settings import settings
 
@@ -27,5 +27,5 @@ class TokenService:
     def decode_token(self, token: str) -> dict | None:
         try:
             return jwt.decode(token, self._secret_key, algorithms=[ALGORITHM])
-        except JWTError:
+        except jwt.InvalidTokenError:
             return None
