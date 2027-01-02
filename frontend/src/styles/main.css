@@ -57,7 +57,9 @@ input {
 
 .landing-brand {
   display: flex;
-  justify-content: space-between;
+  align-items: center;
+  gap: 0.625rem;
+  font-size: 1.25rem;
   font-weight: 600;
   margin-bottom: 2rem;
 }
@@ -160,6 +162,11 @@ input {
 
 .landing-build p {
   margin-top: 0.5rem;
+}
+
+.landing-brand a {
+  font-size: 1rem;
+  margin-left: auto;
 }
 
 .landing-brand a,
@@ -972,12 +979,14 @@ input {
   }
 
   .landing-brand {
+    gap: 0.5rem;
+    font-size: 1.125rem;
     margin-bottom: 1.25rem;
   }
 
   .landing-brand a {
     padding: 0.5rem;
-    margin: -0.5rem;
+    margin: -0.5rem -0.5rem -0.5rem auto;
   }
 
   .landing h1 {
