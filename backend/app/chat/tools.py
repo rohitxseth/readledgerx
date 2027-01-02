@@ -498,9 +498,25 @@ def _is_last(args: dict, context: dict) -> bool:
     if any(args.get(key) and args[key] == logged.get(key) for key in _PLACES):
         return True
     pages, day = args.get("was_pages"), args.get("was_date")
-    amounts = {None, 0, *(logged.get(key) for key in (*_AMOUNTS, "was_pages"))}
-    days = {None, "", logged.get("date") or day, logged.get("was_date")}
-    return pages in amounts and day in days
+    amounts = {logged.get(key) for key in (*_AMOUNTS, "was_pages")}
+    days = {logged.get("date") or day, logged.get("was_date")}
+    was_deleted = logged.get("action") == "delete_entry"
+    return (not pages or was_deleted or pages in amounts) and (not day or day in days)
+
+
+def _cannot_be_last(args: dict, logged: dict) -> bool:
+    day, today = args.get("date"), _day("today")
+    if not logged:
+        return day not in (None, today)
+    both_say_where = all(any(x.get(key) for key in _PLACES) for x in (args, logged))
+    was_deleted = logged.get("action") == "delete_entry"
+    other_amount = any(args.get(k) not in (None, logged.get(k)) for k in _AMOUNTS)
+    changes = (
+        not _same_book(args, logged),
+        bool(logged.get("date")) and day not in (None, logged["date"]),
+        other_amount and not both_say_where and not was_deleted,
+    )
+    return sum(changes) > 1
 
 
 def _corrected(args: dict, context: dict) -> dict:
@@ -525,6 +541,9 @@ def _corrected(args: dict, context: dict) -> dict:
         args = {**args, **{key: logged[key] for key in _AMOUNTS if logged.get(key)}}
     if action == "add" and args.get("percentage") is not None:
         action = "set"
+    other_day = args.get("date") == _day("today") != logged.get("date")
+    if action == "replace" and other_day and args.get("pages") != logged.get("pages"):
+        args = {key: value for key, value in args.items() if key != "date"}
     return {**args, "action": action}
 
 
@@ -532,7 +551,9 @@ def _deleted(args: dict) -> dict:
     day = args.get("was_date") or args.get("date")
     if day == _day("today") and not args.get("was_date"):
         day = None
-    return {**args, "action": "delete_entry", "date": day, "was_date": day}
+    pages = args.get("was_pages") or args.get("pages")
+    was = {"date": day, "was_date": day, "was_pages": pages}
+    return {**args, "action": "delete_entry", **was}
 
 
 def _day(said: str) -> str:
@@ -541,6 +562,11 @@ def _day(said: str) -> str:
     if ago is None:
         return said
     return f"{datetime.now(UTC) - timedelta(days=ago):%Y-%m-%d}"
+
+
+def _is_a_year_off(day: date, said: str) -> bool:
+    days_ago = (datetime.now(UTC).date() - day).days
+    return 365 <= days_ago <= 372 and not re.search(r"\d{4}", said)
 
 
 def with_days_ago(args: dict) -> dict:
@@ -581,27 +607,16 @@ async def _resolve_book(args: dict, context: dict) -> Book:
     )
 
 
-def _cannot_be_the_last(args: dict, logged: dict) -> bool:
-    if not logged:
-        return args.get("date") not in (None, _day("today"))
-    days = {args.get("date"), logged.get("date")} - {None}
-    pages = args.get("pages")
-    changes = (
-        not _same_book(args, logged),
-        len(days) > 1,
-        pages is not None and pages != logged.get("pages"),
-    )
-    return sum(changes) > 1
-
-
 def _wrong_entry(args: dict, context: dict) -> EntryRef | None:
     last_log = context["last_log"]
     logged = last_log.get("args", {})
     named = any(args.get(key) for key in _WAS)
-    if not named and not last_log.get("failed") and _cannot_be_the_last(args, logged):
+    if not named and not last_log.get("failed") and _cannot_be_last(args, logged):
         raise TryAgain(
-            "Nothing has changed yet, because that isn't their last entry. Call it again "
-            "with was_pages and was_date: what the wrong entry has now."
+            "Nothing has changed yet, because this can't be their last entry. Call it "
+            "again now with was_pages and was_date: what the wrong entry has now, going "
+            "by this chat. If only their place in the book was wrong, use set. Ask them "
+            "only if you can't tell."
         )
     if not named or _is_last(args, context):
         args = logged if last_log.get("failed") else {}
@@ -620,6 +635,11 @@ async def execute_log_reading(args: dict, context: dict) -> dict:
     suggest = context["suggest"]
     book = await _resolve_book(args, context)
     read_on = _parse_date(args.get("date"))
+    if read_on and _is_a_year_off(read_on, context["said"]):
+        raise TryAgain(
+            f"Nothing was saved, because {read_on} is a year ago. Count the days from "
+            "today instead, as in '2 days ago', or write the right year."
+        )
     action = args.get("action") or "add"
     given = {key: args.get(key) for key in _AMOUNTS}
     if action == "delete_entry" and args.get("basis") != "correction":

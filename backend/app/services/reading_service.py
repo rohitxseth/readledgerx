@@ -227,7 +227,7 @@ class ReadingService:
     ) -> ReadingLogResult:
         async with self.reading_repo.atomic():
             undone = await self.undo_last_log(user_id)
-            if undone.action == "delete_entry" and pages is None:
+            if undone.action == "delete_entry" and undone.book.id != book_id:
                 day = undone.session.session_date.date()
                 other = EntryRef(book_id=book_id, read_on=day)
                 deleted = await self._delete_entry(user_id, other)
