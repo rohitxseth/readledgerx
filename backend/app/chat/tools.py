@@ -567,8 +567,7 @@ def _deleted(args: dict) -> dict:
     day = args.get("was_date") or args.get("date")
     if day == _day("today") and not args.get("was_date"):
         day = None
-    pages = args.get("was_pages") or args.get("pages")
-    was = {"date": day, "was_date": day, "was_pages": pages}
+    was = {"date": day, "was_date": day, "pages": None}
     return {**args, "action": "delete_entry", **was}
 
 
@@ -599,12 +598,16 @@ def as_meant(args: dict, context: dict) -> dict:
     action = args.get("action")
     if action not in ("replace", "delete_entry"):
         return args
-    so_far = [b.pages_read for b in context["reading"] if _same_book(args, {"book_title": b.title})]
-    if args.get("was_date") and args.get("was_pages") in so_far:
+
+    deletes = action == "delete_entry"
+    if deletes and not args.get("was_pages"):
+        args["was_pages"] = args.get("pages")
+    [*so_far] = (b.pages_read for b in context["reading"] if is_same_title(b.title, args.get("book_title") or ""))
+    if args.get("was_pages") in so_far and (deletes or args.get("was_date")):
         args["was_pages"] = None
-    if action == "delete_entry" or args.get("pages") == 0:
+    if deletes or (args.get("pages") == 0 and _names_an_entry(args)):
         return _deleted(args)
-    return _corrected(args, context)
+    return _corrected({**args, "pages": args.get("pages") or None}, context)
 
 
 def _parse_date(date_str: str | None) -> date | None:
@@ -634,10 +637,10 @@ def _wrong_entry(args: dict, context: dict) -> EntryRef | None:
         args = last_log.get("args", {}) if last_log.get("failed") else {}
     elif args["action"] == "replace" and not _names_an_entry(args):
         raise TryAgain(
-            "Nothing has changed yet, because this can't be their last entry. Call it "
-            "again now with was_pages and was_date: what the wrong entry has now, going "
-            "by this chat. If only their place in the book was wrong, use set. Ask them "
-            "only if you can't tell."
+            "Nothing has changed yet, because this can't be their last entry. If their "
+            "place in this book was wrong, call it again with action set. Otherwise call "
+            "it again with was_pages and was_date: what the wrong entry has now, going by "
+            "this chat. Ask them only if you can't tell."
         )
     pages = args.get("was_pages")
     if not isinstance(pages, int | None):
