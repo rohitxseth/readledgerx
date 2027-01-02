@@ -133,6 +133,8 @@ LANGUAGE_REMINDER = (
     "same language."
 )
 
+LATIN_LETTERS = " Write all of it in Latin letters, as they did."
+
 TAP_REMINDER = (
     "They tapped that instead of typing it, and it has already been done. Answer from "
     "its result."
