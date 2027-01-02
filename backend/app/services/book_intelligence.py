@@ -9,7 +9,7 @@ logger = logging.getLogger(__name__)
 
 _NORMALIZE_PROMPT = (
     "You are an expert librarian assistant. The user will provide a fuzzy or ambiguous query for a book. "
-    "Your task is to normalize it into a formal search query (title and author if possible). "
+    "Your task is to work out which book is meant: its formal title, and its author if you know. "
     "If the query is clearly not about a book (e.g., 'hello', 'what is the weather'), mark it as invalid."
 )
 
@@ -61,7 +61,7 @@ class BookIntelligenceService:
             candidates.append(
                 f"[{i}] Title: {book.title}\n"
                 f"    Author(s): {authors}\n"
-                f"    Pages: {book.page_count}\n"
+                f"    Pages: {book.page_count or 'Unknown'}\n"
                 f"    Desc: {description}"
             )
         candidate_list = "\n\n".join(candidates)

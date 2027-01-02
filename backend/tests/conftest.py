@@ -40,7 +40,6 @@ class FakeBookRepository:
 
     def __init__(self, books: list[Book] | None = None):
         self._books: dict[uuid.UUID, Book] = {}
-        self._by_title: dict[str, Book] = {}
         self._by_volume_id: dict[str, Book] = {}
         self.tracked: dict[uuid.UUID, list[Book]] = {}
         for b in (books or []):
@@ -48,30 +47,16 @@ class FakeBookRepository:
 
     def _index(self, book: Book):
         self._books[book.id] = book
-        self._by_title[book.title.lower()] = book
         if book.google_books_id:
             self._by_volume_id[book.google_books_id] = book
 
     async def get_by_id(self, book_id: uuid.UUID) -> Book | None:
         return self._books.get(book_id)
 
-    async def get_by_title(self, title: str) -> Book | None:
-        """Best substring match, ranked the way the real repository ranks:
-        exact title first, then prefix, then the shortest remaining title."""
-        needle = title.lower().strip()
-        matches = [(k, b) for k, b in self._by_title.items() if needle in k]
-        if not matches:
-            return None
-
-        def rank(item):
-            key, book = item
-            if key == needle:
-                return (0, len(book.title))
-            if key.startswith(needle):
-                return (1, len(book.title))
-            return (2, len(book.title))
-
-        return min(matches, key=rank)[1]
+    async def get_by_title(self, title: str) -> list[Book]:
+        """Titles that start with it, shortest first, as in the real repository."""
+        books = [b for b in self._books.values() if b.title.lower().startswith(title.lower())]
+        return sorted(books, key=lambda b: len(b.title))
 
     async def get_tracked(self, user_id: uuid.UUID) -> list[Book]:
         return self.tracked.get(user_id, [])
@@ -79,7 +64,10 @@ class FakeBookRepository:
     async def get_by_google_volume_id(self, google_volume_id: str) -> Book | None:
         return self._by_volume_id.get(google_volume_id)
 
-    async def create(self, book: Book) -> Book:
+    async def save(self, book: Book) -> Book:
+        stored = self._by_volume_id.get(book.google_books_id)
+        if stored:
+            return stored
         self._index(book)
         return book
 
@@ -89,11 +77,15 @@ class FakeSearchClient:
 
     def __init__(self, results: list[Book] | None = None):
         self.results = results or []
-        self.last_query = None
+        self.queries = []
         self.last_volume_id = None
 
-    async def search_books(self, query: str, search_by=None, max_results=10) -> list[Book]:
-        self.last_query = query
+    @property
+    def last_query(self):
+        return self.queries[-1] if self.queries else None
+
+    async def search_books(self, query, search_by=None, author=None, max_results=10) -> list[Book]:
+        self.queries.append(f"{query} by {author}" if author else query)
         return self.results
 
     async def get_volume(self, volume_id: str) -> Book | None:

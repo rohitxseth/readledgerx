@@ -161,6 +161,12 @@ India: A History | John Keay | 578 | history india
 The Discovery of India | Jawaharlal Nehru | 595 | history india classics
 The Wonder That Was India | A.L. Basham | 568 | history india
 Early Indians | Tony Joseph | 272 | history india
+The Girl on the Train | Paula Hawkins | 316 | mystery thriller
+A Fire Upon the Deep | Vernor Vinge | 613 | science fiction space
+It | Stephen King | 1488 | horror
+Emma | Jane Austen | 474 | classics romance
+Wings of Fire | Tui T. Sutherland | 304 | fantasy dragons
+Wings of Fire | A. P. J. Abdul Kalam | 180 | memoir india
 """.strip()
 
 _IGNORED = {"a", "an", "about", "and", "book", "books", "by", "in", "of", "on", "the"}
@@ -172,7 +178,7 @@ def _words(text: str) -> set[str]:
 
 def _book(row: str) -> tuple[Book, set[str]]:
     title, author, pages, topics = (part.strip() for part in row.split("|"))
-    volume_id = re.sub(r"\W+", "_", title.lower()).strip("_")
+    volume_id = re.sub(r"\W+", "_", f"{title} {author}".lower()).strip("_")
     book = Book(
         id=uuid5(NAMESPACE_URL, volume_id),
         title=title,
@@ -190,9 +196,13 @@ BOOKS = {book.title: book for book, _ in _INDEX}
 
 class Catalogue:
     async def search_books(
-        self, query: str, search_by: str | None = None, max_results: int = 10
+        self,
+        query: str,
+        search_by: str | None = None,
+        author: str | None = None,
+        max_results: int = 10,
     ) -> list[Book]:
-        wanted = _words(query)
+        wanted = _words(f"{query} {author or ''}")
         scored = [(len(wanted & words), book) for book, words in _INDEX]
         best = max((score for score, _ in scored), default=0)
         ranked = sorted(
@@ -202,4 +212,4 @@ class Catalogue:
         return [book for _, book in ranked[:max_results]]
 
     async def get_volume(self, volume_id: str) -> Book | None:
-        return next((b for b in BOOKS.values() if b.google_books_id == volume_id), None)
+        return next((b for b, _ in _INDEX if b.google_books_id == volume_id), None)

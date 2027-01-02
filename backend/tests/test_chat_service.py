@@ -203,7 +203,18 @@ async def test_a_turn_knows_what_was_logged_last(stored_turn, monkeypatch):
     for _ in range(2):
         await _say("20 pages")
 
-    assert seen == [{}, {"pages": 20}]
+    assert seen == [{}, {"name": "log_reading", "args": {"pages": 20}, "outcome": "Done."}]
+
+
+def test_an_undone_entry_is_no_longer_the_last_one():
+    log = {"name": "log_reading", "args": {"pages": 20}, "outcome": "Logged."}
+    undo = {"name": "undo_last_log", "args": {}, "outcome": "Undone."}
+
+    added = {"name": "start_tracking", "args": {"book_title": "Emma"}, "outcome": "Added."}
+
+    assert chat_service._last_log([{"tool_calls": [log]}, {"tool_calls": None}]) == log
+    assert chat_service._last_log([{"tool_calls": [log]}, {"tool_calls": [added]}]) == added
+    assert chat_service._last_log([{"tool_calls": [log]}, {"tool_calls": [undo]}]) == {"failed": True}
 
 
 async def test_a_tapped_button_is_kept_by_its_name(stored_turn):

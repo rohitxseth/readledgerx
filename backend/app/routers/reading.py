@@ -48,7 +48,10 @@ async def log_reading(
     reading_service: ReadingService = Depends(get_reading_service),
 ):
     book = await book_service.resolve(
-        body.title, volume_id=body.google_volume_id, reader_id=current_user.id
+        body.title,
+        author=body.author,
+        volume_id=body.google_volume_id,
+        reader_id=current_user.id,
     )
     return await reading_service.log_reading(
         current_user.id,

@@ -22,8 +22,9 @@ from app.chat.tools import (
     TOOL_DEFINITIONS,
     TOOL_STATUS,
     TryAgain,
+    as_meant,
     execute_tool,
-    with_exact_date,
+    last_log_after,
 )
 from app.schemas.chat import ChatActionData, ChatRequest
 
@@ -50,8 +51,12 @@ _SEARCH_PHRASES = frozenset(
 )
 _LOG_PHRASES = frozenset({"log pages", "log more pages", "log another book"})
 
+_NEXT_MESSAGE = re.compile(r"^[ \t]*>+", re.MULTILINE)
+_SENTENCE_END = re.compile(r"[.!?…।][\"'”’)*]*$")
 _NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
 _QUOTE_OR_TITLE = re.compile(r'[“"][^”"]*(?:[”"]|$)|\*(?=\S)[^*]*(?:\*|$)')
+_YEAR = re.compile(r"\b(?:1\d{3}|20\d{2})(?![.,]?\d| ?page)")
+_NEXT_WORD = re.compile(r"\D{0,5}")
 
 
 def _numbers(text: str) -> set[str]:
@@ -62,13 +67,15 @@ def _claims(text: str) -> str:
     return _QUOTE_OR_TITLE.sub(lambda name: " " * len(name[0]), text)
 
 
-def _first_line(text: str) -> str:
-    return text.strip().partition("\n")[0].rstrip()
+def _reply_in(text: str) -> str:
+    reply = _NEXT_MESSAGE.split(text, maxsplit=1)[0].strip()
+    first_line = reply.partition("\n")[0].rstrip()
+    return first_line if _SENTENCE_END.search(first_line) else reply
 
 
 def _next_messages(text: str) -> list[str]:
-    lines = [line.strip() for line in text.strip().splitlines()[1:]]
-    return [line.lstrip("> ") for line in lines if line.startswith(">")]
+    _, *lines = _NEXT_MESSAGE.split(text)
+    return [line.partition("\n")[0].strip() for line in lines]
 
 
 def _last_week() -> str:
@@ -161,7 +168,7 @@ class RouterAgent:
                     break
                 continue
 
-            reply = _first_line(response.content)
+            reply = _reply_in(response.content)
             self._next_messages = _next_messages(response.content)
             if not reply:
                 logger.warning("The LLM replied with nothing")
@@ -198,7 +205,7 @@ class RouterAgent:
             try:
                 async for chunk in llm_with_tools.astream(messages):
                     response = chunk if response is None else response + chunk
-                    text = _first_line(response.content)
+                    text = _reply_in(response.content)
                     typed += await self._type(self._checked(text)[len(typed) :])
                 if response and not self._unknown(text):
                     await self._type(text[len(typed) :])
@@ -242,9 +249,15 @@ class RouterAgent:
 
         results = []
         for call in response.tool_calls:
-            name, args = call["name"], with_exact_date(call["args"])
-            ready = ""
-            if (name, args) in already_run:
+            name, args = call["name"], as_meant(call["args"], self.context)
+            ready, failed = "", False
+            last_log = self.context["last_log"]
+            already_undone = (
+                name == "undo_last_log"
+                and last_log.get("just_now")
+                and last_log["args"].get("action") == "replace"
+            )
+            if already_undone or (name, args) in already_run:
                 outcome = "Already done."
             else:
                 await self._stream(ui.progress(TOOL_STATUS.get(name, "One moment…")))
@@ -259,7 +272,17 @@ class RouterAgent:
                     where = result["hidden"] or "On screen"
                     outcome = f"{ui.spoken(result['elements'])}\n{where}: {shown}"
                     ready = ready_made(result["suggestions"])
-                self.calls.append({"name": name, "args": args, "outcome": outcome})
+                    failed = result["failed"] or result["asks"]
+                made = {
+                    "name": name,
+                    "args": args,
+                    "outcome": outcome,
+                    "failed": failed,
+                }
+                self.calls.append(made)
+                self.context["last_log"] = last_log_after(
+                    {**made, "just_now": not failed}, last_log
+                )
             messages.append(
                 ToolMessage(content=outcome + ready, tool_call_id=call["id"])
             )
@@ -288,11 +311,15 @@ class RouterAgent:
                 await self._stream(card)
 
     def _unknown(self, text: str) -> set[str]:
-        return _numbers(_claims(text)) - self._known
+        return _numbers(_YEAR.sub("", _claims(text))) - self._known
 
     def _checked(self, text: str) -> str:
         for number in _NUMBER.finditer(_claims(text)):
-            if number.end() == len(text) or self._unknown(number[0]):
+            after = _NEXT_WORD.match(text, number.end())[0]
+            may_be_pages = len(after) < len(" page") and self._unknown(
+                number[0] + " page"
+            )
+            if not after or may_be_pages or self._unknown(number[0] + after):
                 return text[: number.start()]
         return text
 

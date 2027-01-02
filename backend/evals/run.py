@@ -57,7 +57,7 @@ async def _stock_the_catalogue() -> None:
         if await conn.scalar(select(books.c.id).limit(1)):
             sys.exit("Evals need an empty database. Point DATABASE_URL at one.")
         for book in BOOKS.values():
-            await BookRepository(conn).create(book)
+            await BookRepository(conn).save(book)
 
 
 async def _new_reader(case: Case):

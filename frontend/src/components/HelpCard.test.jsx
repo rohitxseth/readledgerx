@@ -21,7 +21,7 @@ test("clicking an example sends it as a typed message", () => {
   const onSend = vi.fn();
   render(<BduiRenderer element={helpCard} onSend={onSend} />);
 
-  fireEvent.click(screen.getByText('"Log 20 pages for Dune"'));
+  fireEvent.click(screen.getByRole("button", { name: /Log 20 pages for Dune/ }));
 
   expect(onSend).toHaveBeenCalledWith("Log 20 pages for Dune");
 });

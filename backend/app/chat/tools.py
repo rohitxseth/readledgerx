@@ -1,6 +1,7 @@
 import asyncio
 import logging
-from datetime import UTC, datetime, timedelta
+import re
+from datetime import UTC, date, datetime, timedelta
 from functools import partial
 from typing import get_args
 
@@ -13,6 +14,7 @@ from app.core.exceptions import (
     DomainException,
     ExternalServiceError,
 )
+from app.domain.matching import is_same_title
 from app.schemas.models import (
     Book,
     Forecast,
@@ -34,6 +36,11 @@ class TryAgain(Exception):
 _LISTED_ID = {
     "type": "string",
     "description": "The id beside the book, when they pick one from a list on screen.",
+}
+
+_AUTHOR = {
+    "type": "string",
+    "description": "Who wrote it. Leave it empty only if you don't know.",
 }
 
 _NOT_SAVED = {
@@ -68,7 +75,8 @@ LOG_READING_DEF = {
                         "What they told you. 'read_it': they read these pages, "
                         "reached this point or finished, alone or with someone, "
                         "whatever they thought of it. "
-                        "'correction': they want what was saved changed or removed. "
+                        "'correction': they want what was saved changed or removed, or "
+                        "say that it was wrong, as in 'no, I read...'. "
                         "'plan_or_opinion': they mean to read it, or only praise or "
                         "rate it. 'someone_else': only another person read it. "
                         "'gave_up': they are dropping a book, but haven't asked you to "
@@ -81,6 +89,7 @@ LOG_READING_DEF = {
                         "Title of the book. If they logged the wrong book, the right one."
                     ),
                 },
+                "author": _AUTHOR,
                 "google_books_id": _LISTED_ID,
                 "action": {
                     "type": "string",
@@ -89,9 +98,10 @@ LOG_READING_DEF = {
                         "'add' for pages just read (the default). 'set' for where "
                         "they are now, or to correct it: on_page, a percentage, or "
                         "100 percent when they finished it. 'replace' when what they "
-                        "just logged had the wrong number of pages or the wrong book, "
-                        "even a finished one: repeat that entry with the right ones, "
-                        "and the same number if only the book was wrong. "
+                        "just logged, added or removed had the wrong number of pages or "
+                        "book, even a finished one: repeat that entry with the right "
+                        "ones, and the same number if only the book was wrong. Pages of "
+                        "another book are a new entry, so 'add'. "
                         "'reduce' to take pages off, but 'replace' if they change how "
                         "many you just took off. 'remove' to stop tracking the book and "
                         "drop everything logged for it, never just one entry."
@@ -123,7 +133,7 @@ LOG_READING_DEF = {
                     ),
                 },
             },
-            "required": ["basis", "book_title", "date"],
+            "required": ["basis", "book_title", "author", "date"],
         },
     },
 }
@@ -143,11 +153,13 @@ SEARCH_BOOKS_DEF = {
             "properties": {
                 "basis": {
                     "type": "string",
-                    "enum": ["asked_to_find", "asked_about_a_book"],
+                    "enum": ["asked_to_find", "asked_how_long", "asked_about_a_book"],
                     "description": (
                         "What they told you. 'asked_to_find': they want to find or see "
-                        "books. 'asked_about_a_book': they want to know something about "
-                        "a book, such as what it is about or if it is any good."
+                        "books. 'asked_how_long': they want to know how many pages a "
+                        "book has. 'asked_about_a_book': they want to know something "
+                        "else about a book, such as what it is about or if it is any "
+                        "good."
                     ),
                 },
                 "query": {"type": "string"},
@@ -222,23 +234,26 @@ START_TRACKING_DEF = {
                         "asked_to_add",
                         "started_it",
                         "considering",
+                        "someone_else",
                         "no_such_position",
                     ],
                     "description": (
                         "What they told you. 'considering': they are thinking about "
-                        "reading it but haven't asked you to add it. "
+                        "reading it but haven't asked you to add it. 'someone_else': "
+                        "only another person is reading it or wants to. "
                         "'no_such_position': they picked by position, but the list on "
                         "screen is shorter than that, such as the third of two."
                     ),
                 },
                 "book_title": {"type": "string"},
+                "author": _AUTHOR,
                 "google_books_id": _LISTED_ID,
                 "pages": {
                     "type": "integer",
                     "description": "Pages already read, if the user mentioned a number.",
                 },
             },
-            "required": ["basis", "book_title"],
+            "required": ["basis", "book_title", "author"],
         },
     },
 }
@@ -297,9 +312,9 @@ RECOMMEND_BOOKS_DEF = {
         "name": "recommend_books",
         "description": (
             "Suggest what to read next: one book, or as many as they ask for, up to "
-            "three. Choose real, published books that fit what they asked for and what "
-            "they have read, leaving out books they already track. Each is looked up "
-            "first, and only one that exists is shown."
+            "five at a time. Choose real, published books that fit what they asked for "
+            "and what they have read, leaving out books they already track. Each is "
+            "looked up first, and only one that exists is shown."
         ),
         "parameters": {
             "type": "object",
@@ -310,6 +325,7 @@ RECOMMEND_BOOKS_DEF = {
                 },
                 "books": {
                     "type": "array",
+                    "minItems": 1,
                     "items": {
                         "type": "object",
                         "properties": {
@@ -366,15 +382,18 @@ TOOL_STATUS = {
 
 LOOKUPS = {"search_books", "show_progress", "recommend_books"}
 
+_IN_WORDS = {"asked_a_question", "asked_how_long"}
+
 _AMOUNTS = ("pages", "percentage", "pages_left", "on_page")
 _MAX_STORED_DESCRIPTION = 1000
-_MAX_RECOMMENDATIONS = 3
+_MAX_RECOMMENDATIONS = 5
 
 
 def _reply(elements: list[dict], suggestions: Chips, **more: bool | list[str]) -> dict:
     return {
         "elements": elements,
         "suggestions": suggestions,
+        "failed": False,
         "suggests": False,
         "asks": False,
         "in_words": False,
@@ -408,19 +427,56 @@ def _volume_id(args: dict, context: dict) -> str | None:
     return volume_id if context.get("clicked") or volume_id in shown else None
 
 
-def with_exact_date(args: dict) -> dict:
+def last_log_after(call: dict, last_log: dict) -> dict:
+    if call["name"] == "undo_last_log":
+        return {"failed": True}
+    return call if call["name"] in ("log_reading", "start_tracking") else last_log
+
+
+def _is_new_entry(args: dict, logged: dict, said: str) -> bool:
+    if args.get("date") != logged.get("date"):
+        return True
+    amounts = {args[key] for key in _AMOUNTS if args.get(key)}
+    numbers = {int(number) for number in re.findall(r"\d+", said)}
+    return bool(amounts & numbers) and not _same_book(args, logged)
+
+
+def _same_book(args: dict, logged: dict) -> bool:
+    return is_same_title(args.get("book_title") or "", logged.get("book_title") or "")
+
+
+def _corrected(args: dict, context: dict) -> dict:
+    last_log = context["last_log"]
+    logged = last_log.get("args", {})
+    action = "replace"
+    if last_log.get("failed"):
+        action = logged.get("action") or "add"
+    elif last_log.get("just_now") and not _same_book(args, logged):
+        action = "add"
+    elif args.get("basis") == "read_it" and _is_new_entry(
+        args, logged, context["said"]
+    ):
+        action = "add"
+    elif not any(args.get(key) for key in _AMOUNTS) and not _same_book(args, logged):
+        args = {**args, **{key: logged[key] for key in _AMOUNTS if logged.get(key)}}
+    if action == "add" and args.get("percentage") is not None:
+        action = "set"
+    return {**args, "action": action}
+
+
+def as_meant(args: dict, context: dict) -> dict:
     days_ago = {"today": 0, "yesterday": 1}.get(args.get("date"))
-    if days_ago is None:
-        return args
-    day = datetime.now(UTC) - timedelta(days=days_ago)
-    return {**args, "date": f"{day:%Y-%m-%d}"}
+    if days_ago is not None:
+        day = datetime.now(UTC) - timedelta(days=days_ago)
+        args = {**args, "date": f"{day:%Y-%m-%d}"}
+    return _corrected(args, context) if args.get("action") == "replace" else args
 
 
-def _parse_date(date_str: str | None) -> datetime | None:
+def _parse_date(date_str: str | None) -> date | None:
     if not date_str:
         return None
     try:
-        return datetime.fromisoformat(date_str)
+        return datetime.fromisoformat(date_str).date()
     except ValueError:
         raise BusinessLogicError(
             f"'{date_str}' isn't a date I can use. Write it as YYYY-MM-DD."
@@ -430,26 +486,18 @@ def _parse_date(date_str: str | None) -> datetime | None:
 async def _resolve_book(args: dict, context: dict) -> Book:
     return await get_book_service(context["conn"]).resolve(
         args.get("book_title"),
+        author=args.get("author"),
         volume_id=_volume_id(args, context),
         recent_results=_recent_results(context),
         reader_id=context["user"].id,
     )
 
 
-def _log_action(args: dict, context: dict) -> str:
-    action = args.get("action") or "add"
-    last_log = context.get("last_log") or {}
-    another_day = args.get("date") != last_log.get("date")
-    if action == "replace" and args.get("basis") == "read_it" and another_day:
-        return "add" if args.get("percentage") is None else "set"
-    return action
-
-
 async def execute_log_reading(args: dict, context: dict) -> dict:
     suggest = context["suggest"]
     book = await _resolve_book(args, context)
     read_on = _parse_date(args.get("date"))
-    action = _log_action(args, context)
+    action = args.get("action") or "add"
     given = {key: args.get(key) for key in _AMOUNTS}
     try:
         result = await get_reading_service(context["conn"]).log_reading(
@@ -474,7 +522,7 @@ async def execute_log_reading(args: dict, context: dict) -> dict:
             chips = suggest.anytime()
         return _reply([ui.text(message + aside, style=style)], chips)
 
-    earlier = read_on and read_on.date() != datetime.now(UTC).date()
+    earlier = read_on and read_on != datetime.now(UTC).date()
     day = f" for {read_on.day} {read_on:%B}" if earlier else ""
     amount = f"{result.pages} pages" if args.get("pages") else f"page {result.pages}"
     message = {
@@ -483,12 +531,20 @@ async def execute_log_reading(args: dict, context: dict) -> dict:
         "set": f"Set progress to **page {result.pages}** for **'{book.title}'**.",
         "replace": f"Changed your last entry to **{amount}** of **'{book.title}'**{day}.",
     }[result.action]
+    swapped = result.action == "replace" and not result.pages
+    if swapped:
+        message = f"Changed your last entry: **'{book.title}'** is on your list."
 
     elements = [ui.text(message + aside, style="success")]
     chips = AFTER_REMOVAL
     if result.progress:
         elements.append(ui.book_progress_card(result.progress.model_dump(mode="json")))
-        chips = suggest.after_log(result.progress)
+        follow_up = suggest.after_log
+        if not result.progress.pages_read:
+            follow_up = suggest.after_tracking
+        elif swapped:
+            follow_up = suggest.after_progress
+        chips = follow_up(result.progress)
     return _reply(elements, chips)
 
 
@@ -681,7 +737,7 @@ async def execute_reading_stats(args: dict, context: dict) -> dict:
         period=args.get("period") or "this_week",
         book_id=book.id if book else None,
         pages_per_day=args.get("pages_per_day"),
-        finish_by=finish_by.date() if finish_by else None,
+        finish_by=finish_by,
     )
     return _reply(
         [ui.text(_describe_stats(stats, args))],
@@ -705,10 +761,14 @@ async def _look_up(service: BookService, pick: dict) -> Book | None:
 async def execute_recommend_books(args: dict, context: dict) -> dict:
     how_many = max(1, args.get("how_many") or 1)
     picks = _listed(args, "books", dict)[:_MAX_RECOMMENDATIONS]
+    if not picks:
+        raise TryAgain(
+            "You named no books, so none are shown. Call it again with them."
+        )
     service = get_book_service(context["conn"])
     found = await asyncio.gather(*(_look_up(service, pick) for pick in picks))
 
-    tracked = {book.title.casefold() for book in context["reading"]}
+    tracked = [book.title for book in context["reading"]]
     matches = [
         (
             book,
@@ -716,7 +776,7 @@ async def execute_recommend_books(args: dict, context: dict) -> dict:
             _listed(pick, "next_messages", str),
         )
         for book, pick in zip(found, picks, strict=True)
-        if book and book.title.casefold() not in tracked
+        if book and not any(is_same_title(book.title, title) for title in tracked)
     ][:how_many]
     if not matches:
         reason = "They already track that." if any(found) else "That wasn't found."
@@ -761,11 +821,12 @@ async def execute_tool(tool_name: str, args: dict, context: dict) -> dict:
     if basis in _NOT_SAVED:
         ref = {
             "book_title": args.get("book_title"),
+            "author": args.get("author"),
             "google_books_id": _volume_id(args, context),
         }
         chips = suggest.not_saved(basis, ref, _recent_results(context))
         text = ui.text(_NOT_SAVED[basis], style="info")
-        return _reply([text], chips, asks=bool(chips))
+        return _reply([text], chips, failed=True, asks=bool(chips))
     if tool_name not in _TOOL_DISPATCH:
         logger.warning("Unknown tool requested: %s", tool_name)
         return _problem(f"Unknown tool: {tool_name}", "error", suggest.anytime())
@@ -778,9 +839,9 @@ async def execute_tool(tool_name: str, args: dict, context: dict) -> dict:
         return _problem(e.message, "warning", suggest.not_found(args.get("book_title")))
     except DomainException as e:
         return _problem(e.message, "warning", suggest.anytime())
-    result["in_words"] = basis == "asked_a_question"
+    result["in_words"] = basis in _IN_WORDS
     return result
 
 
 def _problem(message: str, style: str, suggestions: Chips) -> dict:
-    return _reply([ui.text(message, style=style)], suggestions)
+    return _reply([ui.text(message, style=style)], suggestions, failed=True)

@@ -44,7 +44,9 @@ function Details({ book }) {
       {book.published_date && (
         <div className="book-published">Published: {book.published_date}</div>
       )}
-      <div className="book-pages">{book.page_count} pages</div>
+      {book.page_count > 0 && (
+        <div className="book-pages">{book.page_count} pages</div>
+      )}
       {book.categories?.length > 0 && (
         <div className="book-categories">{book.categories.join(", ")}</div>
       )}

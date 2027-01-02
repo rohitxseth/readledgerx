@@ -38,7 +38,7 @@ async def _ignore(element):
 
 
 def _agent(llm="recording", stream=_ignore, **context):
-    context = {"metadata": {}, "reading": [], **context}
+    context = {"metadata": {}, "reading": [], "said": "", "last_log": {}, **context}
     return RouterAgent(
         _RecordingLLM() if llm == "recording" else llm,
         {"suggest": Suggestions(context["reading"], {}), **context},
@@ -203,13 +203,28 @@ def _no_delays(monkeypatch):
 
 
 async def test_a_reply_the_llm_writes_twice_is_shown_once():
-    parts = ["Enjoy", " it tonight!", "\nEnjoy", " the book!"]
+    parts = ["Enjoy", " it tonight!", "\n> Is it long?", "\n\nEnjoy", " the book!\n> Is it long?"]
     llm = _ScriptedLLM([AIMessageChunk(content=part) for part in parts])
     events = []
     result = await _streaming_agent(llm, events).run(_text("I'll read Dune tonight"), history=[])
 
     assert [event["content"] for event in events] == ["Enjoy", " it tonight!"]
     assert result["response"]["elements"] == [ui.text("Enjoy it tonight!")]
+
+
+@pytest.mark.parametrize("written, shown", [
+    ("Enjoy it tonight!\nEnjoy the book tonight!\n> Is it long?", "Enjoy it tonight!"),
+    ("“Enjoy it tonight!”\nEnjoy it.", "“Enjoy it tonight!”"),
+    ("Pages turn softly,\nmoonlight on the sill\n\n> Another one", "Pages turn softly,\nmoonlight on the sill"),
+    ("Three ways in:\n- a short one\n- a loud one\n> Which is best?", "Three ways in:\n- a short one\n- a loud one"),
+])
+async def test_a_reply_ends_where_its_first_sentence_does_or_keeps_its_lines(written, shown):
+    events = []
+    llm = _ScriptedLLM([AIMessageChunk(content=part) for part in re.findall(r"\S+\s*", written)])
+    result = await _streaming_agent(llm, events).run(_text("hi"), history=[])
+
+    assert result["response"]["elements"] == [ui.text(shown)]
+    assert "".join(event["content"] for event in events) == shown
 
 
 async def test_no_retry_once_text_has_streamed_to_the_client():
@@ -283,6 +298,7 @@ def _tool_result(*elements: dict, **more) -> dict:
     return {
         "elements": list(elements),
         "suggestions": ["Show my progress"],
+        "failed": False,
         "suggests": False,
         "asks": False,
         "in_words": False,
@@ -402,15 +418,21 @@ async def test_fixed_text_for_several_calls_shares_one_card(tool_runs):
     "Twenty more pages down.",
     "It's a denser read than *1984*.",
     "Next time, just say “I read 45 pages”.",
+    "It came out in 1965, two years before the 1967 moon novels.",
 ])
-async def test_a_reply_may_use_numbers_from_the_data_titles_and_examples(tool_runs, reply):
+async def test_a_reply_may_use_years_and_numbers_from_the_data_titles_and_examples(tool_runs, reply):
     llm = _ScriptedLLM(_calls(LOG), _says(reply))
     result = await _agent(llm=llm).run(_text("I read 20 pages of Dune"), history=[])
 
     assert ui.spoken(result["response"]["elements"]) == reply
 
 
-@pytest.mark.parametrize("reply, number", [("Only 351 to go.", "351"), ("You're 15% in.", "15")])
+@pytest.mark.parametrize("reply, number", [
+    ("Only 351 to go.", "351"),
+    ("You're 15% in.", "15"),
+    ("It has 1488 pages.", "1488"),
+    ("You've read 1,965 so far.", "1965"),
+])
 async def test_a_number_the_data_does_not_contain_is_taken_back(tool_runs, reply, number):
     events = []
     llm = _ScriptedLLM(_calls(LOG), _says(reply), _says("That's 352 to go."))
@@ -471,6 +493,46 @@ async def test_the_same_write_twice_in_one_step_runs_twice(tool_runs):
     await _agent(llm=llm).run(_text("20 pages of Dune, twice"), history=[])
 
     assert tool_runs == [LOG, LOG]
+
+
+def _replace(title, **more) -> tuple[str, dict]:
+    args = {"basis": "correction", "action": "replace", "book_title": title, "pages": 20}
+    return "log_reading", {**args, **more}
+
+
+@pytest.mark.parametrize("calls, actions", [
+    ([("undo_last_log", {}), _replace("Emma")], [None, "add"]),
+    ([_replace("Emma"), ("undo_last_log", {})], ["replace"]),
+    ([LOG, ("undo_last_log", {})], [None, None]),
+    ([_replace("Emma"), _replace("Persuasion")], ["replace", "add"]),
+    ([_replace("Emma"), _replace("Emma", pages=30)], ["replace", "replace"]),
+])
+async def test_one_message_takes_back_one_entry(tool_runs, calls, actions):
+    last_log = {"name": "log_reading", "args": {"book_title": "Dune", "pages": 20}}
+    llm = _ScriptedLLM(_calls(*calls), _says("Fixed."))
+    await _agent(llm=llm, last_log=last_log).run(_text("sorry, wrong book"), history=[])
+
+    assert [args.get("action") for _, args in tool_runs] == actions
+
+
+async def test_a_correction_that_failed_is_still_one_when_it_is_tried_again(play):
+    failed = {**_tool_result(ui.text("Couldn't find it.")), "failed": True}
+    play(failed, _logged())
+    llm = _ScriptedLLM(_calls(_replace("Emmma")), _calls(_replace("Emma")), _says("Fixed."))
+    agent = _agent(llm=llm)
+    await agent.run(_text("sorry, I meant Emmma"), history=[])
+
+    assert [call["args"]["action"] for call in agent.calls] == ["replace", "replace"]
+
+
+async def test_a_wrong_entry_can_still_be_undone_after_its_correction_failed(play):
+    failed = {**_tool_result(ui.text("Couldn't find it.")), "failed": True}
+    play(failed, _tool_result(ui.text("Undid 20 pages of Dune.")))
+    llm = _ScriptedLLM(_calls(_replace("Emmma")), _calls(("undo_last_log", {})), _says("Undone."))
+    agent = _agent(llm=llm)
+    await agent.run(_text("sorry, I meant Emmma"), history=[])
+
+    assert [call["name"] for call in agent.calls] == ["log_reading", "undo_last_log"]
 
 
 async def test_two_updates_to_one_book_show_its_latest_card(play):

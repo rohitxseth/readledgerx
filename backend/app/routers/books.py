@@ -18,6 +18,9 @@ router = APIRouter(prefix="/books", tags=["books"])
 
 class BookReference(BaseModel):
     title: str | None = Field(None, max_length=300)
+    author: str | None = Field(
+        None, max_length=300, description="Tells apart books with the same title."
+    )
     google_volume_id: str | None = Field(
         None,
         max_length=50,
@@ -64,7 +67,10 @@ async def track_book(
     reading_service: ReadingService = Depends(get_reading_service),
 ):
     book = await book_service.resolve(
-        body.title, volume_id=body.google_volume_id, reader_id=current_user.id
+        body.title,
+        author=body.author,
+        volume_id=body.google_volume_id,
+        reader_id=current_user.id,
     )
     return await reading_service.start_tracking(
         current_user.id, book.id, pages=body.pages
