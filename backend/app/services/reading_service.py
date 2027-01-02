@@ -170,14 +170,15 @@ class ReadingService:
         if action not in get_args(LogAction):
             raise BusinessLogicError(f"Unknown action '{action}'.")
         self._validate_day(session_date)
-        says_where = not (percentage is pages_left is on_page is None)
-        if action == "replace" and entry and pages is None and says_where:
-            action = "set"
-        elif action == "replace" and entry:
+        if action == "delete_entry":
+            entry = entry or EntryRef()
+            entry.book_id = entry.book_id or book_id
+            return await self._delete_entry(user_id, entry)
+        if action == "replace" and entry:
             right = EntryRef(book_id=book_id, pages=pages, read_on=session_date)
             session = await self._find_entry(user_id, entry, right)
             return await self._correct(session, right)
-        elif action == "replace":
+        if action == "replace":
             return await self._replace_last_log(
                 user_id, book_id, pages, percentage, pages_left, on_page, session_date
             )
@@ -226,7 +227,12 @@ class ReadingService:
     ) -> ReadingLogResult:
         async with self.reading_repo.atomic():
             undone = await self.undo_last_log(user_id)
-            if undone.action == "replace" and not (percentage or pages_left or on_page):
+            if undone.action == "delete_entry" and pages is None:
+                day = undone.session.session_date.date()
+                other = EntryRef(book_id=book_id, read_on=day)
+                deleted = await self._delete_entry(user_id, other)
+                return deleted.model_copy(update={"restored": undone.progress})
+            if undone.action in ("replace", "delete_entry") and not on_page:
                 right = EntryRef(book_id=book_id, pages=pages, read_on=session_date)
                 return await self._correct(undone.session, right)
             only_added = undone.session and not undone.session.pages_read
@@ -270,27 +276,33 @@ class ReadingService:
     ) -> ReadingLogResult:
         was = await self._logged(session)
         book = await self._require_book(right.book_id)
-        pages = session.pages_read if right.pages is None else right.pages
+        pages = was.pages if right.pages is None else right.pages
         self._amount(book, "add", pages, None)
-        freed = session.pages_read if session.book_id == book.id else 0
+        freed = was.pages if was.book.id == book.id else 0
         await self._require_room(session.user_id, book.id, pages, freed)
-        await self.reading_repo.correct_session(
-            session.id, book.id, pages, right.read_on or was.read_on
+        now = EntryRef(
+            book_id=book.id, pages=pages, read_on=right.read_on or was.read_on
         )
+        await self.reading_repo.correct_session(session.id, now)
         return ReadingLogResult(
             action="replace",
             book=book,
             pages=pages,
-            progress=await self.reading_repo.get_book_progress(
-                session.user_id, book.id
-            ),
+            progress=await self.get_book_progress(session.user_id, book.id),
             corrected=was,
         )
 
-    async def delete_entry(self, user_id: UUID, entry: EntryRef) -> UndoResult:
+    async def _delete_entry(self, user_id: UUID, entry: EntryRef) -> ReadingLogResult:
         session = await self._find_entry(user_id, entry)
+        was = await self._logged(session)
         await self.reading_repo.delete_session(session.id)
-        return await self._undone(user_id, "add", session.book_id, session)
+        return ReadingLogResult(
+            action="delete_entry",
+            book=was.book,
+            pages=was.pages,
+            progress=await self.get_book_progress(user_id, was.book.id),
+            corrected=was,
+        )
 
     async def undo_last_log(self, user_id: UUID) -> UndoResult:
         change = await self.reading_repo.undo_last_change(user_id)
@@ -298,22 +310,11 @@ class ReadingService:
             raise EntityNotFoundError(
                 "There's nothing to undo — no reading has been logged yet."
             )
-        return await self._undone(
-            user_id, change.action, change.book_id, change.session
-        )
-
-    async def _undone(
-        self,
-        user_id: UUID,
-        action: LogAction,
-        book_id: UUID,
-        session: ReadingSession | None,
-    ) -> UndoResult:
         return UndoResult(
-            action=action,
-            session=session,
-            book=await self.book_repo.get_by_id(book_id),
-            progress=await self.reading_repo.get_book_progress(user_id, book_id),
+            action=change.action,
+            session=change.session,
+            book=await self.book_repo.get_by_id(change.book_id),
+            progress=await self.reading_repo.get_book_progress(user_id, change.book_id),
         )
 
     async def _find_entry(
@@ -329,23 +330,14 @@ class ReadingService:
         if right:
             wrong = [s for s in fitting if not _parts(right) <= _parts(s)]
             fitting = _closest(wrong, right)
-        elif fitting[:1] == sessions[:1] and entry.pages is entry.read_on is None:
-            return fitting[0]
-        if len({frozenset(_parts(s)) for s in fitting}) == 1:
+        alike = {frozenset(_parts(session)) for session in fitting}
+        if fitting[:1] == sessions[:1] or len(alike) == 1:
             return fitting[0]
 
-        book_id = entry.book_id or (right and right.book_id)
-        close = fitting or _closest(
-            sessions, entry.model_copy(update={"book_id": book_id})
-        )
-        choices = [await self._logged(session) for session in close[:_MAX_CHOICES]]
-        raise UnclearEntryError(
-            f"{'More than one entry fits' if fitting else 'No entry fits that'}. "
-            f"{'These are the latest' if fitting else 'The closest'}: "
-            f"{'; '.join(map(str, choices))}. "
-            f"{'Which one do you mean?' if choices[1:] else 'Is that the one?'}",
-            choices,
-        )
+        if right:
+            entry = entry.model_copy(update={"book_id": entry.book_id or right.book_id})
+        close = (fitting or _closest(sessions, entry))[:_MAX_CHOICES]
+        raise UnclearEntryError([await self._logged(s) for s in close], bool(fitting))
 
     async def _logged(self, session: ReadingSession) -> LoggedEntry:
         return LoggedEntry(

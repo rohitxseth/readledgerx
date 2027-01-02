@@ -24,6 +24,7 @@ from app.models import books, reading_removals, reading_sessions
 from app.schemas.models import (
     BookProgress,
     DailyPages,
+    EntryRef,
     LogAction,
     ReadingSession,
     UndoneChange,
@@ -244,34 +245,29 @@ class ReadingRepository:
             return None
         if last is removal:
             await self._put_back(removal)
-            session = None
-            if removal.action == "replace":
-                session = ReadingSessionMapper.from_db(
-                    {**removal._mapping, **removal.sessions[0]}
-                )
-            return UndoneChange(
-                action=removal.action, book_id=removal.book_id, session=session
-            )
+            change = UndoneChange(action=removal.action, book_id=removal.book_id)
+            if removal.action in ("replace", "delete_entry"):
+                session = {**removal._mapping, **removal.sessions[0]}
+                change.session = ReadingSessionMapper.from_db(session)
+            return change
         session = ReadingSessionMapper.from_db(dict(entry._mapping))
         return UndoneChange(action="add", book_id=entry.book_id, session=session)
 
-    async def correct_session(
-        self, session_id: UUID, book_id: UUID, pages: int, read_on: date
-    ) -> None:
-        correction = update(reading_sessions).values(
-            book_id=book_id, pages=pages, read_on=read_on
-        )
-        await self._replace_session(session_id, correction)
+    async def correct_session(self, session_id: UUID, right: EntryRef) -> None:
+        correction = update(reading_sessions).values(right.model_dump())
+        await self._change_session(session_id, "replace", correction)
 
     async def delete_session(self, session_id: UUID) -> None:
-        await self._replace_session(session_id, delete(reading_sessions))
+        await self._change_session(session_id, "delete_entry", delete(reading_sessions))
 
-    async def _replace_session(self, session_id: UUID, change: Update | Delete) -> None:
+    async def _change_session(
+        self, session_id: UUID, action: LogAction, change: Update | Delete
+    ) -> None:
         this_one = reading_sessions.c.id == session_id
         stmt = select(reading_sessions).where(this_one).with_for_update()
         session = (await self.conn.execute(stmt)).one()
         await self.conn.execute(change.where(this_one))
-        await self._keep(session.user_id, session.book_id, "replace", [session])
+        await self._keep(session.user_id, session.book_id, action, [session])
 
     def atomic(self) -> AbstractAsyncContextManager:
         return self.conn.begin_nested()

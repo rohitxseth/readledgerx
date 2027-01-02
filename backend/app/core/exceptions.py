@@ -17,8 +17,11 @@ class BusinessLogicError(DomainException):
 
 
 class UnclearEntryError(BusinessLogicError):
-    def __init__(self, message: str, entries: list):
-        super().__init__(message)
+    def __init__(self, entries: list, all_fit: bool):
+        found = "More than one entry fits" if all_fit else "No entry fits that"
+        ask = "Which one do you mean?" if len(entries) > 1 else "Is that the one?"
+        listed = "; ".join(map(str, entries))
+        super().__init__(f"{found}. The closest: {listed}. {ask}")
         self.entries = entries
 
 

@@ -7,6 +7,7 @@ from app.schemas.models import (
     Book,
     BookProgress,
     DailyPages,
+    EntryRef,
     LoginCode,
     ReadingSession,
     UndoneChange,
@@ -92,9 +93,7 @@ class IReadingRepository(Protocol):
 
     async def undo_last_change(self, user_id: UUID) -> UndoneChange | None: ...
 
-    async def correct_session(
-        self, session_id: UUID, book_id: UUID, pages: int, read_on: date
-    ) -> None: ...
+    async def correct_session(self, session_id: UUID, right: EntryRef) -> None: ...
 
     async def delete_session(self, session_id: UUID) -> None: ...
 

@@ -1,5 +1,4 @@
 import datetime as dt
-from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
@@ -38,7 +37,7 @@ class LogReadingRequest(BookReference):
     on_page: int | None = None
     date: dt.date | None = None
     entry: EntryRef | None = Field(
-        None, description="With replace, the entry to correct if it isn't the last one."
+        None, description="Which entry to replace or delete, if it isn't the last one."
     )
 
 
@@ -78,15 +77,6 @@ async def undo_last_log(
     reading_service: ReadingService = Depends(get_reading_service),
 ):
     return await reading_service.undo_last_log(current_user.id)
-
-
-@router.delete("/reading/entry", response_model=UndoResult)
-async def delete_entry(
-    entry: Annotated[EntryRef, Query()],
-    current_user: User = Depends(get_current_user),
-    reading_service: ReadingService = Depends(get_reading_service),
-):
-    return await reading_service.delete_entry(current_user.id, entry)
 
 
 @router.get("/reading/stats", response_model=ReadingStats)

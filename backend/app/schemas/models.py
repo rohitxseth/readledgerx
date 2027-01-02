@@ -79,7 +79,7 @@ class NormalizedQuery(BaseModel):
     )
 
 
-LogAction = Literal["add", "set", "reduce", "remove", "replace"]
+LogAction = Literal["add", "set", "reduce", "replace", "delete_entry", "remove"]
 ProgressFilter = Literal["completed", "in_progress", "not_started"]
 ProgressSort = Literal["pages_read", "percent_complete", "last_read"]
 StatsPeriod = Literal[

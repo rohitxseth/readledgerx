@@ -153,17 +153,20 @@ def _when(day: date) -> str:
     return {0: "today", 1: "yesterday"}.get(ago, f"on {day.day} {day:%B}")
 
 
-def which_entry(entries: list[LoggedEntry], tool: str, args: dict) -> list[Chip]:
-    chips = []
-    for entry in entries:
-        title, day = _name(entry.book.title), entry.read_on
-        found = {**_ref(entry.book), "pages": entry.pages, "date": str(day)}
-        if tool == "log_reading":
-            was = (str(entry.book.id), entry.pages, str(day))
-            found = dict(zip(("was_book_id", "was_pages", "was_date"), was, strict=True))
-        label = f"The {entry.pages} pages of {title} {_when(day)}"
-        chips.append(ui.button(label, tool, {**args, **found}))
-    return chips
+def which_entry(entries: list[LoggedEntry], args: dict) -> list[Chip]:
+    return [
+        ui.button(
+            f"The {entry.pages} pages of {_name(entry.book.title)} {_when(entry.read_on)}",
+            "log_reading",
+            {
+                **args,
+                "was_book_id": str(entry.book.id),
+                "was_pages": entry.pages,
+                "was_date": str(entry.read_on),
+            },
+        )
+        for entry in entries
+    ]
 
 
 def _when_finished(book: BookProgress) -> list[Chip]:

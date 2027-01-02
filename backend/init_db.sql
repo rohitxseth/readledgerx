@@ -53,7 +53,7 @@ CREATE TABLE IF NOT EXISTS reading_removals (
 
 ALTER TABLE reading_removals DROP CONSTRAINT IF EXISTS reading_removals_action_check;
 ALTER TABLE reading_removals ADD CONSTRAINT reading_removals_action_check
-    CHECK (action IN ('set', 'reduce', 'remove', 'replace'));
+    CHECK (action IN ('set', 'reduce', 'replace', 'delete_entry', 'remove'));
 
 CREATE INDEX IF NOT EXISTS idx_reading_removals_user_id ON reading_removals(user_id);
 
