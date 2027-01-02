@@ -13,7 +13,12 @@ import pytest
 from langchain_core.messages import AIMessageChunk, ToolMessage
 
 from app.chat import router_agent, ui
-from app.chat.prompt import LANGUAGE_REMINDER, SYSTEM_PROMPT, TAP_REMINDER
+from app.chat.prompt import (
+    LANGUAGE_REMINDER,
+    LATIN_LETTERS,
+    SYSTEM_PROMPT,
+    TAP_REMINDER,
+)
 from app.chat.router_agent import RouterAgent
 from app.chat.suggestions import Suggestions
 from app.chat.tools import TryAgain
@@ -799,7 +804,7 @@ async def test_a_tapped_button_reads_like_what_they_would_have_typed(tool_runs):
     await _agent(llm=llm).run(_click(*LOG, label="I read 20 pages of Dune"), history=[])
     [said, *reminders, call, result] = llm.seen[0][-5:]
     assert said.content == "I read 20 pages of Dune"
-    assert [m.content for m in reminders] == [LANGUAGE_REMINDER, TAP_REMINDER]
+    assert [m.content for m in reminders] == [LANGUAGE_REMINDER + LATIN_LETTERS, TAP_REMINDER]
     assert call.tool_calls[0]["name"] == "log_reading"
     assert "Logged **20 pages**" in result.content
 
@@ -828,9 +833,16 @@ async def test_a_result_without_suggestions_gets_them_from_the_reply(play):
     assert result["suggestions"][0]["label"] == "Track Emma"
 
 
-def test_every_message_sets_the_language_of_its_reply():
-    typed = _agent()._build_messages([], _text("मैंने ड्यून के 15 पन्ने पढ़े"))
-    assert typed[-1].content == LANGUAGE_REMINDER
+@pytest.mark.parametrize("message, letters", [
+    ("मैंने ड्यून के 15 पन्ने पढ़े", ""),
+    ("मैंने Dune के 15 पन्ने पढ़े", ""),
+    ("30 👍", ""),
+    ("aaj maine Dune ke 15 pages padhe 📚", LATIN_LETTERS),
+    ("¿Qué leo después de “Rayuela”?", LATIN_LETTERS),
+])
+def test_every_message_sets_the_language_and_letters_of_its_reply(message, letters):
+    typed = _agent()._build_messages([], _text(message))
+    assert typed[-1].content == LANGUAGE_REMINDER + letters
 
 
 def test_a_tap_without_a_name_is_told_by_its_action():

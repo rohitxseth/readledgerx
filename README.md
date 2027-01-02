@@ -49,15 +49,15 @@ The model decides what you mean. Python decides what is true:
 
 ## Tests and evals
 
-581 backend tests and 56 frontend tests run in CI, with no database, network or LLM. One suite runs every shared operation through both the chat agent and the REST API and checks that the results match.
+592 backend tests and 56 frontend tests run in CI, with no database, network or LLM. One suite runs every shared operation through both the chat agent and the REST API and checks that the results match.
 
-Those tests use a scripted model, so they can't say whether the agent understands people. The evals can. They run 356 conversations through the real model, against a real database, and compare what was saved, said and shown with the right answer.
+Those tests use a scripted model, so they can't say whether the agent understands people. The evals can. They run 363 conversations through the real model, against a real database, and compare what was saved, said and shown with the right answer.
 
 | Last run, `gpt-6-luna` | |
 |---|---:|
-| Conversations handled correctly | 353 of 356 |
-| Median time to the first words or card | 0.8 s |
-| Median time to a full reply with its suggestions | 1.6 s |
+| Conversations handled correctly | 360 of 363 |
+| Median time to the first words or card | 0.7 s |
+| Median time to a full reply with its suggestions | 1.5 s |
 | Replies that type out live | 95% |
 
 That flatters it, because the prompt and the checks were tuned on most of these conversations. On 44 that neither version had seen, the first version of the agent got 60% right and the redesigned one 95%.
@@ -67,7 +67,7 @@ cd backend && uv run pytest
 cd frontend && npm install && npm test
 ```
 
-The evals need an API key and an empty database of their own. A full run takes about three minutes and costs about seven US cents.
+The evals need an API key and an empty database of their own. A full run takes about three minutes and costs about eight US cents.
 
 ```bash
 docker compose exec postgres-db createdb -U user evals

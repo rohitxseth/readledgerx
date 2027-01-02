@@ -207,9 +207,9 @@ Now the model sees each result before it replies or acts again, for at most thre
 on a tool call. A call repeated with the same arguments in a later step is not run
 twice.
 
-It costs time and tokens. A message went from about 1,800 tokens to 6,100, nearly all of
-them cached, and a full reply from 0.6 to 1.6 seconds at the median. Something is on screen
-after about 0.8: a card appears as soon as its tool has run, and words as they are written.
+It costs time and tokens. A message went from about 1,800 tokens to 6,200, nearly all of
+them cached, and a full reply from 0.6 to 1.5 seconds at the median. Something is on screen
+after about 0.7: a card appears as soon as its tool has run, and words as they are written.
 
 What the loop does not get is the arithmetic. *"What is my most read book?"* is answered
 from totals that Python worked out and put in the prompt, and *"when will I finish at 30
@@ -341,11 +341,12 @@ reply in Hindi, where it is hardest, about one in forty still goes wrong.
 Detecting the script in code did as well, but it would take a Hindi sentence about *Atomic
 Habits* for English.
 
-Plenty of people type Hindi in Latin letters, and *"kitne page bache hain?"* was answered in
-Devanagari. An example in each alphabet, in the prompt, fixed most of it: 26 of 40 such
-replies were wrong before, and 1 of 12 in the last test. Right after a reply in Devanagari it
-still goes wrong more often. The same words in the reminder brought back the Hindi answers to
-English questions.
+Plenty of people type Hindi in Latin letters, and were answered in Devanagari. An example in
+each alphabet, in the prompt, fixed it for questions. *"Aaj maine Dune ke 15 pages padhe"*
+still went wrong in 8 replies of 20. The language is hard to detect in code, but the letters
+aren't. When a message has only Latin ones, the reminder now ends with *"Write all of it in
+Latin letters"*, and none of 48 replies went wrong. It names no language, because a reminder
+about Hindi in Latin letters brought back the Hindi answers to English questions.
 
 The reminder changed something else. After removing a book, the model said it had failed in 6
 tries out of 24. The tool answered *"I've removed…"*, where every other one says *"Logged…"*
@@ -671,15 +672,26 @@ Google returns every edition it knows, with booklets and summaries under the sam
 first result for *The White Tiger* has 16 pages. `best_edition` drops editions whose length
 is less than half or more than twice the median of the ones that match, prefers the exact
 title, and then takes Google's order. If the winner has no cover, it borrows one from another
-edition.
+edition, from one with that exact title if it can. *The White Tiger* once wore the cover of
+its Hindi translation.
 
 On Google's results for 38 popular books, this found 37 with the first search, all with a
 cover and 36 with a length. The other one, *Becoming*, was buried under its own summaries,
 which is what the second search is for: it asks for the title and the author as separate
-fields.
+fields. What it finds is the edition for young readers, the only one in Google's results.
 
 A volume without a page count is stored as 500 pages, because progress needs a total. In
 search results it has no length at all, rather than a made-up one.
+
+### Searching for one book
+
+*"Search for War and Peace by Leo Tolstoy"* used to show what Google finds for those words:
+first two editions with the author's name in the title, of 2,407 and 2,127 pages, and then a
+summary. A search for one book now takes step 5 as well, and shows its best edition alone.
+*"How many pages is War and Peace?"* gets its answer the same way.
+
+The model says who wrote the book, and leaves that empty for an author, a topic, a series or a
+title that several books share, such as *Wings of Fire*. Those still get a list.
 
 ### What the reader was shown
 

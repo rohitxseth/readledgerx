@@ -56,10 +56,15 @@ def is_same_book(book: Book, title: str, author: str | None = None) -> bool:
 def best_edition(editions: list[Book], title: str) -> Book | None:
     if not editions:
         return None
+
+    def is_renamed(book: Book) -> bool:
+        return _key(book.title) != _key(title)
+
     usual = median([book.page_count for book in editions if book.page_count] or [0])
     likely = [book for book in editions if usual / 2 <= book.page_count <= usual * 2]
-    best = min(likely, key=lambda book: _key(book.title) != _key(title))
-    covers = (book.thumbnail_url for book in (best, *likely, *editions))
+    best = min(likely, key=is_renamed)
+    others = sorted([*likely, *editions], key=is_renamed)
+    covers = (book.thumbnail_url for book in (best, *others))
     return best.model_copy(update={"thumbnail_url": next(filter(None, covers), None)})
 
 

@@ -94,6 +94,16 @@ def test_an_edition_without_a_cover_borrows_one():
     assert plain.thumbnail_url is None
 
 
+def test_a_borrowed_cover_comes_from_a_book_with_the_same_title():
+    translation = _edition("hindi", 288, cover="https://x/hindi.jpg", title="The White Tiger - Hindi")
+    booklet = _edition("booklet", 16, cover="https://x/english.jpg")
+    novel = _edition("novel", 321)
+
+    best = best_edition([translation, booklet, novel], "The White Tiger")
+
+    assert (best.google_books_id, best.thumbnail_url) == ("novel", "https://x/english.jpg")
+
+
 FOUND = [
     "Summary of Atomic Habits",
     "Analysis of James Clear's Atomic Habits",
