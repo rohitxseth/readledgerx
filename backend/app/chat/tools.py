@@ -491,41 +491,56 @@ def _same_book(args: dict, logged: dict) -> bool:
     return is_same_title(args.get("book_title") or "", logged.get("book_title") or "")
 
 
+def _names_an_entry(args: dict) -> bool:
+    return any(args.get(key) for key in _WAS)
+
+
+def _says_where(args: dict) -> bool:
+    return any(args.get(key) for key in _PLACES)
+
+
 def _is_last(args: dict, context: dict) -> bool:
     logged = context["last_log"].get("args")
-    if not logged or context.get("clicked"):
+    day, was_day, was_pages = map(args.get, ("date", "was_date", "was_pages"))
+    if not logged:
+        return not _names_an_entry(args) and day in (None, _day("today"))
+    if context.get("clicked"):
         return False
     if any(args.get(key) and args[key] == logged.get(key) for key in _PLACES):
         return True
-    pages, day = args.get("was_pages"), args.get("was_date")
-    amounts = {logged.get(key) for key in (*_AMOUNTS, "was_pages")}
-    days = {logged.get("date") or day, logged.get("was_date")}
-    was_deleted = logged.get("action") == "delete_entry"
-    return (not pages or was_deleted or pages in amounts) and (not day or day in days)
 
-
-def _cannot_be_last(args: dict, logged: dict) -> bool:
-    day, today = args.get("date"), _day("today")
-    if not logged:
-        return day not in (None, today)
-    both_say_where = all(any(x.get(key) for key in _PLACES) for x in (args, logged))
+    amounts = [logged.get(key) for key in (*_AMOUNTS, "was_pages")]
+    days = [logged.get("date"), logged.get("was_date")]
     was_deleted = logged.get("action") == "delete_entry"
-    other_amount = any(args.get(k) not in (None, logged.get(k)) for k in _AMOUNTS)
+    if was_pages and was_pages not in amounts and not was_deleted:
+        return False
+    if was_day and days[0] and was_day not in days:
+        return False
+
+    amount_is_new = any(args.get(key) not in (None, logged.get(key)) for key in _AMOUNTS)
     changes = (
         not _same_book(args, logged),
-        bool(logged.get("date")) and day not in (None, logged["date"]),
-        other_amount and not both_say_where and not was_deleted,
+        bool(days[0]) and day not in (None, days[0]),
+        amount_is_new
+        and not was_deleted
+        and not (_says_where(args) and _says_where(logged)),
     )
-    return sum(changes) > 1
+    return bool(was_pages) or sum(changes) < 2
+
+
+def _of_an_earlier_entry(args: dict) -> dict:
+    if _says_where(args) and not args.get("pages"):
+        return {**args, "action": "set"}
+    pages_change = args.get("pages") not in (None, args.get("was_pages"))
+    by_default = not args.get("was_date") and args.get("date") == _day("today")
+    if by_default or (pages_change and not args.get("was_date")):
+        return {**args, "date": None}
+    return args
 
 
 def _corrected(args: dict, context: dict) -> dict:
-    if any(args.get(key) for key in _WAS) and not _is_last(args, context):
-        changes_pages = args.get("pages") not in (None, args.get("was_pages"))
-        today = args.get("date") == _day("today")
-        if not args.get("was_date") and (changes_pages or today):
-            args = {key: value for key, value in args.items() if key != "date"}
-        return args
+    if _names_an_entry(args) and not _is_last(args, context):
+        return _of_an_earlier_entry(args)
     last_log = context["last_log"]
     logged = last_log.get("args", {})
     action = "replace"
@@ -541,9 +556,10 @@ def _corrected(args: dict, context: dict) -> dict:
         args = {**args, **{key: logged[key] for key in _AMOUNTS if logged.get(key)}}
     if action == "add" and args.get("percentage") is not None:
         action = "set"
-    other_day = args.get("date") == _day("today") != logged.get("date")
-    if action == "replace" and other_day and args.get("pages") != logged.get("pages"):
-        args = {key: value for key, value in args.items() if key != "date"}
+    by_default = not args.get("was_date") and args.get("date") == _day("today")
+    pages_change = args.get("pages") not in (None, logged.get("pages"))
+    if action == "replace" and by_default and pages_change:
+        args = {**args, "date": None}
     return {**args, "action": action}
 
 
@@ -581,9 +597,14 @@ def as_meant(args: dict, context: dict) -> dict:
     days = {key: _day(args[key]) for key in ("date", "was_date") if args.get(key)}
     args = {**args, **days}
     action = args.get("action")
-    if action == "delete_entry" or (action == "replace" and args.get("pages") == 0):
+    if action not in ("replace", "delete_entry"):
+        return args
+    so_far = [b.pages_read for b in context["reading"] if _same_book(args, {"book_title": b.title})]
+    if args.get("was_date") and args.get("was_pages") in so_far:
+        args["was_pages"] = None
+    if action == "delete_entry" or args.get("pages") == 0:
         return _deleted(args)
-    return _corrected(args, context) if action == "replace" else args
+    return _corrected(args, context)
 
 
 def _parse_date(date_str: str | None) -> date | None:
@@ -609,17 +630,15 @@ async def _resolve_book(args: dict, context: dict) -> Book:
 
 def _wrong_entry(args: dict, context: dict) -> EntryRef | None:
     last_log = context["last_log"]
-    logged = last_log.get("args", {})
-    named = any(args.get(key) for key in _WAS)
-    if not named and not last_log.get("failed") and _cannot_be_last(args, logged):
+    if args["action"] == "replace" and _is_last(args, context):
+        args = last_log.get("args", {}) if last_log.get("failed") else {}
+    elif args["action"] == "replace" and not _names_an_entry(args):
         raise TryAgain(
             "Nothing has changed yet, because this can't be their last entry. Call it "
             "again now with was_pages and was_date: what the wrong entry has now, going "
             "by this chat. If only their place in the book was wrong, use set. Ask them "
             "only if you can't tell."
         )
-    if not named or _is_last(args, context):
-        args = logged if last_log.get("failed") else {}
     pages = args.get("was_pages")
     if not isinstance(pages, int | None):
         raise BusinessLogicError("The number of pages must be a whole number.")
@@ -656,14 +675,10 @@ async def execute_log_reading(args: dict, context: dict) -> dict:
             **given,
         )
     except UnclearEntryError as e:
-        totals = {progress.pages_read for progress in context["reading"]}
-        if not e.all_fit and args.get("was_date") and args.get("was_pages") in totals:
-            return await execute_log_reading({**args, "was_pages": None}, context)
         last_log = context["last_log"]
-        was_saved = last_log.get("args", {}).get("action") == "replace"
-        if not e.all_fit and last_log.get("failed") and not was_saved:
-            new = {**args, **dict.fromkeys(_WAS), "action": "add"}
-            return await execute_log_reading(new, context)
+        was_asked = last_log.get("args", {}).get("action") in ("replace", "delete_entry")
+        if action == "replace" and last_log.get("failed") and not (e.all_fit or was_asked):
+            return await execute_log_reading({**args, "action": "add"}, context)
         ref = {"book_title": book.title, "google_books_id": book.google_books_id}
         chips = which_entry(e.entries, {**args, **ref})
         return _reply([ui.text(e.message, style="info")], chips, failed=True, asks=True)

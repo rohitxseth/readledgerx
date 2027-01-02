@@ -334,10 +334,12 @@ class ReadingService:
         if fitting[:1] == sessions[:1] or len(alike) == 1:
             return fitting[0]
 
-        if right:
-            entry = entry.model_copy(update={"book_id": entry.book_id or right.book_id})
-        close = (fitting or _closest(sessions, entry))[:_MAX_CHOICES]
-        raise UnclearEntryError([await self._logged(s) for s in close], bool(fitting))
+        book = EntryRef(book_id=entry.book_id or (right and right.book_id))
+        close = fitting or _closest(
+            _closest(sessions, entry.model_copy(update={"book_id": None})), book
+        )
+        choices = [await self._logged(session) for session in close[:_MAX_CHOICES]]
+        raise UnclearEntryError(choices, bool(fitting))
 
     async def _logged(self, session: ReadingSession) -> LoggedEntry:
         return LoggedEntry(

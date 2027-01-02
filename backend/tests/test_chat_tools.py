@@ -136,7 +136,7 @@ def test_an_id_that_was_never_shown_is_ignored(args):
 
 def _meant(said="", last_log=None, **changes) -> str:
     args = {"basis": "read_it", "action": "replace", "book_title": "Dune", "pages": 20, "date": "2026-12-31"}
-    context = {"said": said, "last_log": last_log or {}}
+    context = {"said": said, "reading": [], "last_log": last_log or {}}
     return as_meant({**args, **changes}, context)["action"]
 
 
