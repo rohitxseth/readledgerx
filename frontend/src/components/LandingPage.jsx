@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { REPO_URL } from "../config/constants";
+import Icon from "./Icon";
 import LoginForm from "./LoginForm";
 
 const reducedMotion = () =>
@@ -43,6 +44,7 @@ function LandingPage({ demoEnded, signingUp, onDemo, onSendCode, onVerify }) {
     <main className="landing">
       <section>
         <p className="landing-brand">
+          <Icon name="book-open" className="book-icon" />
           ReadLedger <a href="#account">Log in</a>
         </p>
         {demoEnded && (
